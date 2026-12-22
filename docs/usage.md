@@ -6,6 +6,8 @@ description: "The text UI, how opening works, contexts, scripts and accessibilit
 aliases: ["/usage.html"]
 ---
 
+# Usage
+
 Where the entries come from is on its own page: [How deck finds dashboards](discovery.md).
 
 ## The text UI

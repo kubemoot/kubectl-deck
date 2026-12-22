@@ -6,6 +6,8 @@ description: "The settings file: where it lives, pages, groups, entries and cred
 aliases: ["/settings.html"]
 ---
 
+# Settings reference
+
 ## Where the file is
 
 deck looks, in order, at:
