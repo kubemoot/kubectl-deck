@@ -6,6 +6,8 @@ description: "What deck defends, what it assumes and the risks that remain."
 aliases: ["/security.html"]
 ---
 
+# Security
+
 kubectl deck handles three things that attackers want: your cluster access, the logins to your dashboards, and
 text that other people can write into your cluster. This page says what it defends, what it assumes, and what it
 cannot do. To report a problem, see [SECURITY.md](../SECURITY.md).

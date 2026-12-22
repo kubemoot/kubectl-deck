@@ -6,6 +6,8 @@ description: "How deck builds its menu from the catalog, annotations and your JS
 aliases: ["/discovery.html"]
 ---
 
+# How deck finds dashboards
+
 deck builds its menu from three sources. All three are optional, and they stack: each later one wins over the ones
 before it.
 

@@ -6,6 +6,8 @@ description: "Keep per-cluster settings in an .envrc without putting secrets in 
 aliases: ["/direnv.html"]
 ---
 
+# The direnv pattern
+
 direnv loads variables into your shell when you enter a folder. Many people keep per-cluster settings in an `.envrc`,
 such as `KUBECONFIG`. deck works with that, and it keeps a firm line about secrets.
 

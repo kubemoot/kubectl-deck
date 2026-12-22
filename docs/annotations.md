@@ -6,6 +6,8 @@ description: "The annotations deck reads on Services, HTTPRoutes and Ingresses, 
 aliases: ["/annotations.html"]
 ---
 
+# Annotations reference
+
 This page lists the annotations. For how they fit with the built-in catalog and your JSON file, see
 [How deck finds dashboards](discovery.md).
 

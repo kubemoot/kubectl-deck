@@ -6,6 +6,8 @@ description: "What to check when the menu is empty or a dashboard does not open.
 aliases: ["/troubleshooting.html"]
 ---
 
+# Troubleshooting
+
 ## The menu is empty or shorter than expected
 
 Read the notes under the header (in the text UI) or on standard error (`kubectl deck list`). They say which
