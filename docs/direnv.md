@@ -1,8 +1,10 @@
 ---
-title: The direnv pattern
+title: "The direnv pattern"
+linkTitle: "direnv"
+weight: 80
+description: "Keep per-cluster settings in an .envrc without putting secrets in it."
+aliases: ["/direnv.html"]
 ---
-
-# The direnv pattern
 
 direnv loads variables into your shell when you enter a folder. Many people keep per-cluster settings in an `.envrc`,
 such as `KUBECONFIG`. deck works with that, and it keeps a firm line about secrets.

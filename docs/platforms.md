@@ -1,8 +1,10 @@
 ---
-title: Platform notes
+title: "Platform notes"
+linkTitle: "Platforms"
+weight: 70
+description: "Clipboard, browser, port-forward and lock-file notes for Linux, macOS and Windows, with WSL."
+aliases: ["/platforms.html"]
 ---
-
-# Platform notes
 
 deck runs on Linux, macOS and Windows, on amd64 and arm64. The short test tier runs on all three operating systems on
 every change.

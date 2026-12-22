@@ -1,8 +1,10 @@
 ---
-title: Usage
+title: "Usage"
+linkTitle: "Usage"
+weight: 20
+description: "The text UI, how opening works, contexts, scripts and accessibility."
+aliases: ["/usage.html"]
 ---
-
-# Usage
 
 Where the entries come from is on its own page: [How deck finds dashboards](discovery.md).
 

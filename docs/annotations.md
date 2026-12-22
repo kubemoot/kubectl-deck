@@ -1,8 +1,10 @@
 ---
-title: Annotations reference
+title: "Annotations reference"
+linkTitle: "Annotations"
+weight: 60
+description: "The annotations deck reads on Services, HTTPRoutes and Ingresses, and what each kind becomes."
+aliases: ["/annotations.html"]
 ---
-
-# Annotations reference
 
 This page lists the annotations. For how they fit with the built-in catalog and your JSON file, see
 [How deck finds dashboards](discovery.md).

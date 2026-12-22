@@ -1,8 +1,10 @@
 ---
-title: Troubleshooting
+title: "Troubleshooting"
+linkTitle: "Troubleshooting"
+weight: 90
+description: "What to check when the menu is empty or a dashboard does not open."
+aliases: ["/troubleshooting.html"]
 ---
-
-# Troubleshooting
 
 ## The menu is empty or shorter than expected
 

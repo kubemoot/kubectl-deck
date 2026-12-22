@@ -1,8 +1,10 @@
 ---
-title: Install
+title: "Install"
+linkTitle: "Install"
+weight: 10
+description: "Ways to install kubectl deck, shell completion and how to check the install."
+aliases: ["/install.html"]
 ---
-
-# Install
 
 kubectl runs any executable named `kubectl-deck` on your PATH as `kubectl deck`. deck needs a kubeconfig with
 access to a cluster, and nothing else installed on the cluster side.

@@ -1,4 +1,10 @@
-# Roadmap
+---
+title: "Roadmap"
+linkTitle: "Roadmap"
+weight: 110
+description: "What comes after 0.1.0, with no dates."
+aliases: ["/roadmap.html"]
+---
 
 What comes after 0.1.0, with no dates. An item moves when someone needs it.
 
