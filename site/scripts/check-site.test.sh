@@ -29,11 +29,12 @@ make_fixture() {
   cp "$dir/docs/assets/"* "$dir/public/assets/"
   cat >"$dir/public/index.html" <<HTML
 <html><head><link rel="canonical" href="https://kubemoot.github.io/kubectl-deck/"><script src="${BASE}js/app.js"></script></head>
-<body><img src="assets/deck-icon-color.svg"><p><strong>$TAGLINE</strong></p>
+<body><section class="td-cover-block td-cover-block--height-med"><img src="assets/deck-icon-color.svg"></section><p><strong>$TAGLINE</strong></p>
 <a href="${BASE}docs/install/#quickstart">Install</a> <a href="https://github.com/kubemoot/kubectl-deck">GitHub</a> <a href="#top">top</a></body></html>
 HTML
   mkdir -p "$dir/public/js"
   echo 'console.log(1)' >"$dir/public/js/app.js"
+  echo "<html><body>overview</body></html>" >"$dir/public/docs/index.html"
   echo "<html><body><a href=${BASE}docs/usage/>usage</a></body></html>" >"$dir/public/docs/install/index.html"
   echo "<html><body><a href=${BASE}>home</a></body></html>" >"$dir/public/docs/usage/index.html"
   echo '<meta http-equiv=refresh content="0; url=/kubectl-deck/docs/install/">' >"$dir/public/install.html"
@@ -68,6 +69,8 @@ run_case "the schema differs from docs" 1 "settings.schema.json differs from doc
 run_case "the demo GIF differs from docs" 1 "assets/deck-demo.gif differs" 'echo x >>public/assets/deck-demo.gif'
 run_case "the logo missing" 1 "/assets/deck-icon-color.svg no longer resolves" 'rm public/assets/deck-icon-color.svg'
 run_case "the home page lacks the tagline" 1 "lacks the tagline" 'sed -i "s/one keystroke away/one keystroke/" public/index.html'
+run_case "the home page lacks the cover block" 1 "lacks the cover block" 'sed -i "s/td-cover-block/plain-block/g" public/index.html'
+run_case "the documentation overview missing" 1 "docs/index.html (the documentation overview) is missing" 'rm public/docs/index.html'
 run_case "an internal link to no file (quoted)" 1 "resolves to no file" 'sed -i "s#docs/install/#docs/nope/#" public/index.html'
 run_case "an internal link to no file (unquoted, minified)" 1 "resolves to no file" 'sed -i "s#docs/usage/#docs/gone/#" public/docs/install/index.html'
 run_case "a relative image to no file" 1 "assets/missing.gif resolves to no file" 'sed -i "s#assets/deck-icon-color.svg#assets/missing.gif#" public/index.html'
