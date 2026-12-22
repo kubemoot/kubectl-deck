@@ -1,0 +1,161 @@
+// Package annotate writes the annotations deck and Homepage read on a Service, as text a person reviews and applies
+// themselves: a metadata.annotations block, or a kubectl annotate line. It reads nothing and writes to no cluster; the
+// command that calls it gathers what deck learned. Every value passes the sanitizer and is quoted for its destination, so
+// a hostile name or description cannot end a line, start a command or add a key.
+package annotate
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/kubemoot/kubectl-deck/internal/credential"
+	"github.com/kubemoot/kubectl-deck/internal/discovery"
+	"github.com/kubemoot/kubectl-deck/internal/sanitize"
+)
+
+// Suggestion is what deck learned. An empty field is not suggested.
+type Suggestion struct {
+	Name, Group, Description, TargetPort, Path, User string
+}
+
+// Request is everything the printers need.
+type Request struct {
+	// Object is the object as kubectl writes it, such as svc/headlamp.
+	Object    string
+	Namespace string
+	Suggest   Suggestion
+	// Existing holds the object's annotations; names deck does not read are ignored.
+	Existing map[string]string
+	// Notes say what deck found, such as what the port probe answered; each prints as a comment.
+	Notes []string
+}
+
+// Item is one annotation of the output.
+type Item struct {
+	Key string
+	// Value is what the object holds when it holds the key, else what deck suggests.
+	Value string
+	// Present says the object already holds the key.
+	Present bool
+	// Suggested is what deck would write, "" when it suggests nothing.
+	Suggested string
+}
+
+// Differs says the object holds a value that is not the one deck suggests.
+func (i Item) Differs() bool { return i.Present && i.Suggested != "" && i.Suggested != i.Value }
+
+// Items lists the annotations in the order they print: deck's suggestions, then the other names deck reads that the
+// object already holds. Values are cleaned to one line.
+func Items(req Request) []Item {
+	n := discovery.Annotations
+	s := req.Suggest
+	suggested := []struct{ key, value string }{
+		{n.Enabled, discovery.EnabledValue}, {n.Name, s.Name}, {n.Group, s.Group}, {n.Description, s.Description},
+		{n.TargetPort, s.TargetPort}, {n.Path, s.Path}, {n.User, s.User},
+		{n.Href, ""}, {n.Forward, ""}, {n.LocalPort, ""}, {n.CredentialRef, ""},
+	}
+	var out []Item
+	for _, k := range suggested {
+		want := sanitize.Line(k.value)
+		have, present := req.Existing[k.key]
+		if !present && want == "" {
+			continue
+		}
+		item := Item{Key: k.key, Value: want, Suggested: want, Present: present}
+		if present {
+			item.Value = sanitize.Line(have)
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// hasKey says whether the items hold the key.
+func hasKey(items []Item, key string) bool {
+	for _, i := range items {
+		if i.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// YAML is the metadata.annotations block, ready to paste under the object. Existing values print as they are, with a
+// comment where deck suggests another; the credential line is a commented placeholder, never filled.
+func YAML(req Request) string {
+	items := Items(req)
+	var b strings.Builder
+	b.WriteString("# " + header(req) + "\n")
+	for _, note := range req.Notes {
+		b.WriteString("# " + sanitize.Line(note) + "\n")
+	}
+	b.WriteString("metadata:\n  annotations:\n")
+	for _, i := range items {
+		b.WriteString("    " + i.Key + ": " + QuoteYAML(i.Value))
+		if i.Differs() {
+			b.WriteString("  # deck suggests " + QuoteYAML(i.Suggested))
+		}
+		b.WriteString("\n")
+	}
+	if !hasKey(items, discovery.Annotations.CredentialRef) {
+		b.WriteString("    # " + discovery.Annotations.CredentialRef + ": " + credentialPlaceholder + "\n")
+	}
+	return b.String()
+}
+
+const credentialPlaceholder = "use one of " + credential.AnnotationForms + "; deck never reads or fills it"
+
+func header(req Request) string {
+	return "kubectl deck annotate " + sanitize.Line(req.Object) + " -n " + sanitize.Line(req.Namespace) +
+		": review, then add to the object's metadata"
+}
+
+// Command is a kubectl annotate line that sets the annotations the object does not hold yet, for review: deck never runs
+// it. A value the object holds that deck would change is left alone and named in a comment, since kubectl needs
+// --overwrite to change it.
+func Command(req Request) string {
+	items := Items(req)
+	var b strings.Builder
+	b.WriteString("# " + header(req) + "\n")
+	for _, note := range req.Notes {
+		b.WriteString("# " + sanitize.Line(note) + "\n")
+	}
+	args := []string{"kubectl", "annotate", ShellQuote(req.Object), "-n", ShellQuote(req.Namespace)}
+	fixed := len(args)
+	for _, i := range items {
+		switch {
+		case i.Differs():
+			b.WriteString("# " + i.Key + " is " + strconv.Quote(i.Value) + " and deck suggests " + strconv.Quote(i.Suggested) +
+				"; add --overwrite to change it\n")
+		case !i.Present:
+			args = append(args, ShellQuote(i.Key+"="+i.Value))
+		}
+	}
+	if len(args) == fixed {
+		b.WriteString("# nothing to add: the object holds every annotation deck suggests\n")
+		return b.String()
+	}
+	b.WriteString(strings.Join(args, " ") + "\n")
+	return b.String()
+}
+
+// QuoteYAML writes s as a YAML double-quoted scalar: the quotes, the backslash and every control character are escaped,
+// so the value is one string whatever it holds ("true" and "123" stay strings too).
+func QuoteYAML(s string) string { return strconv.Quote(s) }
+
+// ShellQuote writes s as one word for a POSIX shell: as it is when it holds only characters the shell leaves alone, else
+// in single quotes with each single quote written as '\”.
+func ShellQuote(s string) string {
+	if s != "" && strings.IndexFunc(s, unsafeInShell) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func unsafeInShell(r rune) bool {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		return false
+	}
+	return !strings.ContainsRune("_@%+=:,./-", r)
+}
