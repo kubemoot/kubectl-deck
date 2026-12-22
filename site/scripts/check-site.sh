@@ -7,7 +7,7 @@
 # Checks:
 #   1. every docs/*.md page (but index.md) is built at docs/<name>/index.html
 #   2. every URL in KEEP_WORKING_URLS exists, and the files served as they are are byte-identical to docs/
-#   3. the home page holds the README tagline
+#   3. the home page holds the README tagline and the Docsy cover block, and the documentation overview (docs/index.html) exists
 #   4. every internal href and src resolves to a file in PUBLIC_DIR
 #   5. no link to kubemoot.org (deck is not part of Kubemoot) except the allowed ones
 #   6. no script is loaded from another origin
@@ -24,6 +24,8 @@ readonly HOME_FILE="index.html"
 readonly SAME_ORIGIN="https://kubemoot.github.io/"
 # A link to the Kubemoot host or a subdomain of it, with or without a scheme (not another host that merely ends in the same letters).
 readonly ORG_HOST_RE='(^|//|\.)kubemoot\.org([/:?#]|$)'
+readonly COVER_CLASS="td-cover-block"
+readonly DOCS_OVERVIEW="docs/index.html"
 readonly HTML_GLOB='*.html'
 # The URLs that work on the site the Jekyll build served, which the krew manifest, the README and the
 # OpenSSF entry link to. Each must keep working. The page aliases (/<page>.html) are added from docs/*.md,
@@ -81,6 +83,13 @@ check_keep_working() {
 
 check_tagline() {
   grep -qF "$TAGLINE" "$public/$HOME_FILE" 2>/dev/null || fail "the home page lacks the tagline: $TAGLINE"
+}
+
+# The home page is a landing page (the Docsy cover block over the tagline), and docs/index.md is the
+# documentation overview at docs/, not the home.
+check_home_structure() {
+  grep -qF "$COVER_CLASS" "$public/$HOME_FILE" 2>/dev/null || fail "the home page lacks the cover block ($COVER_CLASS)"
+  [[ -f "$public/$DOCS_OVERVIEW" ]] || fail "$DOCS_OVERVIEW (the documentation overview) is missing"
 }
 
 # html_files: every page in PUBLIC_DIR, one path per line.
@@ -182,6 +191,7 @@ check_scripts_same_origin() {
 check_pages
 check_keep_working
 check_tagline
+check_home_structure
 check_internal_links
 check_no_kubemoot_org
 check_scripts_same_origin
