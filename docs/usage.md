@@ -29,6 +29,7 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `a` | show or hide the hidden entries |
 | `/` | filter the page by name, group or description (fuzzy); Enter keeps the filter, Esc clears it |
 | a hotkey | the letter or digit an entry's `key` names opens that entry |
+| `f` | open the list of every forward that is up, in any terminal (see [Live forwards](#live-forwards)) |
 | `r` | check the links again |
 | `c` | set the login of the selected entry, in the settings page |
 | `s` | open the [settings page](#the-settings-page) in your browser; the menu keeps running |
@@ -72,8 +73,8 @@ it never blocks the menu. There is no polling.
 ### Hotkeys
 
 Give an entry or an override a `key` (one letter or digit) and pressing it opens that entry from anywhere in the menu.
-A key must be unique and may not be one the menu reserves (the list is in [the settings reference](settings.md#entries)); the
-settings file is refused otherwise. `?` lists the hotkeys.
+A key must be unique and may not be one the menu reserves, `f` (the live forwards) among them (the list is in [the settings reference](settings.md#entries)); the
+settings file is refused otherwise, with a message that names the key and what the menu does with it. `?` lists the hotkeys.
 
 ### The screen
 
@@ -121,7 +122,35 @@ under the pointer, which makes the terminal report every movement of the pointer
 
 ## Local ports
 
-A forward with no `localPort` listens on a port derived from a hash of the cluster, namespace, target and remote port, in 20000 to 29999, so the same dashboard has the same address every day. When that port is busy deck takes a free one and says so in the status line. Set `localPort` on an entry to choose one yourself.
+A forward with no `localPort` listens on a port derived from a hash of the cluster, namespace, target and remote port, in 20000 to 29999, so the same dashboard has the same address every day. When that port is busy deck takes a free one and says so in the status line, together with what holds the busy port (see [A busy port](#a-busy-port)). Set `localPort` on an entry to choose one yourself.
+
+### A busy port
+
+When the usual port of an entry, or of a Service, workload or Pod opened by name, is taken, deck uses another and tells you what holds the usual one, so you know why a bookmark to it does not work this session. The same sentence is in the status line of the menu, in the detail pane (the `busy` line) and on standard error for `kubectl deck open`:
+
+```text
+the usual local port 24213 was busy, so port 24871 is used. Port 24213 is held by another kubectl deck (pid 4312, entry Grafana, context home, terminal tmux pane %3)
+```
+
+deck names a holder only when it can see it, and never guesses:
+
+- **Another kubectl deck**, from its lock record: its pid, the entry, the context and the terminal, when it recorded one. A forward of the same deck that holds the port for another entry reads `this deck`.
+- **A program** the operating system shows to you, such as `a kubectl port-forward (pid 4312)` or `the program python3 (pid 55)`. What deck can see differs by system, see [Platform notes](platforms.md#what-deck-can-see-of-a-busy-port).
+- Otherwise **a process deck cannot see**.
+
+Under WSL the sentence adds that a Windows program may hold the port and that deck cannot see Windows processes.
+
+### Live forwards
+
+Press `f` to open an overlay of every forward that is up, in any terminal: the entry, where it goes, the local port, who holds it (this terminal, or another deck with its pid and terminal) and since when. The list follows forwards that come up or end while it is open. Records of decks that ended are counted at the bottom and never listed as up.
+
+| Key | Action |
+|-----|--------|
+| up, down, `j`, `k` | select a forward |
+| `s` | stop the selected forward, when this deck started it |
+| Esc, `f`, `q` | close the overlay |
+
+A deck stops only the forwards it started. For a forward another terminal holds, `s` says who holds it and that it has to be stopped in that terminal. The same list, without the overlay, is `kubectl deck list --forwards` (see [Commands](commands.md#live-forwards)). On the help screen `f` still means request a feature.
 
 ## Open any Service, workload or Pod
 

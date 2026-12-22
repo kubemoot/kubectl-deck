@@ -97,7 +97,8 @@ object's namespace even when an override changes the entry's namespace or target
   when it is writable by others or owned by another user (`--insecure-settings` overrides, with a warning), serializes
   writers with a lock file in the folder so two decks cannot lose each other's change, and validates the file against the schema before and after you edit it. The file
   never holds a secret.
-- **Lock files.** They hold ports and names, no secrets, in a private folder, guarded by an OS file lock.
+- **Lock files.** They hold ports and names, no secrets, in a private folder, guarded by an OS file lock. They also record the pid, the entry, the context and a name for the terminal, so another deck can say whose a forward is.
+- **Looking at a busy port.** When a usual port is taken, deck reads what the operating system shows an ordinary user for that one port: on Linux the listening sockets in `/proc/net` and the file descriptors of your own processes under `/proc/<pid>/fd` (another user's descriptors are not readable and are not tried as another user), on macOS `lsof` through the no-shell starter, on Windows the listener table. It keeps only the program's name and pid, never the command line, and prints them cleaned. It lists nothing else on the machine and never stops or signals another process; `s` in the live-forwards overlay stops only a forward this deck started.
 - **Files deck writes.** Three kinds, in three folders, each with one writer: the settings file in
   `$XDG_CONFIG_HOME/kubectl-deck`, the state file `state.json` (the page open last in each context, no secrets) in
   `$XDG_STATE_HOME/kubectl-deck` (default `~/.local/state/kubectl-deck`), and the lock records in
