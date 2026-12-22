@@ -39,6 +39,9 @@ type Row struct {
 	RemotePort string `json:"remotePort,omitempty"`
 	// LocalPort is the port of a running forward.
 	LocalPort int `json:"localPort,omitempty"`
+	// PortNote says why a running forward is not on its usual local port, and what holds that port; it is not part of the
+	// command output.
+	PortNote string `json:"-"`
 	// Opens is the address the entry opens, without a scheme for a forward (the browser opener picks it).
 	Opens string `json:"opens,omitempty"`
 	// Address is the full address the entry opens when it has one now: a link's own, or a running forward's loopback
@@ -83,6 +86,7 @@ func NewRow(e entry.Entry, st forward.Status) Row {
 	}
 	r.Target, r.RemotePort, r.Opens = targetOf(e), sanitize.Line(string(e.RemotePort)), sanitize.Line(opens(e, st.LocalPort))
 	r.LocalPort = st.LocalPort
+	r.PortNote = sanitize.Line(st.Note)
 	r.Address = sanitize.Line(addressOf(e, st.LocalPort))
 	if st.State != "" {
 		r.Status = sanitize.Line(string(st.State))

@@ -252,7 +252,7 @@ func describeOpen(r session.Opened) string {
 	case r.URL == "":
 		return ""
 	case r.PageNote != "":
-		return joinSemi(r.PageNote+" ("+r.URL+")", r.Hint)
+		return joinSemi(joinSemi(r.PageNote+" ("+r.URL+")", r.PortNote), r.Hint)
 	case r.Reused:
 		return joinSemi("opened "+r.URL+" (forward from another terminal)", r.Hint)
 	default:

@@ -1,6 +1,7 @@
 package menu
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -173,5 +174,20 @@ func TestAWideTableGetsTheShortFormOfACommandHintAndNoOtherChange(t *testing.T) 
 	e.LoginHint = "creates the admin user on the first visit"
 	if got := NewRow(e, forward.Status{}); got.LoginShort != got.Login {
 		t.Fatalf("a hint with no command is already short: %q", got.LoginShort)
+	}
+}
+
+func TestARowCarriesTheBusyPortNoteCleanedAndKeepsItOutOfJSON(t *testing.T) {
+	e := entry.Entry{Name: "g", Kind: entry.KindForward, Namespace: "mon", Target: "svc/g", RemotePort: "80"}
+	r := NewRow(e, forward.Status{State: forward.Up, LocalPort: 3000, Note: "port 24213 is held by \x1b[31mx"})
+	if r.PortNote != "port 24213 is held by [31mx" {
+		t.Errorf("%q", r.PortNote)
+	}
+	data, err := json.Marshal(r)
+	if err != nil || strings.Contains(string(data), "24213") {
+		t.Errorf("the note is not part of the command output: %s %v", data, err)
+	}
+	if NewRow(e, forward.Status{}).PortNote != "" {
+		t.Error("no status, no note")
 	}
 }
