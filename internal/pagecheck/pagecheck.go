@@ -193,3 +193,7 @@ func reachUntrusted(ctx context.Context, address string) int {
 	}
 	return 0
 }
+
+// WebAddress reports whether the address is one deck may send a request to besides a loopback forward: an http or https
+// address with a host, no login in it, and no literal link-local or metadata IP. It sends nothing.
+func WebAddress(address string) bool { return webAddress(address) }
