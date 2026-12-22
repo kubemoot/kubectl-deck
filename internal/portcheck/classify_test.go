@@ -45,18 +45,53 @@ func TestClassifyBannerAndReply(t *testing.T) {
 	}
 }
 
-func TestShownLineIsOneShortCleanLine(t *testing.T) {
-	cases := map[string]string{
-		"SSH-2.0-x\r\nrest": "SSH-2.0-x", "\x00\x01\x02": "binary data", "a\x1b[31mb": "a[31mb", "": "binary data",
-	}
+func TestTextLineShowsOnlyPrintableText(t *testing.T) {
+	cases := map[string]string{"SSH-2.0-x\r\nrest": "SSH-2.0-x", "caf\u00e9 ready": "caf\u00e9 ready", "tab\there": "tab here"}
 	for in, want := range cases {
-		if got := shownLine([]byte(in)); got != want {
-			t.Errorf("%q: %q", in, got)
+		if got, ok := textLine([]byte(in)); !ok || got != want {
+			t.Errorf("%q: %q %v", in, got, ok)
 		}
 	}
-	long := shownLine([]byte(strings.Repeat("x", 1000)))
-	if utf8.RuneCountInString(long) != maxShown+3 || !strings.HasSuffix(long, "...") {
+	for _, in := range []string{"", "\x00\x01\x02", "a\x1b[31mb", "\xff\xfe", "@\x00\x00\x12\x04", "\r\nrest"} {
+		if got, ok := textLine([]byte(in)); ok {
+			t.Errorf("%q is not text, but showed as %q", in, got)
+		}
+	}
+	long, ok := textLine([]byte(strings.Repeat("x", 1000)))
+	if !ok || utf8.RuneCountInString(long) != maxShown+3 || !strings.HasSuffix(long, "...") {
 		t.Errorf("%q", long)
+	}
+}
+
+func TestDescribeFirstNeverShowsBinary(t *testing.T) {
+	if got := describeFirst([]byte("hello\r\n")); got != `"hello"` {
+		t.Error(got)
+	}
+	if got := describeFirst([]byte{0, 0, 0x12, 4, 0, 0, 0, 0, 0}); got != "9 bytes of binary data first" {
+		t.Error(got)
+	}
+}
+
+func TestAnHTTP2SettingsFrameIsRecognizedWhenTheServerSpeaksFirst(t *testing.T) {
+	// A gRPC server (hubble-relay, h2c) sends SETTINGS before any request: length 18, type 4, flags 0, stream 0.
+	frame := append([]byte{0, 0, 0x12, 0x04, 0, 0, 0, 0, 0}, make([]byte, 18)...)
+	if classifyBanner(frame) != protoHTTP2 {
+		t.Fatal("a SETTINGS frame on stream 0 is HTTP/2")
+	}
+	for name, b := range map[string][]byte{
+		"a data frame":      {0, 0, 1, 0x00, 0, 0, 0, 0, 0, 'x'},
+		"a stream not zero": {0, 0, 0, 0x04, 0, 0, 0, 0, 1},
+		"too short":         {0, 0, 0, 0x04},
+	} {
+		if classifyBanner(b) == protoHTTP2 {
+			t.Errorf("%s is not a SETTINGS frame", name)
+		}
+	}
+}
+
+func TestDisplayNameUsesTheUsualSpellingOrTheCleanedName(t *testing.T) {
+	if displayName("postgresql") != "PostgreSQL" || displayName("NATS") != "NATS" || displayName("odd\x1bname") != "oddname" {
+		t.Fatal(displayName("postgresql"), displayName("NATS"), displayName("odd\x1bname"))
 	}
 }
 
@@ -69,7 +104,7 @@ func FuzzClassifyAServersFirstBytes(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		_ = classifyBanner(b)
 		_ = classifyReply(b)
-		line := shownLine(b)
+		line, _ := textLine(b)
 		if strings.ContainsAny(line, "\x1b\x07\r\n\x00") || utf8.RuneCountInString(line) > maxShown+3 || !utf8.ValidString(line) {
 			t.Fatalf("%q shows as %q", b, line)
 		}

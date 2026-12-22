@@ -233,12 +233,12 @@ func singleEntryProblems(i int, e entry.Entry) []string {
 }
 
 // targetProblem is the one rule for a target, in an entry and in an override: whenever one is set it is svc/<name>,
-// deploy/<name>, pod/<name> (the kinds and aliases entry.ParseRef reads) or a label selector; a forward entry must set one.
+// deploy/<name>, rs/<name>, sts/<name>, ds/<name>, pod/<name> (the kinds and aliases entry.ParseRef reads) or a label selector; a forward entry must set one.
 func targetProblem(at, target string) []string {
 	if validTarget(target) {
 		return nil
 	}
-	return []string{fmt.Sprintf("%s: %q is not svc/<name>, deploy/<name>, pod/<name> or a label selector such as app=grafana", at, target)}
+	return []string{fmt.Sprintf("%s: %q is not svc/<name>, deploy/<name>, rs/<name>, sts/<name>, ds/<name>, pod/<name> or a label selector such as app=grafana", at, target)}
 }
 
 // credentialProblem is the one rule for a credential, in an entry and in an override: a token's lifetime is a

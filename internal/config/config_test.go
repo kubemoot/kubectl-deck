@@ -40,13 +40,13 @@ func TestValidateAcceptsAFileWithEveryKind(t *testing.T) {
 }
 
 func TestValidateAcceptsEveryTargetForm(t *testing.T) {
-	for _, target := range []string{"svc/a", "service/a", "Services/a", "deploy/a", "deployment/a", "po/a", "pod/a", "app=a", "app=a,tier=b"} {
+	for _, target := range []string{"svc/a", "SVC/a", "service/a", "Services/a", "deploy/a", "Deployments/a", "deployment/a", "rs/a", "ReplicaSets/a", "sts/a", "STATEFULSET/a", "ds/a", "daemonsets/a", "po/a", "pod/a", "app=a", "app=a,tier=b"} {
 		doc := `{"entries":[{"name":"a","kind":"forward","namespace":"n","target":"` + target + `","remotePort":80}]}`
 		if err := Validate([]byte(doc)); err != nil {
 			t.Errorf("%s: %v", target, err)
 		}
 	}
-	for _, target := range []string{"svc/", "deploy/", "deploy/a/b", "cronjob/a", "a b", "plain"} {
+	for _, target := range []string{"svc/", "deploy/", "deploy/a/b", "svc/a=b", "svc/a b", "cronjob/a", "a b", "plain"} {
 		doc := `{"entries":[{"name":"a","kind":"forward","namespace":"n","target":"` + target + `","remotePort":80}]}`
 		if err := Validate([]byte(doc)); err == nil || !strings.Contains(err.Error(), "deploy/<name>") {
 			t.Errorf("%s: %v", target, err)

@@ -666,3 +666,38 @@ func TestAnOpenWithNoLoginPrintsTheCatalogCommandAndNeverAsks(t *testing.T) {
 		t.Fatalf("%q %v", got.Hint, err)
 	}
 }
+
+func TestBrowserFailureOnAForwardKeepsTheForwardAndGivesTheAddress(t *testing.T) {
+	r := newRig(t)
+	r.up(3020)
+	r.br.err = errors.New("no opener")
+	got, err := r.s.Open(context.Background(), fwdEntry())
+	if err != nil {
+		t.Fatalf("the forward deck started stays up: %v", err)
+	}
+	if !got.Held || !got.NotOpened || got.URL != "" || got.Address != "http://localhost:3020/login" || !strings.Contains(got.Warning, "the browser did not open: no opener") {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAGateKeepingTheBrowserClosedDropsTheNoLoginLine(t *testing.T) {
+	r := newRig(t)
+	r.up(3021)
+	gate := func(context.Context, string) Verdict { return Verdict{Link: "localhost:3021", Report: "speaks Redis"} }
+	got, err := r.s.OpenGated(context.Background(), fwdEntry(), gate)
+	if err != nil || !got.NotOpened || got.Hint != "" || got.NoLogin || got.Probe != "speaks Redis" || got.Address != "localhost:3021" || len(r.br.opened) != 0 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestAGateThatOpensKeepsTheNoLoginLineAndMayChangeTheAddress(t *testing.T) {
+	r := newRig(t)
+	r.up(3022)
+	gate := func(context.Context, string) Verdict {
+		return Verdict{Open: true, Link: "https://localhost:3022/login", Report: "HTTP 200"}
+	}
+	got, err := r.s.OpenGated(context.Background(), fwdEntry(), gate)
+	if err != nil || got.NotOpened || got.URL != "https://localhost:3022/login" || len(r.br.opened) != 1 || r.br.opened[0] != got.URL {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

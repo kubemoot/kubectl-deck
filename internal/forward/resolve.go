@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"sort"
 
-	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -49,42 +48,106 @@ func (r resolver) resolve(ctx context.Context, spec Spec, prefer string) (pick, 
 	case ref.Kind == entry.ResPod:
 		return r.pod(ctx, spec, ref.Name)
 	default:
-		return r.deployment(ctx, spec, ref.Name, prefer)
+		return r.workload(ctx, spec, ref, prefer)
 	}
 }
 
-// deployment finds a Ready pod of the Deployment through its selector.
-func (r resolver) deployment(ctx context.Context, spec Spec, name, prefer string) (pick, error) {
-	sel, err := r.deploymentSelector(ctx, spec.Namespace, name)
+// workload finds a Ready pod of a Deployment, ReplicaSet, StatefulSet or DaemonSet through its selector.
+func (r resolver) workload(ctx context.Context, spec Spec, ref entry.Ref, prefer string) (pick, error) {
+	sel, err := r.workloadSelector(ctx, spec.Namespace, ref)
 	if err != nil {
 		return pick{}, err
 	}
 	return r.selector(ctx, spec, sel, prefer)
 }
 
-// deploymentSelector reads the Deployment and returns the label selector of its pods.
-func (r resolver) deploymentSelector(ctx context.Context, namespace, name string) (string, error) {
-	dep, err := r.client.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return "", classify(err, "Deployment "+name)
+// workloadSelector reads the workload and returns the label selector of its pods.
+func (r resolver) workloadSelector(ctx context.Context, namespace string, ref entry.Ref) (string, error) {
+	w, err := ReadWorkload(ctx, r.client, namespace, ref)
+	if err == nil {
+		return w.Selector, nil
 	}
-	sel, err := SelectorOf(dep)
-	if err != nil {
-		return "", errUnforwardable{fmt.Sprintf("Deployment %s: %s", name, err)}
+	if IsNoSelector(err) {
+		return "", errUnforwardable{fmt.Sprintf("%s %s: %s", ref.Kind, ref.Name, err)}
 	}
-	return sel, nil
+	return "", classify(err, string(ref.Kind)+" "+ref.Name)
 }
 
-// SelectorOf is the label selector of the pods a Deployment runs; a Deployment with none selects nothing deck can follow.
-func SelectorOf(dep *appsv1.Deployment) (string, error) {
-	if dep.Spec.Selector == nil {
-		return "", errors.New("it has no pod selector")
+// Workload is what a workload says about its pods: the label selector that finds them, and the containers of its pod
+// template, whose ports are the ones to forward to.
+type Workload struct {
+	Selector   string
+	Containers []corev1.Container
+}
+
+// noSelectorError says a workload selects no pods deck can follow.
+type noSelectorError struct{}
+
+func (noSelectorError) Error() string { return "it has no usable pod selector" }
+
+// workloadParts is the selector and the pod template of one workload.
+type workloadParts struct {
+	selector *metav1.LabelSelector
+	template corev1.PodTemplateSpec
+}
+
+// workloadGetters read each kind of workload: one table, and one reader (ReadWorkload) for all of them.
+var workloadGetters = map[entry.ResourceKind]func(ctx context.Context, c kubernetes.Interface, ns, name string) (workloadParts, error){
+	entry.ResDeployment: func(ctx context.Context, c kubernetes.Interface, ns, name string) (workloadParts, error) {
+		o, err := c.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return workloadParts{}, err
+		}
+		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+	},
+	entry.ResReplicaSet: func(ctx context.Context, c kubernetes.Interface, ns, name string) (workloadParts, error) {
+		o, err := c.AppsV1().ReplicaSets(ns).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return workloadParts{}, err
+		}
+		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+	},
+	entry.ResStatefulSet: func(ctx context.Context, c kubernetes.Interface, ns, name string) (workloadParts, error) {
+		o, err := c.AppsV1().StatefulSets(ns).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return workloadParts{}, err
+		}
+		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+	},
+	entry.ResDaemonSet: func(ctx context.Context, c kubernetes.Interface, ns, name string) (workloadParts, error) {
+		o, err := c.AppsV1().DaemonSets(ns).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return workloadParts{}, err
+		}
+		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+	},
+}
+
+// ReadWorkload reads a Deployment, ReplicaSet, StatefulSet or DaemonSet. A failed read is the API's own error; a workload
+// with no usable selector is reported as such.
+func ReadWorkload(ctx context.Context, c kubernetes.Interface, namespace string, ref entry.Ref) (Workload, error) {
+	get, ok := workloadGetters[ref.Kind]
+	if !ok {
+		return Workload{}, fmt.Errorf("%s is not a workload deck follows through a selector", ref.Kind)
 	}
-	sel, err := metav1.LabelSelectorAsSelector(dep.Spec.Selector)
+	parts, err := get(ctx, c, namespace, ref.Name)
+	if err != nil {
+		return Workload{}, err
+	}
+	if parts.selector == nil {
+		return Workload{}, noSelectorError{}
+	}
+	sel, err := metav1.LabelSelectorAsSelector(parts.selector)
 	if err != nil || sel.Empty() {
-		return "", errors.New("it has no usable pod selector")
+		return Workload{}, noSelectorError{}
 	}
-	return sel.String(), nil
+	return Workload{Selector: sel.String(), Containers: parts.template.Spec.Containers}, nil
+}
+
+// IsNoSelector says whether the error is a workload that selects no pods.
+func IsNoSelector(err error) bool {
+	var bad noSelectorError
+	return errors.As(err, &bad)
 }
 
 func (r resolver) service(ctx context.Context, spec Spec, name, prefer string) (pick, error) {

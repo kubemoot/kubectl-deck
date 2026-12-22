@@ -204,7 +204,7 @@ And this adds a dashboard the catalog does not know, as an entry of your own:
 { "entries": [ { "name": "Team wiki", "kind": "forward", "namespace": "docs", "target": "svc/wiki", "remotePort": "http" } ] }
 ```
 
-Overrides follow the rules entries and annotations follow: a target is `svc/<name>`, `deploy/<name>`, `pod/<name>` or a label
+Overrides follow the rules entries and annotations follow: a target is `svc/<name>`, `deploy/<name>`, `rs/<name>`, `sts/<name>`, `ds/<name>`, `pod/<name>` or a label
 selector, a `url` is an `http` or `https` address, a `path` starts with one slash, and a value that breaks a rule is
 an error when the file is validated (`kubectl deck settings validate`). A kind change that leaves out what the new
 kind needs shows the entry as disabled, with the reason.

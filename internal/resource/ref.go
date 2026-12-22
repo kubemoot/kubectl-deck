@@ -18,9 +18,12 @@ type (
 
 // The kinds deck can open.
 const (
-	Service    = entry.ResService
-	Deployment = entry.ResDeployment
-	Pod        = entry.ResPod
+	Service     = entry.ResService
+	Deployment  = entry.ResDeployment
+	ReplicaSet  = entry.ResReplicaSet
+	StatefulSet = entry.ResStatefulSet
+	DaemonSet   = entry.ResDaemonSet
+	Pod         = entry.ResPod
 )
 
 // ErrNotResource says the argument is not a kind/name reference.

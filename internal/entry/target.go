@@ -13,15 +13,21 @@ type ResourceKind string
 
 // The kinds a reference names.
 const (
-	ResService    ResourceKind = "Service"
-	ResDeployment ResourceKind = "Deployment"
-	ResPod        ResourceKind = "Pod"
+	ResService     ResourceKind = "Service"
+	ResDeployment  ResourceKind = "Deployment"
+	ResReplicaSet  ResourceKind = "ReplicaSet"
+	ResStatefulSet ResourceKind = "StatefulSet"
+	ResDaemonSet   ResourceKind = "DaemonSet"
+	ResPod         ResourceKind = "Pod"
 )
 
 // kindAliases maps the lower-case prefix a person types to the kind it names.
 var kindAliases = map[string]ResourceKind{
 	"svc": ResService, "service": ResService, "services": ResService,
 	"deploy": ResDeployment, "deployment": ResDeployment, "deployments": ResDeployment,
+	"rs": ResReplicaSet, "replicaset": ResReplicaSet, "replicasets": ResReplicaSet,
+	"sts": ResStatefulSet, "statefulset": ResStatefulSet, "statefulsets": ResStatefulSet,
+	"ds": ResDaemonSet, "daemonset": ResDaemonSet, "daemonsets": ResDaemonSet,
 	"po": ResPod, "pod": ResPod, "pods": ResPod,
 }
 
@@ -52,11 +58,18 @@ type Ref struct {
 	Name string
 }
 
-// String is the reference as kubectl writes it, with the short prefix deck's own targets use (svc, deploy, pod).
+// String is the reference as kubectl writes it, with the short prefix deck's own targets use (svc, deploy, rs, sts, ds, pod).
 func (r Ref) String() string { return canonicalPrefix[r.Kind] + "/" + r.Name }
 
 // canonicalPrefix is the prefix a Ref writes: the one discovery gives a Service entry.
-var canonicalPrefix = map[ResourceKind]string{ResService: "svc", ResDeployment: "deploy", ResPod: "pod"}
+var canonicalPrefix = map[ResourceKind]string{
+	ResService: "svc", ResDeployment: "deploy", ResReplicaSet: "rs", ResStatefulSet: "sts", ResDaemonSet: "ds", ResPod: "pod",
+}
+
+// IsWorkload says whether the kind runs pods through a label selector: a Deployment, ReplicaSet, StatefulSet or DaemonSet.
+func (k ResourceKind) IsWorkload() bool {
+	return k == ResDeployment || k == ResReplicaSet || k == ResStatefulSet || k == ResDaemonSet
+}
 
 // selectorChars are the characters a label selector has and an object name never has.
 const selectorChars = "=!,() \t"

@@ -1,0 +1,130 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/portcheck"
+	"github.com/kubemoot/kubectl-deck/internal/resource"
+	"github.com/kubemoot/kubectl-deck/internal/safego"
+	"github.com/kubemoot/kubectl-deck/internal/sanitize"
+	"github.com/kubemoot/kubectl-deck/internal/session"
+)
+
+// maxConcurrentProbes bounds how many ports are forwarded and looked at at the same time.
+const maxConcurrentProbes = 8
+
+// looked is what one candidate port gave: its entry, the report of the look, or why it could not be forwarded.
+type looked struct {
+	port resource.Port
+	e    entry.Entry
+	rep  portcheck.Report
+	err  error
+}
+
+// label names a port for a line: its number, and its name when it has one.
+func label(p resource.Port) string {
+	if p.Name == "" {
+		return fmt.Sprintf("port %d", p.Number)
+	}
+	return fmt.Sprintf("port %d (%s)", p.Number, sanitize.Line(p.Name))
+}
+
+func (l looked) line() string {
+	if l.err != nil {
+		return label(l.port) + ": could not forward: " + sanitize.Line(l.err.Error())
+	}
+	return label(l.port) + ": " + l.rep.Line
+}
+
+// openChoices is open for an object with several ports, none named like a web page, and no --port: it forwards to each
+// candidate and looks at it, a few at a time. When exactly one serves a web page, that one opens and the others stop.
+// Otherwise nothing opens, every port is listed with what it answered, and the person passes --port.
+func (a *app) openChoices(ctx context.Context, cmd *cobra.Command, s *session.Session, plan openPlan) error {
+	errOut := cmd.ErrOrStderr()
+	results := a.lookAtAll(ctx, s, plan.choices)
+	var pages []int
+	for i, r := range results {
+		if r.err == nil && r.rep.Page {
+			pages = append(pages, i)
+		}
+	}
+	chosen := -1
+	if len(pages) == 1 {
+		chosen = pages[0]
+	}
+	for i, r := range results {
+		if i != chosen {
+			s.StopForward(r.e)
+		}
+	}
+	if plan.choices.More > 0 {
+		_, _ = fmt.Fprintf(errOut, "%d more ports were not looked at: deck looks at %d at most; pass --port to choose one\n", plan.choices.More, resource.MaxProbePorts)
+	}
+	if chosen < 0 {
+		for _, r := range results {
+			_, _ = fmt.Fprintln(errOut, r.line())
+		}
+		return errors.New("no single port serves a web page; pass --port with one of these ports")
+	}
+	pick := results[chosen]
+	_, _ = fmt.Fprintf(errOut, "chose %s: the only port that serves a web page\n", label(pick.port))
+	return a.openLooked(ctx, cmd, s, pick)
+}
+
+// openLooked opens the page of the port that was chosen, on the forward that is already up, and holds it.
+func (a *app) openLooked(ctx context.Context, cmd *cobra.Command, s *session.Session, pick looked) error {
+	errOut := cmd.ErrOrStderr()
+	gate := func(context.Context, string) session.Verdict {
+		return session.Verdict{Open: true, Link: pick.rep.Address, Report: pick.rep.Line}
+	}
+	res, err := s.OpenGated(ctx, pick.e, gate)
+	if err != nil {
+		return err
+	}
+	if a.noBrowser {
+		res.URL = ""
+	}
+	reportOpen(errOut, res)
+	if res.Held {
+		return holdForward(ctx, cmd, s, pick.e, false)
+	}
+	return nil
+}
+
+// lookAtAll forwards to every candidate port and looks at it, at most maxConcurrentProbes at a time, and returns the
+// results in the order of the ports.
+func (a *app) lookAtAll(ctx context.Context, s *session.Session, plan *resource.Plan) []looked {
+	results := make([]looked, len(plan.Choices))
+	slots := make(chan struct{}, maxConcurrentProbes)
+	var wg sync.WaitGroup
+	for i, port := range plan.Choices {
+		results[i] = looked{port: port, e: plan.EntryFor(port)}
+		wg.Add(1)
+		slots <- struct{}{}
+		safego.Go(func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			results[i].rep, results[i].err = a.lookAt(ctx, s, results[i].e, port)
+		})
+	}
+	wg.Wait()
+	return results
+}
+
+// lookAt forwards to one port and looks at it. The gate always keeps the browser closed: which port opens is decided once
+// every port has been looked at.
+func (a *app) lookAt(ctx context.Context, s *session.Session, e entry.Entry, port resource.Port) (portcheck.Report, error) {
+	var rep portcheck.Report
+	gate := func(ctx context.Context, link string) session.Verdict {
+		rep = a.inspect(ctx, link, port.Declared())
+		return session.Verdict{Link: rep.Address, Report: rep.Line}
+	}
+	_, err := s.OpenGated(ctx, e, gate)
+	return rep, err
+}

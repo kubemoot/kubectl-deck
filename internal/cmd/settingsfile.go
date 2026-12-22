@@ -34,7 +34,7 @@ func (a *app) settingsValidateCmd() *cobra.Command {
 		Use:   "validate",
 		Short: "Check the settings file against its schema",
 		Long: `Check the file against the JSON Schema and the rules a schema cannot state (unique names, a known kind
-of target). It prints every problem it finds and exits with an error when there is one. A missing file is
+of target: svc, deploy, rs, sts, ds or pod with a valid name, or a label selector). It prints every problem it finds and exits with an error when there is one. A missing file is
 valid: deck says there is no file and runs on discovery alone.`,
 		Example: "  kubectl deck settings validate\n  kubectl deck settings validate --settings ./team-deck.json",
 		Args:    cobra.NoArgs,

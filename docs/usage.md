@@ -123,13 +123,13 @@ under the pointer, which makes the terminal report every movement of the pointer
 
 A forward with no `localPort` listens on a port derived from a hash of the cluster, namespace, target and remote port, in 20000 to 29999, so the same dashboard has the same address every day. When that port is busy deck takes a free one and says so in the status line. Set `localPort` on an entry to choose one yourself.
 
-## Open any Service, Deployment or Pod
+## Open any Service, workload or Pod
 
-`kubectl deck open svc/<name>`, `deploy/<name>` or `pod/<name>` opens the web page of a workload that is not an entry, with
-`-n` for the namespace (a plain name that matches no entry is tried as a Service of that name), `--port` for the port and `--path` for the page. Once the forward is up, deck looks at the forwarded
+`kubectl deck open svc/<name>`, `deploy/<name>`, `rs/<name>`, `sts/<name>`, `ds/<name>` or `pod/<name>` opens the web page of a workload that is not an entry, with
+`-n` for the namespace (a plain name that matches no entry is tried as a Service of that name), `--port` for the port and `--path` for the page. When there are several ports and none is named like a web page, deck looks at them all and opens the only one that serves a page, else lists them and asks for `--port`. Once the forward is up, deck looks at the forwarded
 port once, prints what it is and how fast it answered (for example `HTTP 200 text/html in 42 ms`), and opens the browser
 only when it is a web page; for a database or a gRPC port it keeps the forward running and prints the local address
-instead. The rules, the port choice and the table of outcomes are in [commands](commands.md#open-a-service-deployment-or-pod).
+instead. When the browser itself cannot start, deck keeps the forward it started (for an entry too), prints the error and the address, and waits for Ctrl-C. The rules, the port choice and the table of outcomes are in [commands](commands.md#open-a-service-deployment-replicaset-statefulset-daemonset-or-pod).
 
 ## No terminal
 

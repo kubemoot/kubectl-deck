@@ -17,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/tools/portforward"
@@ -338,6 +339,47 @@ func TestDeploymentTargetFollowsItsPodsThroughTheSelector(t *testing.T) {
 	waitFor(t, h, "up on new", upOn("new"))
 }
 
+func TestKindAliasesInAnyCaseResolveLikeTheShortKinds(t *testing.T) {
+	cs := fake.NewSimpleClientset(service(httpPort()), slice("s1", "http", 8080, endpoint{"pod-a", yes(), nil}))
+	spec := svcSpec()
+	spec.Target = "Services/" + svcName
+	h := start(t, cs, newFakeBackend(), spec)
+	waitFor(t, h, "up on pod-a", upOn("pod-a"))
+	labels := map[string]string{"app": "grafana"}
+	cs = fake.NewSimpleClientset(deploymentOf("grafana", labels), readyPod("p", true, labels))
+	h = start(t, cs, newFakeBackend(), Spec{Namespace: ns, Target: "DEPLOYMENTS/grafana", RemotePort: "3000"})
+	waitFor(t, h, "up on p", upOn("p"))
+}
+
+func TestATargetWithASelectorCharacterInItsNameIsASelectorNotAReference(t *testing.T) {
+	// svc/a=b is not a Service name; it is read as a label selector (key svc/a, value b), as it always could be.
+	labels := map[string]string{"svc/a": "b"}
+	cs := fake.NewSimpleClientset(readyPod("p", true, labels))
+	h := start(t, cs, newFakeBackend(), Spec{Namespace: ns, Target: "svc/a=b", RemotePort: "3000"})
+	waitFor(t, h, "up on p", upOn("p"))
+}
+
+func TestEveryWorkloadKindTargetFollowsItsPods(t *testing.T) {
+	labels := map[string]string{"app": "w"}
+	tpl := corev1.PodTemplateSpec{}
+	sel := &metav1.LabelSelector{MatchLabels: labels}
+	meta := metav1.ObjectMeta{Name: "w", Namespace: ns}
+	objects := map[string]runtime.Object{
+		"rs/w":  &appsv1.ReplicaSet{ObjectMeta: meta, Spec: appsv1.ReplicaSetSpec{Selector: sel, Template: tpl}},
+		"STS/w": &appsv1.StatefulSet{ObjectMeta: meta, Spec: appsv1.StatefulSetSpec{Selector: sel, Template: tpl}},
+		"ds/w":  &appsv1.DaemonSet{ObjectMeta: meta, Spec: appsv1.DaemonSetSpec{Selector: sel, Template: tpl}},
+	}
+	for target, object := range objects {
+		cs := fake.NewSimpleClientset(object, readyPod("p", true, labels))
+		h := start(t, cs, newFakeBackend(), Spec{Namespace: ns, Target: target, RemotePort: "3000"})
+		waitFor(t, h, target+" up on p", upOn("p"))
+		missing := start(t, fake.NewSimpleClientset(), newFakeBackend(), Spec{Namespace: ns, Target: target, RemotePort: "3000"})
+		if s := waitFor(t, missing, "lost", func(s Status) bool { return s.State == Lost }); !strings.Contains(s.Reason, "was not found") {
+			t.Errorf("%s: %+v", target, s)
+		}
+	}
+}
+
 func TestMissingDeploymentAndOneWithoutASelectorAreLost(t *testing.T) {
 	h := start(t, fake.NewSimpleClientset(), newFakeBackend(), Spec{Namespace: ns, Target: "deploy/none", RemotePort: "80"})
 	if s := waitFor(t, h, "lost", func(s Status) bool { return s.State == Lost }); !strings.Contains(s.Reason, "Deployment none was not found") {
@@ -346,7 +388,7 @@ func TestMissingDeploymentAndOneWithoutASelectorAreLost(t *testing.T) {
 	bare := deploymentOf("bare", nil)
 	bare.Spec.Selector = nil
 	h = start(t, fake.NewSimpleClientset(bare), newFakeBackend(), Spec{Namespace: ns, Target: "deployment/bare", RemotePort: "80"})
-	if s := waitFor(t, h, "lost", func(s Status) bool { return s.State == Lost }); !strings.Contains(s.Reason, "no pod selector") {
+	if s := waitFor(t, h, "lost", func(s Status) bool { return s.State == Lost }); !strings.Contains(s.Reason, "no usable pod selector") {
 		t.Fatalf("%+v", s)
 	}
 }
