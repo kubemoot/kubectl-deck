@@ -215,3 +215,12 @@ func TestItemsEmptySuggestionsAreLeftOut(t *testing.T) {
 		t.Fatal("a new item does not differ")
 	}
 }
+
+func TestExistingValuesShowCleanedToOneLine(t *testing.T) {
+	req := grafana()
+	req.Existing = map[string]string{keyName: "two  spaces\nand\x1b[2J a line"}
+	out := YAML(req)
+	if !strings.Contains(out, `gethomepage.dev/name: "two spaces and[2J a line"  # deck suggests "Grafana"`) {
+		t.Fatalf("%s", out)
+	}
+}

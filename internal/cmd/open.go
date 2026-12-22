@@ -146,6 +146,8 @@ type openPlan struct {
 	e          entry.Entry
 	gate       session.Gate
 	stopOnLost bool
+	// declared is the protocol the chosen port declares, when the entry was built from the cluster.
+	declared string
 	// choices is set when the object has several ports to look at: the plan to open one of them (see openChoices).
 	choices *resource.Plan
 }

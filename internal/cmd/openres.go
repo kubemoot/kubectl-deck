@@ -53,7 +53,7 @@ func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Se
 	if len(built.Choices) > 0 {
 		return openPlan{e: built.Entry, choices: &built}, true, nil
 	}
-	return openPlan{e: built.Entry, gate: a.probeGate(built.Declared, built.Entry), stopOnLost: forward.IsPodTarget(built.Entry.Target)}, true, nil
+	return openPlan{e: built.Entry, declared: built.Declared, gate: a.probeGate(built.Declared, built.Entry), stopOnLost: forward.IsPodTarget(built.Entry.Target)}, true, nil
 }
 
 // resourceRef reads the argument as a resource reference. ok is false when it is an entry's name or not a reference.

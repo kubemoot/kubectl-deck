@@ -6,27 +6,25 @@
 // guessed at.
 package discovery
 
-// Homepage annotations, with the semantics Homepage gives them.
+import annnames "github.com/kubemoot/kubectl-deck/internal/annotationnames"
+
+// The annotation names are in the annotationnames package, which the annotate command prints from as well.
 const (
-	annEnabled     = "gethomepage.dev/enabled"
-	annName        = "gethomepage.dev/name"
-	annGroup       = "gethomepage.dev/group"
-	annDescription = "gethomepage.dev/description"
-	annHref        = "gethomepage.dev/href"
+	annEnabled     = annnames.Enabled
+	annName        = annnames.Name
+	annGroup       = annnames.Group
+	annDescription = annnames.Description
+	annHref        = annnames.Href
+	annLocalPort   = annnames.LocalPort
+	annTargetPort  = annnames.TargetPort
+	annPath        = annnames.Path
+	annUser        = annnames.User
+	annCredential  = annnames.Credential
+	annForward     = annnames.Forward
 )
 
-// deck's own annotations.
 const (
-	annLocalPort  = "deck.kubemoot.org/local-port"
-	annTargetPort = "deck.kubemoot.org/target-port"
-	annPath       = "deck.kubemoot.org/path"
-	annUser       = "deck.kubemoot.org/user"
-	annCredential = "deck.kubemoot.org/credential"
-	annForward    = "deck.kubemoot.org/forward"
-)
-
-const (
-	trueValue    = "true"
+	trueValue    = annnames.EnabledValue
 	minLocalPort = 1024
 	maxLocalPort = 65535
 	maxTextLen   = 253

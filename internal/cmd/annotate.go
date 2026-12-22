@@ -13,7 +13,6 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/annotate"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
-	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/resource"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
@@ -33,7 +32,7 @@ func (a *app) annotateCmd() *cobra.Command {
 from what deck learns: the name, group and description of the catalog entry that matches it (else the Service's name), the
 port deck would open (chosen the way open chooses, then looked at once through a short port-forward to see that it serves a
 web page, with what it answered and how fast in a comment), and the path when the entry has one. A value the Service already
-holds prints as it is, with a comment where deck suggests another. The credential is a commented placeholder naming the forms
+holds prints as it is, cleaned to one line of printable text, with a comment where deck suggests another. The credential is a commented placeholder naming the forms
 deck accepts: deck never reads or fills one.
 
 By default the output is a metadata.annotations block to paste into the manifest. With -o command it is a kubectl annotate
@@ -93,7 +92,7 @@ func (a *app) runAnnotate(cmd *cobra.Command, arg, output string) error {
 	if err != nil {
 		return err
 	}
-	suggest, notes, err := a.learn(ctx, cmd.ErrOrStderr(), s, m, ref, ns)
+	suggest, notes, err := a.learn(ctx, s, m, ref)
 	if err != nil {
 		return err
 	}
@@ -119,31 +118,31 @@ func serviceAnnotations(ctx context.Context, s *session.Session, ns, name string
 	return svc.Annotations, nil
 }
 
-// learn gathers what deck suggests: the entry deck lists for the Service (catalog or annotations) gives the name, group,
-// description, port and path; else the port is chosen the way open chooses. The port is then looked at once.
-func (a *app) learn(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, ref resource.Ref, ns string) (annotate.Suggestion, []string, error) {
-	suggest := annotate.Suggestion{Name: ref.Name}
-	if listed, ok := listedService(m.Entries, ns, ref.Name); ok {
-		suggest = suggestionFrom(listed)
-		port := listed.RemotePort
-		notes := a.lookAtPort(ctx, s, listed, string(port), resource.Port{Name: string(port)}.Said())
-		return suggest, notes, nil
-	}
-	pin := s.Current()
-	plan, err := resource.Build(ctx, pin.Client, resource.Request{Ref: ref, Namespace: ns, Identity: pin.Identity})
+// learn gathers what deck suggests, through the plan open builds for the same argument: the entry deck lists for the
+// Service (catalog or annotations) gives the name, group, description, port and path; else the port is chosen the way
+// open chooses. The port is then looked at once.
+func (a *app) learn(ctx context.Context, s *session.Session, m *session.Menu, ref resource.Ref) (annotate.Suggestion, []string, error) {
+	plan, _, err := a.buildResource(ctx, io.Discard, s, m, ref)
 	if err != nil {
-		return suggest, nil, err
+		return annotate.Suggestion{}, nil, err
 	}
-	if plan.Note != "" {
-		_, _ = fmt.Fprintln(errOut, plan.Note)
+	if plan.choices != nil {
+		port, notes := a.lookAtChoices(ctx, s, plan.choices)
+		return annotate.Suggestion{Name: ref.Name, TargetPort: port}, notes, nil
 	}
-	if len(plan.Choices) > 0 {
-		port, notes := a.lookAtChoices(ctx, s, &plan)
-		suggest.TargetPort = port
-		return suggest, notes, nil
+	e := plan.e
+	if e.Source == "" { // built from the cluster: open's own choice, with the protocol the Service port declares
+		return annotate.Suggestion{Name: ref.Name, TargetPort: string(e.RemotePort)}, a.lookAtPort(ctx, s, e, plan.declared), nil
 	}
-	suggest.TargetPort = string(plan.Entry.RemotePort)
-	return suggest, a.lookAtPort(ctx, s, plan.Entry, suggest.TargetPort, plan.Declared), nil
+	return suggestionFrom(e), a.lookAtPort(ctx, s, e, portOfRef(e.RemotePort).Said()), nil
+}
+
+// portOfRef is the port an entry names, by number or by name, so what it says of itself is read from the right one.
+func portOfRef(ref entry.PortRef) resource.Port {
+	if n, ok := ref.Number(); ok {
+		return resource.Port{Number: int32(n)} //nolint:gosec // a port number is at most 65535
+	}
+	return resource.Port{Name: string(ref)}
 }
 
 // suggestionFrom is what a listed entry tells: its name, group, description, user, port and a path other than the root.
@@ -157,20 +156,16 @@ func suggestionFrom(e entry.Entry) annotate.Suggestion {
 
 // lookAtPort looks once at the one port the entry forwards to and says what it found, as comment lines. A port that
 // cannot be forwarded to is not an error here: the annotations are still printed, with the reason.
-func (a *app) lookAtPort(ctx context.Context, s *session.Session, e entry.Entry, port, declared string) []string {
+func (a *app) lookAtPort(ctx context.Context, s *session.Session, e entry.Entry, declared string) []string {
 	lctx, cancel := context.WithTimeout(ctx, lookLimit)
 	defer cancel()
-	var rep portcheck.Report
-	gate := func(ctx context.Context, link string) session.Verdict {
-		rep = a.inspect(ctx, link, declared)
-		return session.Verdict{Link: rep.Address, Report: rep.Line}
-	}
-	_, err := s.OpenGated(lctx, e, gate)
+	rep, err := a.lookDeclared(lctx, s, e, declared)
 	s.StopForward(e)
+	port := "port " + string(e.RemotePort)
 	if err != nil {
-		return []string{"port " + port + " was not checked: " + sanitize.Line(err.Error())}
+		return []string{port + " was not checked: " + sanitize.Line(err.Error())}
 	}
-	return []string{"port " + port + ": " + rep.Line}
+	return []string{port + ": " + rep.Line}
 }
 
 // lookAtChoices looks at every port the Service has when none is named like a web page, as open does. The port that is the

@@ -283,7 +283,8 @@ metadata:
   serves a web page, else none. A comment says what the look found and how fast the port answered. The look is a short
   port-forward, as `open` makes; deck stops it when the command ends. When the look fails, the annotations print with the
   reason in a comment.
-- **Annotations the Service already holds.** They print as they are, with a comment where deck suggests another value. With
+- **Annotations the Service already holds.** They print with their values, cleaned as every value is (control
+  characters are dropped and runs of white space become one space), with a comment where deck suggests another value. With
   `-o command`, the line sets only the annotations the Service does not hold, and a comment names each held value that deck
   would change: kubectl needs `--overwrite` to change it, and you decide.
 - **Credential.** A commented placeholder names the forms deck accepts (`secret:<name>/<key>` and `token:<serviceaccount>`).
