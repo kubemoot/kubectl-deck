@@ -175,20 +175,27 @@ a word.
 The entry's own `path` is added after the route's path. A route with no usable hostname has no address and is left out. A
 LoadBalancer with no address yet is listed with that fact.
 
-deck checks that each route answers before it offers it: one HEAD request (one GET when the server refuses HEAD), no
+deck checks that each route answers before it opens it, but only when the link-check settings allow a request to it. A host
+named by a cluster object (an HTTPRoute, an Ingress, a VirtualService, a LoadBalancer address) is an address someone else chose,
+so with the default `settings.checkLinks` of `"own"` deck sends it nothing: the route is shown as found and `not checked
+(checkLinks)`, and Enter and `open` keep the port-forward. Set `"checkLinks": "all"` and the routes are checked and a working
+one opens first. A route on an entry from your own settings file follows the same rule as that entry's links, so it is
+checked by default. The checks are one HEAD request (one GET when the server refuses HEAD), no
 credential, no redirect followed, at most 64 KiB read and 4 seconds, never a body. A route is **working** when it answers as a
 web page: a 2xx or 3xx with `text/html`, a redirect, or a 401 or 403 with `text/html` (a page behind a login). A route that
 answers as JSON, plain text or not at all is shown with what it said and is never opened by default. The checks run in the
 background after the menu shows, a few at a time, and each row updates as its answer comes in; `r` checks again. `settings.checkLinks: "off"` turns them off, and the
 rest of deck works as before.
 
-**Which one opens.** Enter in the text UI, and `kubectl deck open <name>` or `svc/<name>`, open the first working route in
-place of the port-forward and say so. `p` in the text UI and `--forward` on `open` force the port-forward. When no route
+**Which one opens.** Enter in the text UI, and `kubectl deck open <name>` or `svc/<name>`, open the first route that answered
+the check in place of the port-forward and say so. A route that was not checked never opens by default. `p` in the text UI and `--forward` on `open` force the port-forward. When no route
 works, the forward opens as it always did. An annotated HTTPRoute or Ingress is still its own link entry and opens as
 before. `open` with `--port` or `--path` opens the forward, because they name a port of the Service and a path on it.
 
 **What an admin sees.** The detail pane and `list -o wide` and `-o json` give each route with its state and the facts deck can
-read about why a page will not load:
+read about why a page will not load. The facts from object status need no request and always show: pods not ready, a route
+not accepted, an Ingress or LoadBalancer with no address, a cert-manager Certificate that is not Ready. The certificate's facts
+from the handshake and the login wall come from the request, so they show only for a route that was checked.
 
 - the Service has no ready endpoints (`0 of 2 pods ready`), from its EndpointSlices;
 - an HTTPRoute that its Gateway did not accept, or whose references do not resolve, with the reason from `status.parents`;

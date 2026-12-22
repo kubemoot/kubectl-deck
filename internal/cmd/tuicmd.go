@@ -290,7 +290,7 @@ func (c *controller) currentBook() *routes.Book {
 // them; each result redraws the screen as it arrives.
 func (c *controller) startRoutes(ctx context.Context) {
 	book := c.currentBook()
-	jobs := routeJobs(c.snapshot())
+	jobs := routeJobs(c.snapshot(), c.probes)
 	if book == nil || len(jobs) == 0 {
 		return
 	}

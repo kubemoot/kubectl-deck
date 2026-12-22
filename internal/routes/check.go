@@ -3,6 +3,7 @@ package routes
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
@@ -42,11 +43,17 @@ func (c Checker) probe(ctx context.Context, address string) portcheck.Public {
 }
 
 // Check looks at the route and says whether it works, behind which login, and what an admin needs to know. A route with no
-// address yet is not looked at.
-func (c Checker) Check(ctx context.Context, r Route) Result {
+// address yet is not looked at, and neither is one the caller did not allow (probe false): it is marked Skipped and carries
+// only the facts that need no request, the ones from object status. The certificate's facts and the login wall come from the
+// request, so they appear only when the route was looked at.
+func (c Checker) Check(ctx context.Context, r Route, probe bool) Result {
 	res := Result{Route: r, Notes: append([]string(nil), r.Facts...)}
 	if r.URL == "" {
 		return res
+	}
+	if !probe {
+		res.Skipped = true
+		return res.withCertManager(ctx, c.Finder)
 	}
 	pub := c.probe(ctx, r.URL)
 	res.Checked, res.Line = true, pub.Line
@@ -55,10 +62,15 @@ func (c Checker) Check(ctx context.Context, r Route) Result {
 		res.Login = LoginWall(pub.Location)
 	}
 	res.Notes = append(res.Notes, c.certNotes(pub.Cert)...)
-	if pub.Cert != nil && c.Finder != nil {
-		res.Notes = append(res.Notes, c.Finder.CertificateFacts(ctx, r)...)
+	return res.withCertManager(ctx, c.Finder)
+}
+
+// withCertManager adds what the cluster says about a cert-manager Certificate of an https route: object status, no request.
+func (r Result) withCertManager(ctx context.Context, f *Finder) Result {
+	if f != nil && strings.HasPrefix(r.URL, "https://") {
+		r.Notes = append(r.Notes, f.CertificateFacts(ctx, r.Route)...)
 	}
-	return res
+	return r
 }
 
 // certNotes words what the handshake showed: who issued the certificate, when it ends, and what is wrong with it.

@@ -205,8 +205,13 @@ server sends. It looks only at an `http` or `https` address with no login in it,
 unspecified or multicast address, a literal link-local address (`169.254.0.0/16`, `fe80::/10`) and the cloud metadata
 addresses. Only literal IPs are checked: no name is resolved for this, so a hostname that points at such an address is not
 caught. A hostile route can therefore make your machine send one HEAD request to the host it names, the same exposure as the
-link check below, so the checks follow `settings.checkLinks`: `"off"` looks at no route. They run only for a Service deck
-forwards to, which is an entry you or the catalog or an annotation put in the menu, and for the Service you name with `open`.
+link check below, so the checks follow the same rule as the link check and the same gate (`settings.checkLinks`). A host
+named by a cluster object is not yours, so with the default `"own"` deck sends a route found in the cluster no request at all:
+the route is shown as found and not checked, and Enter and `open` keep the port-forward. Only `"all"` checks it, and `"off"`
+checks none. A route on an entry from your own settings file follows the rule for your own entries. Facts that come from object
+status (pods not ready, a route not accepted, an address still pending) need no request and always show; the certificate's
+facts and the login wall come from the request and show only for a route that was checked. The lists above are reads of the
+cluster, not requests to a route.
 
 The TLS handshake of an `https` route does not stop on a certificate that fails verification: the facts are read (issuer,
 end date, the names it holds) and the chain is checked against this machine's roots, to tell the person, and nothing but

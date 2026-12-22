@@ -30,7 +30,7 @@ func testRoute() Route {
 }
 
 func TestCheckAPageIsWorking(t *testing.T) {
-	res := checker(page(http.StatusOK, "HTTP 200 text/html in 4 ms")).Check(context.Background(), testRoute())
+	res := checker(page(http.StatusOK, "HTTP 200 text/html in 4 ms")).Check(context.Background(), testRoute(), true)
 	if !res.Checked || !res.Working || res.Login != "" || res.State() != StateWorking {
 		t.Fatalf("got %+v state %q", res, res.State())
 	}
@@ -39,12 +39,12 @@ func TestCheckAPageIsWorking(t *testing.T) {
 func TestCheckARedirectToALoginWallIsWorkingAndNamed(t *testing.T) {
 	p := page(http.StatusFound, "HTTP 302")
 	p.Location, _ = url.Parse("https://dex.example.com/dex/auth?client_id=grafana")
-	res := checker(p).Check(context.Background(), testRoute())
+	res := checker(p).Check(context.Background(), testRoute(), true)
 	if !res.Working || res.Login != "Dex" || res.State() != "behind SSO (Dex)" {
 		t.Fatalf("got %+v state %q", res, res.State())
 	}
 	p.Location, _ = url.Parse("https://grafana.example.com/login")
-	if res := checker(p).Check(context.Background(), testRoute()); res.Login != "" || !res.Working {
+	if res := checker(p).Check(context.Background(), testRoute(), true); res.Login != "" || !res.Working {
 		t.Fatalf("a redirect to the app's own login is no wall: %+v", res)
 	}
 }
@@ -55,7 +55,7 @@ func TestCheckARouteThatDoesNotAnswerAsAPageIsNotWorking(t *testing.T) {
 		{"HTTP 503 text/html in 4 ms", StateNoPage},
 		{"", StateNoAnswer},
 	} {
-		res := checker(portcheck.Public{Report: portcheck.Report{Line: c.line}}).Check(context.Background(), testRoute())
+		res := checker(portcheck.Public{Report: portcheck.Report{Line: c.line}}).Check(context.Background(), testRoute(), true)
 		if res.Working || !res.Checked || res.State() != c.state {
 			t.Errorf("%q: got working=%v state %q, want %q", c.line, res.Working, res.State(), c.state)
 		}
@@ -65,7 +65,7 @@ func TestCheckARouteThatDoesNotAnswerAsAPageIsNotWorking(t *testing.T) {
 func TestCheckARouteWithNoAddressIsNotLookedAt(t *testing.T) {
 	called := false
 	c := Checker{Probe: func(context.Context, string) portcheck.Public { called = true; return portcheck.Public{} }}
-	res := c.Check(context.Background(), Route{Kind: KindLoadBalancer, Facts: []string{"the LoadBalancer has no address yet"}})
+	res := c.Check(context.Background(), Route{Kind: KindLoadBalancer, Facts: []string{"the LoadBalancer has no address yet"}}, true)
 	if called || res.Checked || len(res.Notes) != 1 || res.State() != StateNoURL {
 		t.Fatalf("called=%v %+v", called, res)
 	}
@@ -76,7 +76,7 @@ func TestCheckKeepsTheRoutesOwnFactsAndAddsTheCertificate(t *testing.T) {
 	p.Cert = &portcheck.Cert{Issuer: "R11 (Let's Encrypt)", NotAfter: clock.Add(6 * day), WrongHost: true, Untrusted: true}
 	r := testRoute()
 	r.Facts = []string{"the Service has no ready endpoints (0 of 2 pods ready)"}
-	res := checker(p).Check(context.Background(), r)
+	res := checker(p).Check(context.Background(), r, true)
 	got := strings.Join(res.Notes, "|")
 	for _, want := range []string{"0 of 2 pods ready", "certificate from R11 (Let's Encrypt), expires in 6 days (renew soon)", "does not name this host", "does not trust"} {
 		if !strings.Contains(got, want) {
@@ -94,7 +94,7 @@ func TestCheckAddsACertManagerFactForAnHTTPSRoute(t *testing.T) {
 	p.Cert = &portcheck.Cert{Issuer: "CA", NotAfter: clock.Add(90 * day)}
 	c := checker(p)
 	c.Finder = finder(t, dynamicOf(certificate(nsMon, "cert", tlsSecret, "False", "Failed")))
-	res := c.Check(context.Background(), route)
+	res := c.Check(context.Background(), route, true)
 	if !strings.Contains(strings.Join(res.Notes, "|"), "cert-manager Certificate cert is not ready") {
 		t.Fatalf("got %v", res.Notes)
 	}
@@ -137,8 +137,24 @@ func TestResultLabelAndPlainState(t *testing.T) {
 func TestACertificateWithNoIssuerNameIsStillSaid(t *testing.T) {
 	p := page(http.StatusOK, "HTTP 200")
 	p.Cert = &portcheck.Cert{NotAfter: clock.Add(90 * day)}
-	got := strings.Join(checker(p).Check(context.Background(), testRoute()).Notes, "|")
+	got := strings.Join(checker(p).Check(context.Background(), testRoute(), true).Notes, "|")
 	if !strings.Contains(got, "certificate from an issuer that names itself nowhere, expires in 90 days") {
 		t.Fatal(got)
+	}
+}
+
+func TestACheckNotAllowedSendsNothingAndKeepsTheFactsFromStatus(t *testing.T) {
+	called := false
+	c := Checker{Probe: func(context.Context, string) portcheck.Public { called = true; return page(http.StatusOK, "HTTP 200") }, Now: func() time.Time { return clock }}
+	c.Finder = finder(t, dynamicOf(certificate(nsMon, "cert", tlsSecret, "False", "Failed")))
+	route, _ := ingressFor(ingress("i", hostGrafana, "/", svcGrafana, tlsSecret), query())
+	route.Facts = []string{"the Service has no ready endpoints (0 of 2 pods ready)"}
+	res := c.Check(context.Background(), route, false)
+	got := strings.Join(res.Notes, "|")
+	if called || res.Checked || res.Working || !res.Skipped || res.State() != StateSkipped {
+		t.Fatalf("called=%v %+v state %q", called, res, res.State())
+	}
+	if !strings.Contains(got, "0 of 2 pods ready") || !strings.Contains(got, "cert-manager Certificate cert is not ready") || strings.Contains(got, "certificate from") {
+		t.Fatalf("status facts stay, handshake facts go: %s", got)
 	}
 }

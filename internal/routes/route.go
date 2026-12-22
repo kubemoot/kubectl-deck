@@ -30,6 +30,9 @@ const (
 	StateNoAnswer = "no answer"
 	StateNoPage   = "answers, not as a web page"
 	StateNoURL    = "no address yet"
+	// StateSkipped is a route found and not looked at: the settings let deck send a request only to the person's own
+	// entries, and a route from the cluster is not one.
+	StateSkipped = "not checked (checkLinks)"
 )
 
 // maxHosts is the most other hostnames a route lists.
@@ -72,6 +75,9 @@ func (r Route) Label() string { return string(r.Kind) + " " + r.Object }
 type Result struct {
 	Route
 	Checked bool
+	// Skipped says the route was not looked at because the link-check settings do not allow a request to it. Its facts
+	// from object status are still given.
+	Skipped bool
 	// Working says the route answers as a web page; a login wall in front still counts, as it is the way in for a person.
 	Working bool
 	// Login names the single sign-on in front of the page, or "".
@@ -87,6 +93,8 @@ func (r Result) State() string {
 	switch {
 	case r.URL == "":
 		return StateNoURL
+	case r.Skipped:
+		return StateSkipped
 	case !r.Checked:
 		return StateChecking
 	case r.Working && r.Login != "":

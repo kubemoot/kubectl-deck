@@ -108,8 +108,8 @@ See [docs/annotations.md](docs/annotations.md) and [docs/settings.md](docs/setti
 
 When you choose an entry, deck starts the port-forward, copies its login to the clipboard, and opens your browser. It
 keeps the forward up when a pod is replaced, and it stops when you do. When the cluster refuses port-forwards but allows `get` on `services/proxy`, deck serves the page through the API server proxy instead and says so (see [docs/usage.md](docs/usage.md#when-the-cluster-refuses-a-port-forward)). When the Service also has a public way in (an
-HTTPRoute, an Ingress, a LoadBalancer address or an Istio VirtualService, annotated or not) that answers as a web page,
-deck opens that in place of the forward; `p` in the menu and `--forward` on `open` force the forward. The detail pane and
+HTTPRoute, an Ingress, a LoadBalancer address or an Istio VirtualService, annotated or not) that answered the check as a web
+page, deck opens that in place of the forward. A route from the cluster is checked only with `"checkLinks": "all"`; by default it is shown as found and not checked; `p` in the menu and `--forward` on `open` force the forward. The detail pane and
 `kubectl deck list -o wide` show each route and why a page may not load: pods not ready, a route its Gateway did not accept,
 a certificate that ends soon, a login wall in front. See [how deck finds dashboards](docs/discovery.md#public-routes-to-a-service).
 

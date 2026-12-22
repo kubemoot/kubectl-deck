@@ -12,6 +12,7 @@ import (
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/menu"
+	"github.com/kubemoot/kubectl-deck/internal/routes"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
@@ -91,6 +92,21 @@ func listCells(r listRow, wide, glyphs bool) []string {
 	return append(cells, cell(strings.Join(r.Pages, ",")), stateCell(r.Row, glyphs), local, cell(entry.SourceWord(r.Source)), cell(loginCell(r.Row)), showInCell(r.ShowIn))
 }
 
+// allSkipped says no route was looked at, as the link-check settings leave the routes of the cluster.
+func allSkipped(rows []menu.RouteRow) bool {
+	skipped := false
+	for _, r := range rows {
+		switch r.State {
+		case routes.StateSkipped:
+			skipped = true
+		case routes.StateNoURL:
+		default:
+			return false
+		}
+	}
+	return skipped
+}
+
 func anyRoutes(rows []listRow) bool {
 	for _, r := range rows {
 		if len(r.Routes) > 0 {
@@ -106,6 +122,8 @@ func routesCell(r menu.Row) string {
 	switch {
 	case len(r.Routes) == 0:
 		return listNone
+	case r.Public == "" && allSkipped(r.Routes):
+		return fmt.Sprintf("found, not checked (%d)", len(r.Routes))
 	case r.Public == "":
 		return fmt.Sprintf("none answered (%d)", len(r.Routes))
 	case len(r.Routes) > 1:

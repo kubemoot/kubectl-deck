@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode"
@@ -62,6 +63,25 @@ func TestTheHotkeyFIsRefusedOnAnEntryAndOnAnOverrideNamingTheForwardsList(t *tes
 		err := f.check()
 		if err == nil || !strings.Contains(err.Error(), `"f" is reserved: the text UI uses it for "Forwards"`) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestAnExistingFileWithTheHotkeyPIsRefusedNamingTheKeyAndNeverChanged(t *testing.T) {
+	for name, body := range map[string]string{
+		"an entry":    `{"entries":[{"name":"a","kind":"url","url":"https://a.example","key":"p"}]}`,
+		"an override": `{"overrides":[{"name":"a","key":"p"}]}`,
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Store{Path: path, StateDir: t.TempDir()}.Load()
+		if err == nil || !strings.Contains(err.Error(), `"p" is reserved`) || !strings.Contains(err.Error(), "Port-forward") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != body {
+			t.Errorf("%s: the file was changed: %s", name, got)
 		}
 	}
 }
