@@ -1,13 +1,10 @@
 # The documentation site (https://kubemoot.github.io/kubectl-deck/): Hugo + Docsy in site/, built from the
 # Markdown in docs/. A pull request or a push to main that touches the docs, the site or this workflow builds
 # the site and checks it (site/scripts/check-site.sh: every page built, the old Jekyll URLs still resolving,
-# no broken internal link, no link to kubemoot.org, no script from another origin). Nothing deploys from a
-# pull request or a push.
-#
-# The deploy runs only when someone starts this workflow by hand on main with deploy ticked. Before that,
-# the switch of deck's Pages to the workflow build (kubemoot/infra, github_repository_pages, build_type
-# "workflow") must be applied; until then GitHub serves the legacy Jekyll build of docs/. A deploy on every
-# push to main is enabled later, in a separate change.
+# no broken internal link, no link to kubemoot.org, no script from another origin). A push to main deploys
+# the checked site to GitHub Pages (deck's Pages uses the workflow build: kubemoot/infra,
+# github_repository_pages). A pull request never deploys. Starting the workflow by hand on main with deploy
+# ticked redeploys without a change.
 name: Pages
 
 on:
@@ -25,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: Deploy the site to GitHub Pages (only from main, after the Pages source is switched to the workflow build)
+        description: Deploy the site to GitHub Pages (only from main)
         type: boolean
         default: false
 
@@ -75,14 +72,14 @@ jobs:
         run: make site SITE_URL="${SITE_URL}"
 
       - name: Upload the site
-        if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site/public
 
   deploy:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # One deploy at a time, and a deploy is never cancelled half way.

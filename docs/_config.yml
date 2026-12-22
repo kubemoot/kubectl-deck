@@ -1,5 +1,0 @@
-title: kubectl deck
-description: A menu of the dashboards in your Kubernetes cluster
-theme: minima
-markdown: kramdown
-# settings.schema.json has no front matter, so Jekyll copies it as is: it is served as the schema's $id.
