@@ -12,6 +12,8 @@ readonly TAGLINE="Every dashboard on your cluster, one keystroke away."
 readonly BASE="/kubectl-deck/"
 failures=0
 cases=0
+# A mutation that adds a docs page whose name holds a space, built as a healthy build would have it.
+readonly SPACE_PAGE="echo '# my page' >'docs/my page.md'; mkdir -p 'public/docs/my page'; echo '<html></html>' >'public/docs/my page/index.html'; echo '<html></html>' >'public/my page.html'"
 
 # make_fixture DIR: DIR/docs (the sources) and DIR/public (a healthy build of them).
 make_fixture() {
@@ -75,6 +77,22 @@ run_case "a link to kubemoot.org that is allowed" 0 "check-site: ok" 'sed -i "s#
 run_case "a script from a CDN" 1 "loads a script from another origin" 'sed -i "s#<script src=\"/kubectl-deck/js/app.js\">#<script src=\"https://unpkg.com/lunr.js\">#" public/index.html'
 run_case "a protocol-relative script" 1 "loads a script from another origin" 'sed -i "s#<script src=\"/kubectl-deck/js/app.js\">#<script src=//code.jquery.com/j.js>#" public/index.html'
 run_case "an absolute script on the site's own origin" 0 "check-site: ok" 'sed -i "s#<script src=\"/kubectl-deck/js/app.js\">#<script src=\"https://kubemoot.github.io/kubectl-deck/js/app.js\">#" public/index.html'
+run_case "a link to a kubemoot.org subdomain" 1 "links to https://docs.kubemoot.org/x" 'echo "<a href=\"https://docs.kubemoot.org/x\">x</a>" >>public/index.html'
+run_case "a scheme-less link to kubemoot.org" 1 "links to //kubemoot.org/x" 'echo "<a href=\"//kubemoot.org/x\">x</a>" >>public/index.html'
+run_case "an unquoted link to kubemoot.org" 1 "links to https://kubemoot.org/y" 'echo "<a href=https://kubemoot.org/y>x</a>" >>public/index.html'
+run_case "another host that ends in the same letters passes" 0 "check-site: ok" 'echo "<a href=\"https://notkubemoot.org/x\">x</a>" >>public/index.html'
+run_case "the name in text (an annotation key) is not a link" 0 "check-site: ok" 'echo "<code>deck.kubemoot.org/forward</code>" >>public/index.html'
+run_case "an unquoted link with a query and a fragment passes" 0 "check-site: ok" 'echo "<a href=/kubectl-deck/docs/install/?x=1#f>x</a>" >>public/index.html'
+run_case "an unquoted link with a query and a fragment to no file" 1 "/kubectl-deck/docs/nope/?x=1#f resolves to no file" 'echo "<a href=/kubectl-deck/docs/nope/?x=1#f>x</a>" >>public/index.html'
+run_case "a percent-encoded link to an existing page passes" 0 "check-site: ok" 'echo "<a href=\"/kubectl-deck/docs/in%73tall/\">x</a>" >>public/index.html'
+run_case "a percent-encoded link to no file" 1 "resolves to no file" 'echo "<a href=\"/kubectl-deck/docs/in%73tall%2fnope\">x</a>" >>public/index.html'
+run_case "a relative link that escapes the public directory" 1 "leaves the public directory" 'echo "<a href=../../../outside.html>x</a>" >>public/docs/install/index.html'
+run_case "a percent-encoded escape from the public directory" 1 "leaves the public directory" 'echo "<a href=\"/kubectl-deck/docs/%2e%2e/%2e%2e/outside.html\">x</a>" >>public/index.html'
+run_case "a docs directory without pages" 2 "has no *.md pages" 'rm docs/*.md'
+run_case "a page name with a space passes" 0 "check-site: ok" "$SPACE_PAGE"
+run_case "a page name with a space, not built" 1 "docs/my page.md has no page" "$SPACE_PAGE; rm -r 'public/docs/my page'"
+run_case "a page name with a space, its old URL missing" 1 "/my page.html no longer resolves" "$SPACE_PAGE; rm 'public/my page.html'"
+run_case "a percent-encoded link to a page with a space passes" 0 "check-site: ok" "$SPACE_PAGE; echo '<a href=\"/kubectl-deck/docs/my%20page/\">x</a>' >>public/index.html"
 run_case "a missing public directory" 2 "no such directory" 'rm -r public'
 
 if ((failures > 0)); then
