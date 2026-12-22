@@ -135,13 +135,14 @@ func (i Inspector) inspect(ctx context.Context, u, shown *url.URL, declared stri
 
 // connect opens a connection to the address, and with secure completes a TLS handshake. The certificate of a forwarded
 // port names another host, so it is not verified: nothing is sent but the request line and headers, and the browser verifies
-// the certificate itself when it opens an https address.
+// the certificate itself when it opens an https address. The look at a public route (InspectPublic) reads the certificate
+// the handshake gave and judges it itself.
 func (i Inspector) connect(ctx context.Context, u *url.URL, secure bool) (net.Conn, error) {
-	conn, err := i.dial(ctx, u.Host)
+	conn, err := i.dial(ctx, dialAddress(u))
 	if err != nil || !secure {
 		return conn, err
 	}
-	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12, ServerName: loopback.Name} //nolint:gosec // classification of the port only; no credential is sent
+	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12, ServerName: serverName(u)} //nolint:gosec // classification of the port only; no credential is sent
 	tc := tls.Client(conn, cfg)
 	_ = conn.SetDeadline(deadline(ctx, InspectTimeout))
 	if err := tc.HandshakeContext(ctx); err != nil {
@@ -403,4 +404,25 @@ func bannerLine(greeting []byte, took time.Duration, declared string) string {
 		line += fmt.Sprintf(": %q", text)
 	}
 	return fmt.Sprintf("%s (in %s), %s", line, ms(took), notAPage)
+}
+
+// dialAddress is host:port of the address, with the scheme's usual port when it names none.
+func dialAddress(u *url.URL) string {
+	if u.Port() != "" {
+		return u.Host
+	}
+	port := "80"
+	if u.Scheme == schemeHTTPS {
+		port = "443"
+	}
+	return net.JoinHostPort(u.Hostname(), port)
+}
+
+// serverName is the name a TLS handshake asks for: localhost for a loopback address, whatever its spelling, and the host
+// of any other.
+func serverName(u *url.URL) string {
+	if loopback.HostURL(u.String()) != nil {
+		return loopback.Name
+	}
+	return u.Hostname()
 }
