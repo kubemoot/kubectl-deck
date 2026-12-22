@@ -44,11 +44,12 @@ func dropped(r rune) bool {
 	return false
 }
 
-// bad reports a rune that is dropped, or one that stands for an invalid byte.
-func bad(r rune, size int) bool { return (r == replaceRun && size == 1) || dropped(r) }
+// bad reports a rune that is dropped, or U+FFFD, whether it stands for an invalid byte or was written out.
+func bad(r rune) bool { return r == replaceRun || dropped(r) }
 
 // Clean returns s without any character a terminal could act on. A byte that is not valid UTF-8 is
-// dropped too. The result is safe to print on one line.
+// dropped too, and so is U+FFFD written out, the mark of text that was already broken. The result is safe to print on one
+// line.
 func Clean(s string) string {
 	if isClean(s) {
 		return s
@@ -57,7 +58,7 @@ func Clean(s string) string {
 	b.Grow(len(s))
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
-		if !bad(r, size) {
+		if !bad(r) {
 			b.WriteRune(r)
 		}
 		i += size
@@ -72,7 +73,7 @@ func Line(s string) string { return Clean(strings.Join(strings.Fields(s), " ")) 
 func isClean(s string) bool {
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
-		if bad(r, size) {
+		if bad(r) {
 			return false
 		}
 		i += size
@@ -137,7 +138,7 @@ func cleanBytes(p []byte) []byte {
 	out.Grow(len(p))
 	for i := 0; i < len(p); {
 		r, size := utf8.DecodeRune(p[i:])
-		keep := r == '\n' || r == '\t' || !bad(r, size)
+		keep := r == '\n' || r == '\t' || !bad(r)
 		if keep {
 			out.Write(p[i : i+size])
 		}
