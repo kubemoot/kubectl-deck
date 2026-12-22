@@ -60,7 +60,7 @@ context once when it starts and never follows a later "kubectl config use-contex
 	root.SetErr(sanitize.NewWriter(streams.Err))
 	a.addFlags(root.PersistentFlags())
 	root.SetHelpTemplate(root.HelpTemplate() + "\n" + version.HelpFooter() + "\n")
-	root.AddCommand(a.listCmd(), a.openCmd(), versionCmd(), completionCmd(root), a.clearCmd(), a.settingsCmd())
+	root.AddCommand(a.listCmd(), a.openCmd(), versionCmd(), completionCmd(root), a.clearCmd(), a.settingsCmd(), a.annotateCmd())
 	return root
 }
 
