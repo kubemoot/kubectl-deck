@@ -50,7 +50,7 @@ shows up at once. Text fields refuse control characters.
 |-------|---------|
 | `$schema` | the schema address |
 | `settings.clipboardClear` | how long a credential stays on the clipboard before deck clears it if it is still there; a duration such as `45s` (default `45s`); `0s` keeps it |
-| `settings.checkLinks` | which links the menu probes to color their dot: `own` (default) probes your own entries and loopback addresses, `all` also probes links from annotations and the catalog, `off` probes none; see [Security](security.md#the-link-check) |
+| `settings.checkLinks` | which links the menu probes to color their dot: `own` (default) probes your own entries and loopback addresses, `all` also probes links from annotations and the catalog, `off` probes none, and looks for no [public route](discovery.md#public-routes-to-a-service) of a Service either; see [Security](security.md#the-link-check) |
 | `settings.catalog` | `false` turns off the [built-in catalog](discovery.md#1-the-built-in-catalog) of well-known dashboards (default `true`) |
 | `banner` | `"default"`, `"off"`, or the path of an art file for the top of the text UI, plain or with ANSI color codes, at most 8 lines of 64 columns; one that is too big or unreadable falls back to the default. `false` and `true` still read as `"off"` and `"default"` |
 | `bannerLink` | the address a click on the banner art opens in the text UI, an http or https address like every other address here; empty or absent opens deck's README. The version line under the banner always opens the releases page |

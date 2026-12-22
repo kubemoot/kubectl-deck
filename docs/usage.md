@@ -18,7 +18,8 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | Key | Action |
 |-----|--------|
 | up, down, `j`, `k` | move |
-| Enter | open the entry |
+| Enter | open the entry; a public route to its Service that answers as a web page ([discovery](discovery.md#public-routes-to-a-service)) opens in place of the port-forward |
+| `p` | open the selected entry through its port-forward even when a public route answers |
 | Ctrl+Enter, Shift+Enter, `o` | open the page's favorite entry, whatever is selected. Ctrl+Enter and Shift+Enter work where the terminal tells them from Enter (a terminal with the kitty keyboard protocol); `o` works in every terminal. A terminal without that protocol that sends Ctrl+Enter as Ctrl+J still works |
 | `M` | move the selected entry to another group: a picker of the groups, type to filter, Enter chooses, Esc cancels; a name no group has makes a new group |
 | `x` | switch the context: a picker of the kubeconfig's contexts with cluster, user and namespace, the current one marked; type to filter, Enter switches, Esc cancels. Clicking the Context line in the header opens it too. Only deck's session changes: the kubeconfig and its current-context are never written |
@@ -184,7 +185,7 @@ How the proxy differs from a port-forward:
 ## Open any Service, workload or Pod
 
 `kubectl deck open svc/<name>`, `deploy/<name>`, `rs/<name>`, `sts/<name>`, `ds/<name>` or `pod/<name>` opens the web page of a workload that is not an entry, with
-`-n` for the namespace (a plain name that matches no entry is tried as a Service of that name), `--port` for the port and `--path` for the page. When there are several ports and none is named like a web page, deck looks at them all and opens the only one that serves a page, else lists them and asks for `--port`. Once the forward is up, deck looks at the forwarded
+`-n` for the namespace (a plain name that matches no entry is tried as a Service of that name), `--port` for the port and `--path` for the page. For a Service, deck first looks for a [public route](discovery.md#public-routes-to-a-service) that answers as a web page and opens it in place of the forward; `--forward` opens the forward. When there are several ports and none is named like a web page, deck looks at them all and opens the only one that serves a page, else lists them and asks for `--port`. Once the forward is up, deck looks at the forwarded
 port once, prints what it is and how fast it answered (for example `HTTP 200 text/html in 42 ms`), and opens the browser
 only when it is a web page; for a database or a gRPC port it keeps the forward running and prints the local address
 instead. When the browser itself cannot start, deck keeps the forward it started (for an entry too), prints the error and the address, and waits for Ctrl-C. The rules, the port choice and the table of outcomes are in [commands](commands.md#open-a-service-deployment-replicaset-statefulset-daemonset-or-pod).
@@ -371,7 +372,9 @@ The [security page](security.md#the-settings-page) holds the threat model and wh
 
 ## What opening does
 
-- **forward** entry: deck resolves the Service to a ready pod through EndpointSlices, forwards a local port on
+- **forward** entry: when a public route to its Service answers as a web page (an HTTPRoute, an Ingress, a LoadBalancer
+  address or a VirtualService, found by [discovery](discovery.md#public-routes-to-a-service)), deck opens that address in
+  place of the forward and says so; `p` opens the forward instead. Otherwise deck resolves the Service to a ready pod through EndpointSlices, forwards a local port on
   loopback (`127.0.0.1` and, when the machine has it, `::1`, as `kubectl port-forward` does), keeps the same local
   port when the pod is replaced, copies the credential if there is one, and opens
   `http://<name>.localhost:<port><path>`, where `<name>` is the entry's name made safe for a host name
