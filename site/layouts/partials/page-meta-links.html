@@ -1,0 +1,15 @@
+{{- /* Two page links instead of Docsy's four: edit, and report. Docsy builds the edit path from the
+       build machine's working directory, which does not fit pages mounted from ../docs. The page's
+       source in the repository is docs/<name>.md, docs/index.md for the home page, and
+       site/content/docs/_index.md for the documentation index. */ -}}
+{{- with .File -}}
+{{- $file := .Path -}}
+{{- if strings.Contains .Filename "/site/content/" }}{{ $file = printf "site/content/%s" .Path }}{{ end -}}
+{{- if eq .Path "_index.md" }}{{ $file = "docs/index.md" }}{{ end -}}
+{{- $repo := $.Site.Params.github_repo -}}
+{{- $branch := $.Site.Params.github_branch | default "main" -}}
+<div class="td-page-meta ms-2 pb-1 pt-2 mb-0">
+  <a class="td-page-meta__edit" href="{{ $repo }}/edit/{{ $branch }}/{{ $file }}" target="_blank" rel="noopener"><i class="fa-solid fa-pen-to-square"></i> Edit this page</a>
+  <a class="td-page-meta__issue" href="{{ $repo }}/issues/new?title={{ printf "Docs: %s" $.Title | urlquery }}&amp;body={{ printf "Page: %s" $.Permalink | urlquery }}" target="_blank" rel="noopener"><i class="fa-solid fa-list-check"></i> Report a problem with this page</a>
+</div>
+{{- end -}}

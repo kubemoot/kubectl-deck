@@ -1,0 +1,19 @@
+{
+  "name": "kubectl-deck-site",
+  "version": "0.0.0",
+  "private": true,
+  "description": "kubectl deck documentation site (Hugo + Docsy)",
+  "scripts": {
+    "build": "hugo --minify",
+    "serve": "hugo server"
+  },
+  "devDependencies": {
+    "@fortawesome/fontawesome-free": "7.3.1",
+    "@popperjs/core": "2.11.8",
+    "autoprefixer": "^10.6.2",
+    "bootstrap": "5.3.9",
+    "postcss": "^8.5.33",
+    "postcss-cli": "^12.0.0",
+    "sass-embedded": "1.106.1"
+  }
+}

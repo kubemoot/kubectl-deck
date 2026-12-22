@@ -1,0 +1,112 @@
+baseURL = "https://kubemoot.github.io/kubectl-deck/"
+title = "kubectl deck"
+enableRobotsTXT = true
+enableGitInfo = false
+
+# No tag or category pages, and no RSS feed: the site is a handbook.
+disableKinds = ["taxonomy", "term", "RSS"]
+
+defaultContentLanguage = "en"
+
+[languages]
+  [languages.en]
+    label = "English"
+    weight = 1
+    title = "kubectl deck"
+
+[markup]
+  [markup.goldmark.renderer]
+    unsafe = true           # the docs hold a little raw HTML (the centered logo on the home page)
+  [markup.highlight]
+    # CSS classes, not inline colors: Docsy's code styles (assets/scss) then color
+    # code for light and dark mode.
+    noClasses = false
+    lineNos = false
+
+# The content stays in ../docs, where GitHub renders it; the mounts below place it in the site.
+[module]
+  proxy = "direct"
+  [[module.imports]]
+    path = "github.com/docsy/docsy/theme"
+  [[module.mounts]]
+    source = "content"
+    target = "content"
+  [[module.mounts]]
+    source = "static"
+    target = "static"
+  [[module.mounts]]
+    source = "assets"
+    target = "assets"
+  [[module.mounts]]
+    source = "layouts"
+    target = "layouts"
+  # The documentation pages. The home page, the schema and the assets have their own mounts below.
+  [[module.mounts]]
+    source = "../docs"
+    target = "content/docs"
+    files = ['! index.md', '! _config.yml', '! settings.schema.json', '! assets/**', '! **/assets/**']
+  [[module.mounts]]
+    source = "../docs/index.md"
+    target = "content/_index.md"
+  # The logo and the demo GIF are served at /assets/ (and the navbar inlines the logo).
+  [[module.mounts]]
+    source = "../docs/assets"
+    target = "static/assets"
+  [[module.mounts]]
+    source = "../docs/assets/deck-icon-color.svg"
+    target = "assets/icons/logo.svg"
+  # The JSON Schema is served as is: it is the $id of the settings file's schema.
+  [[module.mounts]]
+    source = "../docs/settings.schema.json"
+    target = "static/settings.schema.json"
+
+[params]
+  description = "kubectl deck is a kubectl plugin with a terminal UI that lists the web dashboards a cluster runs and opens them in your browser."
+  copyright = "The kubectl deck authors"
+  # Rendered in the footer as the "License" link.
+  privacy_policy = "https://github.com/kubemoot/kubectl-deck/blob/main/LICENSE"
+  github_repo = "https://github.com/kubemoot/kubectl-deck"
+  github_branch = "main"
+  offlineSearch = false
+  [params.ui]
+    breadcrumb_disable = false
+    sidebar_menu_compact = false
+    sidebar_search_disable = true
+    navbar_logo = true      # assets/icons/logo.svg, the deck icon
+    showLightDarkModeMenu = true
+  # Footer links: the repository, and the organization's pages that hold for every project in it.
+  [params.links]
+    [[params.links.user]]
+      name = "Discussions"
+      url = "https://github.com/orgs/kubemoot/discussions"
+      icon = "fa fa-comments"
+      desc = "Ask and answer in the open"
+    [[params.links.user]]
+      name = "Security policy"
+      url = "https://github.com/kubemoot/.github/security/policy"
+      icon = "fa fa-shield-halved"
+      desc = "Report a vulnerability privately"
+    [[params.links.user]]
+      name = "Contributing"
+      url = "https://github.com/kubemoot/.github/blob/main/CONTRIBUTING.md"
+      icon = "fa fa-handshake"
+      desc = "How to contribute"
+    [[params.links.developer]]
+      name = "GitHub"
+      url = "https://github.com/kubemoot/kubectl-deck"
+      icon = "fab fa-github"
+      desc = "The kubectl deck repository"
+
+[menu]
+  [[menu.main]]
+    name = "Documentation"
+    weight = 10
+    url = "/docs/"
+  [[menu.main]]
+    name = "Releases"
+    weight = 20
+    url = "https://github.com/kubemoot/kubectl-deck/releases"
+  [[menu.main]]
+    name = "GitHub"
+    weight = 30
+    url = "https://github.com/kubemoot/kubectl-deck"

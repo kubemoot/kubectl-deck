@@ -1,0 +1,208 @@
+// Code highlighting for both color modes: Chroma's light style under the light
+// theme and its dark style under the dark theme (needs markup.highlight.noClasses
+// = false in hugo.toml).
+@import 'td/code-dark';
+
+// The navbar's brand icon (docs/assets/deck-icon-color.svg) carries width="200"; size it by height
+// alone so it takes no more room than it draws.
+.td-navbar .navbar-brand svg {
+  width: auto;
+  height: 2.5rem;
+}
+
+// The deck table color, from the icon.
+$deck-table: #1f2a37;
+
+// The home page is docs/index.md as it is: the logo, the title and the tagline are centered
+// as a band above the rest.
+.deck-home {
+  // The navbar is fixed, so the page starts below it.
+  max-width: 52rem;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  padding-top: 5.5rem;
+
+  > p:first-child {
+    text-align: center;
+    margin-bottom: 0.5rem;
+  }
+
+  > h1 {
+    text-align: center;
+    color: $deck-table;
+    font-weight: 700;
+  }
+
+  // The badges and the tagline line sit under the title.
+  > p:nth-of-type(2),
+  > p:nth-of-type(3) {
+    text-align: center;
+  }
+
+  > p:nth-of-type(3) > strong:only-child {
+    display: block;
+    font-size: 1.6rem;
+    line-height: 1.3;
+    margin: 1rem 0 0.5rem;
+    color: $deck-table;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  p > img[src$='deck-demo.gif'] {
+    display: block;
+    margin: 1.5rem auto;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.5rem;
+  }
+}
+
+[data-bs-theme='dark'] .deck-home > h1,
+[data-bs-theme='dark'] .deck-home > p:nth-of-type(3) > strong:only-child {
+  color: inherit;
+}
+
+// Inline diagrams set a width attribute; let them shrink on a narrow screen.
+.td-content svg[viewBox] {
+  max-width: 100%;
+  height: auto;
+}
+
+// Code colors. Docsy's Chroma styles leave some token colors below the 4.5:1 contrast of WCAG 2.2 AA
+// on the code background (comments are 2.6:1 on the light one). Each color here keeps its hue and moves
+// in lightness to 4.6:1 or more. Light code sits on #f0f0f0, dark code on #1b1f22.
+[data-bs-theme='light'] .chroma {
+  .c,
+  .ch,
+  .cm,
+  .c1 {
+    color: #3f727f;
+  }
+
+  .gi {
+    color: #007c00;
+  }
+
+  .go {
+    color: #6c6c6c;
+  }
+
+  .gr {
+    color: #d90000;
+  }
+
+  .lnt,
+  .ln {
+    color: #6c6c6c;
+  }
+
+  .m,
+  .mb,
+  .mf,
+  .mh,
+  .mi,
+  .il,
+  .mo {
+    color: #307854;
+  }
+
+  .na,
+  .s,
+  .sa,
+  .sb,
+  .sc,
+  .dl,
+  .sd,
+  .s2,
+  .se,
+  .sh,
+  .s1 {
+    color: #3f6f9e;
+  }
+
+  .nc,
+  .nn {
+    color: #0c739d;
+  }
+
+  .ni {
+    color: #bc4427;
+  }
+
+  .no {
+    color: #287198;
+  }
+
+  .nv,
+  .vc,
+  .vg,
+  .vi,
+  .vm {
+    color: #a735c8;
+  }
+
+  .si {
+    color: #376ea6;
+  }
+
+  .ss {
+    color: #507718;
+  }
+
+  .sx,
+  .gp {
+    color: #ab5008;
+  }
+}
+
+[data-bs-theme='dark'] .chroma {
+  .cp,
+  .cpf {
+    color: #df5d5d;
+  }
+
+  .gd,
+  .gr,
+  .gt {
+    color: #e35959;
+  }
+
+  .lnt,
+  .ln {
+    color: #878787;
+  }
+
+  .m,
+  .mb,
+  .mf,
+  .mh,
+  .mi,
+  .il,
+  .mo {
+    color: #468dc4;
+  }
+
+  .nb,
+  .bp {
+    color: #2594a1;
+  }
+
+  .nc,
+  .nn,
+  .nf,
+  .fm {
+    color: #5289d3;
+  }
+}
+
+// The section index's entry titles are h2 for the heading order and look like Docsy's h5.
+.section-index h2.entry-title {
+  margin-bottom: 0;
+
+  a {
+    font-weight: $font-weight-bold;
+  }
+}

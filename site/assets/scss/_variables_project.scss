@@ -1,0 +1,4 @@
+// Bootstrap's link blue (#0d6efd) is 4.5:1 on white and below that on the tinted backgrounds the site
+// uses (4.26:1 on the code and table-stripe gray), under the 4.5:1 of WCAG 2.2 AA. Its next shade is 6.4:1
+// or better on all of them. The dark theme keeps Bootstrap's own link color.
+$link-color: #0a58ca;

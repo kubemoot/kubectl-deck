@@ -1,0 +1,6 @@
+{{- /* A relative image path (assets/deck-demo.gif) is served from the site root, whichever page shows it. */ -}}
+{{- $src := .Destination -}}
+{{- if not (findRE `^([a-zA-Z][a-zA-Z0-9+.-]*:|//|/)` $src) -}}
+  {{- $src = strings.TrimPrefix "./" $src | relURL -}}
+{{- end -}}
+<img src="{{ $src | safeURL }}" alt="{{ .PlainText }}"{{ with .Title }} title="{{ . }}"{{ end }}>
