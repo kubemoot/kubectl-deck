@@ -461,13 +461,14 @@ func TestTheMenuKeepsTheForwardAndShowsTheRouteNotCheckedByDefault(t *testing.T)
 	}
 }
 
-func TestARouteOfAnEntryFromThePersonsOwnFileIsLookedAtByDefault(t *testing.T) {
+func TestARouteOfAnEntryFromThePersonsOwnFileIsNeverLookedAtByDefault(t *testing.T) {
 	h := newHarness(t, entry.Entry{Name: "Grafana", Kind: entry.KindForward, Namespace: "mon", Target: "svc/grafana", RemotePort: "http", Source: entry.SourceFile})
 	c := editController(t, h, func(string) string { return "" })
 	c.host = nil
-	c.bookFor = routeBookOf(answered())
+	var sent atomic.Int32
+	c.bookFor = probeCounter(&sent)
 	waitRoutes(t, c)
-	if row := c.Rows()[0]; row.Public != publicURL {
-		t.Fatalf("%+v", row)
+	if row := c.Rows()[0]; row.Public != "" || len(row.Routes) != 1 || row.Routes[0].State != routes.StateSkipped || sent.Load() != 0 {
+		t.Fatalf("%d requests sent: %+v", sent.Load(), row)
 	}
 }

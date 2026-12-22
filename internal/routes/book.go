@@ -18,7 +18,7 @@ type Job struct {
 	Key   string
 	Query Query
 	// Probe says whether a request may be sent to the address of a route. It is the caller's link-check rule: deck sends a
-	// request only to the person's own entries and loopback unless the settings say all. Nil allows none, so a route is
+	// request only to loopback addresses and the person's own links, never to a host a cluster object names, unless the settings say all. Nil allows none, so a route is
 	// found and shown but never looked at.
 	Probe func(address string) bool
 }
@@ -55,7 +55,11 @@ func (b *Book) Lookup(key string) (Found, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	f, ok := b.found[key]
-	f.Results = append([]Result(nil), f.Results...)
+	results := make([]Result, len(f.Results))
+	for i, r := range f.Results {
+		results[i] = r.Clean()
+	}
+	f.Results = results
 	return f, ok
 }
 

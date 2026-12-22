@@ -179,8 +179,8 @@ deck checks that each route answers before it opens it, but only when the link-c
 named by a cluster object (an HTTPRoute, an Ingress, a VirtualService, a LoadBalancer address) is an address someone else chose,
 so with the default `settings.checkLinks` of `"own"` deck sends it nothing: the route is shown as found and `not checked
 (checkLinks)`, and Enter and `open` keep the port-forward. Set `"checkLinks": "all"` and the routes are checked and a working
-one opens first. A route on an entry from your own settings file follows the same rule as that entry's links, so it is
-checked by default. The checks are one HEAD request (one GET when the server refuses HEAD), no
+one opens first. A route is never checked by default, even when it belongs to an entry from your own settings file: its host
+is named by the cluster, not by you. The checks are one HEAD request (one GET when the server refuses HEAD), no
 credential, no redirect followed, at most 64 KiB read and 4 seconds, never a body. A route is **working** when it answers as a
 web page: a 2xx or 3xx with `text/html`, a redirect, or a 401 or 403 with `text/html` (a page behind a login). A route that
 answers as JSON, plain text or not at all is shown with what it said and is never opened by default. The checks run in the

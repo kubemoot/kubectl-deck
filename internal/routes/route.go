@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
 // Kind is the kind of object a public route is.
@@ -31,7 +32,7 @@ const (
 	StateNoPage   = "answers, not as a web page"
 	StateNoURL    = "no address yet"
 	// StateSkipped is a route found and not looked at: the settings let deck send a request only to the person's own
-	// entries, and a route from the cluster is not one.
+	// links and loopback, and the host of a route is named by the cluster.
 	StateSkipped = "not checked (checkLinks)"
 )
 
@@ -70,6 +71,26 @@ type parent struct{ namespace, name, section string }
 
 // Label is how the route is named in a line: "HTTPRoute monitoring/grafana".
 func (r Route) Label() string { return string(r.Kind) + " " + r.Object }
+
+// Clean is the result with every string that came from the cluster or from the route's own answer made safe to print: the
+// object, the address, the hostnames, the login and the notes. The Book does it once for everything it hands out, so no
+// caller prints a raw one.
+func (r Result) Clean() Result {
+	r.Object, r.URL, r.Login = sanitize.Line(r.Object), sanitize.Line(r.URL), sanitize.Line(r.Login)
+	r.Hosts, r.Facts, r.Notes = cleanAll(r.Hosts), cleanAll(r.Facts), cleanAll(r.Notes)
+	return r
+}
+
+func cleanAll(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = sanitize.Line(s)
+	}
+	return out
+}
 
 // Result is a route with what the check found. The zero Checked value means no answer is in yet.
 type Result struct {

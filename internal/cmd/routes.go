@@ -50,8 +50,8 @@ func routeQuery(e entry.Entry) (routes.Query, bool) {
 
 // routeJobs are the entries to find the routes of, keyed by entry name. probes is the link-check rule of the controller
 // (see controller.probes): a route is looked at only when it allows a request to the route's address as a link of the same
-// entry, so a route found in the cluster is looked at only with checkLinks "all", and a route of an entry from the person's
-// own file follows the same rule as that entry's links.
+// entry from the cluster, so a route is looked at only with checkLinks "all" (or a loopback address), whatever file the
+// entry came from: the host of a route is named by a cluster object, never by the person.
 func routeJobs(entries []entry.Entry, probes func(entry.Entry) bool) []routes.Job {
 	var jobs []routes.Job
 	for _, e := range entries {
@@ -62,11 +62,12 @@ func routeJobs(entries []entry.Entry, probes func(entry.Entry) bool) []routes.Jo
 	return jobs
 }
 
-// routeProbe asks the link-check rule about the address of a route as a link of the entry.
+// routeProbe asks the link-check rule about the address of a route as a link that came from the cluster: its source is
+// never the person's file, because the person chose the entry and not the host of the route.
 func routeProbe(e entry.Entry, probes func(entry.Entry) bool) func(string) bool {
 	return func(address string) bool {
 		link := e
-		link.Kind, link.URL = entry.KindURL, address
+		link.Kind, link.URL, link.Source = entry.KindURL, address, entry.SourceService
 		return probes(link)
 	}
 }
