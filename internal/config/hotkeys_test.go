@@ -54,3 +54,14 @@ func TestTheSettingsPageListsEveryReservedKey(t *testing.T) {
 		}
 	}
 }
+
+func TestTheHotkeyFIsRefusedOnAnEntryAndOnAnOverrideNamingTheForwardsList(t *testing.T) {
+	entryFile := &File{Entries: []entry.Entry{{Name: "a", Kind: entry.KindURL, URL: "https://a.example", Hotkey: "f"}}}
+	overrideFile := &File{Overrides: []entry.Override{{Name: "Grafana", Hotkey: "f"}}}
+	for name, f := range map[string]*File{"entry": entryFile, "override": overrideFile} {
+		err := f.check()
+		if err == nil || !strings.Contains(err.Error(), `"f" is reserved: the text UI uses it for "Forwards"`) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

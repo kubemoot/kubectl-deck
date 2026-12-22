@@ -136,6 +136,10 @@ func (m Model) build(clip *clipInfo) screen {
 		s.add(m.pickerLines()...)
 		return s
 	}
+	if m.forwards != nil {
+		s.add(m.forwardsLines()...)
+		return s
+	}
 	if m.messageModal() && !m.filtering {
 		s.add(m.messageModalLines()...)
 		return s

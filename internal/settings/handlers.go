@@ -21,6 +21,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/banner"
 	"github.com/kubemoot/kubectl-deck/internal/config"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/keys"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/settings/web"
 )
@@ -33,7 +34,10 @@ const headerContentType = "Content-Type"
 // contentTypeHTML is the type of every HTML page.
 const contentTypeHTML = "text/html; charset=utf-8"
 
-var templates = template.Must(template.New("").Funcs(template.FuncMap{"formArgs": formArgs, "was": overrideWas, "inv": invalidAttrs, "desc": describedAttrs, "infoArgs": infoArgs, "jsonData": jsonData}).ParseFS(web.Files, "templates/*.html"))
+var templates = template.Must(template.New("").Funcs(template.FuncMap{"formArgs": formArgs, "was": overrideWas, "inv": invalidAttrs, "desc": describedAttrs, "infoArgs": infoArgs, "jsonData": jsonData, "reservedKeys": reservedKeys}).ParseFS(web.Files, "templates/*.html"))
+
+// reservedKeys lists the keys the text UI keeps for itself, which no entry may take as its hotkey.
+func reservedKeys() string { return strings.Join(keys.ReservedList(), " ") }
 
 // formData is what the form templates need: the page (for the token and the Cancel address), where Save and Delete
 // post, the delete button's words, and the name of the item the form edits ("" for a new one).

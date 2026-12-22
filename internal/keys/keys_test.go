@@ -60,3 +60,9 @@ func TestStaleKeyIsNotReserved(t *testing.T) {
 		t.Error("e is no longer a key of the text UI")
 	}
 }
+
+func TestFListsTheForwardsAndIsReservedSoNoEntryTakesIt(t *testing.T) {
+	if got := Reserved()[Forwards]; got != "Forwards" {
+		t.Errorf("f is reserved for %q", got)
+	}
+}

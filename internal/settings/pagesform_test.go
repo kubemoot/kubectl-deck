@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/keys"
 )
 
 const pagesSeed = `{"pages":[{"name":"Alpha","groups":["Lab"]},{"name":"Beta","groups":["Observability"]},{"name":"Gamma","groups":["Tools"]}],
@@ -229,5 +230,26 @@ func TestSpanClassNamesTheForegroundAndTheBackground(t *testing.T) {
 		if got := spanClass(sgr); got != want {
 			t.Errorf("%q: %q, want %q", sgr, got, want)
 		}
+	}
+}
+
+func TestTheHotkeyHintListsEveryKeyTheMenuKeepsIncludingF(t *testing.T) {
+	r, c, _ := pagesRig(t)
+	page := r.do("GET", "/entries?new=1", c, nil, nil).text
+	i := strings.Index(page, `id="hint-key"`)
+	if i < 0 {
+		t.Fatal("no hotkey hint")
+	}
+	hint := page[i : i+strings.Index(page[i:], "</small>")]
+	if !strings.Contains(hint, "The menu keeps these for itself:") {
+		t.Fatalf("%s", hint)
+	}
+	for _, k := range keys.ReservedList() {
+		if !strings.Contains(hint, " "+k) {
+			t.Errorf("the hint lacks the reserved key %q: %s", k, hint)
+		}
+	}
+	if !strings.Contains(hint, " f") {
+		t.Errorf("f is listed: %s", hint)
 	}
 }
