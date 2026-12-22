@@ -131,7 +131,7 @@ func (a *app) learn(ctx context.Context, s *session.Session, m *session.Menu, re
 		return annotate.Suggestion{Name: ref.Name, TargetPort: port}, notes, nil
 	}
 	e := plan.e
-	if e.Source == "" { // built from the cluster: open's own choice, with the protocol the Service port declares
+	if !plan.listed { // built from the cluster: open's own choice, with the protocol the Service port declares
 		return annotate.Suggestion{Name: ref.Name, TargetPort: string(e.RemotePort)}, a.lookAtPort(ctx, s, e, plan.declared), nil
 	}
 	return suggestionFrom(e), a.lookAtPort(ctx, s, e, portOfRef(e.RemotePort).Said()), nil
