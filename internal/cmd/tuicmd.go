@@ -59,6 +59,7 @@ func (a *app) runMenu(cmd *cobra.Command, _ []string) error {
 func runTUI(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfig) error {
 	ctl := &controller{s: s, m: m, getenv: ui.Getenv, host: newSettingsHost(s, m), reporter: ui.Reporter, clipboard: ui.Clipboard, contextFlag: ui.ContextFlag, bookFor: ui.Routes}
 	defer ctl.host.close()
+	defer ctl.stopRoutes()
 	ctl.fetchServerVersion(ctx)
 	opts := ui.options(m.File, isTerminal(os.Stdout), func() bool { return lipgloss.HasDarkBackground(os.Stdin, os.Stdout) }, banner.ReadFile)
 	if opts.Note == "" && !fileExists(s.Store.Path) {
@@ -99,6 +100,8 @@ type controller struct {
 	// when first asked for and dropped on a switch of context.
 	bookFor func(pin *cluster.Pinned) *routes.Book
 	book    *routes.Book
+	// routeCancel ends the run of route checks that is in flight; each run has a context of its own, derived from the session's.
+	routeCancel context.CancelFunc
 }
 
 // fetchServerVersion reads the API server version once, in the background; the header shows it when it arrives.
@@ -153,6 +156,7 @@ func (c *controller) SwitchContext(ctx context.Context, name string) (tui.Result
 		text := "Could not switch to " + sanitize.Line(name) + ": its menu could not be built: " + sanitize.Line(err.Error())
 		return tui.Result{}, errors.New(text + ". Still on " + sanitize.Line(from) + ".")
 	}
+	c.stopRoutes()
 	c.s.Commit(conn)
 	cleared := ""
 	if conn.Pin.Context != from && c.s.ClearCopied(ctx) {
@@ -294,7 +298,30 @@ func (c *controller) startRoutes(ctx context.Context) {
 	if book == nil || len(jobs) == 0 {
 		return
 	}
-	safego.Go(func() { book.Run(ctx, jobs, c.s.Notify) })
+	run, cancel := context.WithCancel(ctx)
+	c.mu.Lock()
+	previous := c.routeCancel
+	c.routeCancel = cancel
+	c.mu.Unlock()
+	if previous != nil {
+		previous()
+	}
+	safego.Go(func() {
+		defer cancel()
+		book.Run(run, jobs, c.s.Notify)
+	})
+}
+
+// stopRoutes ends the run of route checks that is in flight, so no probe goes out after a reset, a switch of context or
+// the end of the menu.
+func (c *controller) stopRoutes() {
+	c.mu.Lock()
+	cancel := c.routeCancel
+	c.routeCancel = nil
+	c.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // noLoginText is the status line for an entry opened with no login set. It is plain, it stays until the next key, and it
@@ -534,6 +561,7 @@ func (c *controller) snapshot() []entry.Entry {
 // Check asks each link once whether it answers, all at the same time within a bound, and returns when every one has
 // answered or timed out. Nothing here retries or polls; a failed check is a dot, never an error.
 func (c *controller) Check(ctx context.Context) {
+	c.stopRoutes()
 	if book := c.currentBook(); book != nil {
 		book.Reset()
 		c.startRoutes(ctx)
