@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://kubemoot.org"><img src="docs/assets/deck-icon-color.svg" alt="kubectl deck, from Kubemoot" width="120"></a>
+  <a href="https://kubemoot.github.io/kubectl-deck/"><img src="docs/assets/deck-icon-color.svg" alt="kubectl deck documentation" width="120"></a>
 </p>
 
 # kubectl deck
