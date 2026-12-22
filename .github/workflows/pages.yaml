@@ -29,11 +29,6 @@ on:
         type: boolean
         default: false
 
-# One deploy at a time, and a deploy is never cancelled half way.
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   SITE_URL: https://kubemoot.github.io/kubectl-deck/
@@ -45,6 +40,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # A newer run of the same ref replaces a build in progress; a build deploys nothing.
+    concurrency:
+      group: pages-build-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,6 +85,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # One deploy at a time, and a deploy is never cancelled half way.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write
