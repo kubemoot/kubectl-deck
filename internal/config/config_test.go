@@ -39,6 +39,21 @@ func TestValidateAcceptsAFileWithEveryKind(t *testing.T) {
 	}
 }
 
+func TestValidateAcceptsEveryTargetForm(t *testing.T) {
+	for _, target := range []string{"svc/a", "service/a", "Services/a", "deploy/a", "deployment/a", "po/a", "pod/a", "app=a", "app=a,tier=b"} {
+		doc := `{"entries":[{"name":"a","kind":"forward","namespace":"n","target":"` + target + `","remotePort":80}]}`
+		if err := Validate([]byte(doc)); err != nil {
+			t.Errorf("%s: %v", target, err)
+		}
+	}
+	for _, target := range []string{"svc/", "deploy/", "deploy/a/b", "cronjob/a", "a b", "plain"} {
+		doc := `{"entries":[{"name":"a","kind":"forward","namespace":"n","target":"` + target + `","remotePort":80}]}`
+		if err := Validate([]byte(doc)); err == nil || !strings.Contains(err.Error(), "deploy/<name>") {
+			t.Errorf("%s: %v", target, err)
+		}
+	}
+}
+
 func TestValidateRejectsInvalidFiles(t *testing.T) {
 	cases := map[string]struct{ doc, want string }{
 		"not json":                  {`{`, "not valid JSON"},
@@ -59,7 +74,7 @@ func TestValidateRejectsInvalidFiles(t *testing.T) {
 		"control character in name": {"{\"entries\":[{\"name\":\"a\\u001bb\",\"kind\":\"url\",\"url\":\"https://a.example\"}]}", "name"},
 		"empty name":                {`{"entries":[{"name":"","kind":"url","url":"https://a.example"}]}`, "name"},
 		"duplicate names":           {`{"entries":[{"name":"a","kind":"url","url":"https://a.example"},{"name":"a","kind":"url","url":"https://b.example"}]}`, "used twice"},
-		"bad target":                {`{"entries":[{"name":"a","kind":"forward","namespace":"n","target":"deployment/a","remotePort":80}]}`, "target"},
+		"bad target":                {`{"entries":[{"name":"a","kind":"forward","namespace":"n","target":"cronjob/a","remotePort":80}]}`, "target"},
 		"duplicate overrides":       {`{"overrides":[{"name":"a"},{"name":"a"}]}`, "overridden twice"},
 		"bad clear duration":        {`{"settings":{"clipboardClear":"soon"}}`, "clipboardClear"},
 		"env variable with space":   {`{"entries":[{"name":"a","kind":"url","url":"https://a.example","credential":{"source":"env","variable":"A B"}}]}`, "variable"},

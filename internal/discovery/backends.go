@@ -1,7 +1,6 @@
 package discovery
 
 import (
-	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -79,10 +78,11 @@ func ingressBackends(u *unstructured.Unstructured) []string {
 
 // targetKey is the Service an entry forwards to, or "".
 func targetKey(e entry.Entry) string {
-	if e.Kind != entry.KindForward || !strings.HasPrefix(e.Target, "svc/") {
+	name, ok := entry.ServiceName(e.Target)
+	if e.Kind != entry.KindForward || !ok {
 		return ""
 	}
-	return serviceKey(e.Namespace, strings.TrimPrefix(e.Target, "svc/"))
+	return serviceKey(e.Namespace, name)
 }
 
 // dropCovered removes the entries only the catalog found whose Service something annotated already publishes: a

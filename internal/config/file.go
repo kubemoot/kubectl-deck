@@ -233,12 +233,12 @@ func singleEntryProblems(i int, e entry.Entry) []string {
 }
 
 // targetProblem is the one rule for a target, in an entry and in an override: whenever one is set it is svc/<name>,
-// pod/<name> or a label selector; a forward entry must set one.
+// deploy/<name>, pod/<name> (the kinds and aliases entry.ParseRef reads) or a label selector; a forward entry must set one.
 func targetProblem(at, target string) []string {
 	if validTarget(target) {
 		return nil
 	}
-	return []string{fmt.Sprintf("%s: %q is not svc/<name>, pod/<name> or a label selector such as app=grafana", at, target)}
+	return []string{fmt.Sprintf("%s: %q is not svc/<name>, deploy/<name>, pod/<name> or a label selector such as app=grafana", at, target)}
 }
 
 // credentialProblem is the one rule for a credential, in an entry and in an override: a token's lifetime is a
@@ -287,16 +287,14 @@ func ttlOrDefault(s string) string {
 	return s
 }
 
-// validTarget accepts svc/<name>, pod/<name> or a label selector (a key=value list).
+// validTarget accepts a kind/name reference (entry.ParseRef) or a label selector (a key=value list).
 func validTarget(t string) bool {
-	switch {
-	case strings.HasPrefix(t, "svc/"):
-		return len(t) > len("svc/")
-	case strings.HasPrefix(t, "pod/"):
-		return len(t) > len("pod/")
-	default:
-		return strings.Contains(t, "=") && !strings.ContainsAny(t, " \t/")
+	if _, err := entry.ParseRef(t); err == nil {
+		return true
+	} else if !errors.Is(err, entry.ErrNotRef) {
+		return false
 	}
+	return strings.Contains(t, "=") && !strings.ContainsAny(t, " \t/")
 }
 
 func (f *File) indexOf(name string) int {
@@ -448,8 +446,9 @@ const unordered = 1 << 30
 // serviceOf is the Service a forward entry targets, as namespace/name, or "". A catalog entry the file already
 // publishes under its own entry is dropped, so the person's entry wins.
 func serviceOf(e entry.Entry) string {
-	if e.Kind != entry.KindForward || !strings.HasPrefix(e.Target, "svc/") {
+	name, ok := entry.ServiceName(e.Target)
+	if e.Kind != entry.KindForward || !ok {
 		return ""
 	}
-	return e.Namespace + "/" + strings.TrimPrefix(e.Target, "svc/")
+	return e.Namespace + "/" + name
 }
