@@ -48,16 +48,31 @@ func routeQuery(e entry.Entry) (routes.Query, bool) {
 	return routes.Query{Namespace: e.Namespace, Service: name, Port: e.RemotePort, Path: e.Path}, true
 }
 
-// routeJobs are the entries to find the routes of, keyed by entry name.
-func routeJobs(entries []entry.Entry) []routes.Job {
+// routeJobs are the entries to find the routes of, keyed by entry name. probes is the link-check rule of the controller
+// (see controller.probes): a route is looked at only when it allows a request to the route's address as a link of the same
+// entry, so a route found in the cluster is looked at only with checkLinks "all", and a route of an entry from the person's
+// own file follows the same rule as that entry's links.
+func routeJobs(entries []entry.Entry, probes func(entry.Entry) bool) []routes.Job {
 	var jobs []routes.Job
 	for _, e := range entries {
 		if q, ok := routeQuery(e); ok {
-			jobs = append(jobs, routes.Job{Key: e.Name, Query: q})
+			jobs = append(jobs, routes.Job{Key: e.Name, Query: q, Probe: routeProbe(e, probes)})
 		}
 	}
 	return jobs
 }
+
+// routeProbe asks the link-check rule about the address of a route as a link of the entry.
+func routeProbe(e entry.Entry, probes func(entry.Entry) bool) func(string) bool {
+	return func(address string) bool {
+		link := e
+		link.Kind, link.URL = entry.KindURL, address
+		return probes(link)
+	}
+}
+
+// linkRule is the controller's link-check rule for a command that has no controller: it reads the same settings.
+func linkRule(m *session.Menu) func(entry.Entry) bool { return (&controller{m: m}).probes }
 
 // routeRows turns what the book found into rows to show.
 func routeRows(f routes.Found) []menu.RouteRow {
@@ -109,8 +124,8 @@ func viaWords(r routes.Result, key string) string {
 
 // lookAtRoutes finds and checks the routes of the entries in the foreground, for a command that prints once. It gives up
 // when the budget is spent and keeps what it has.
-func lookAtRoutes(ctx context.Context, book *routes.Book, entries []entry.Entry) {
-	jobs := routeJobs(entries)
+func lookAtRoutes(ctx context.Context, book *routes.Book, entries []entry.Entry, probes func(entry.Entry) bool) {
+	jobs := routeJobs(entries, probes)
 	if book == nil || len(jobs) == 0 {
 		return
 	}
@@ -125,7 +140,11 @@ func routeNote(w io.Writer, f routes.Found) {
 		if r.URL == "" || r.Working {
 			continue
 		}
-		_, _ = fmt.Fprintf(w, "public route %s did not answer as a web page (%s)\n", sanitize.Line(r.URL), sanitize.Line(r.State()))
+		if r.Skipped {
+			_, _ = fmt.Fprintf(w, "public route %s found, not checked: deck sends a request to a route from the cluster only with checkLinks \"all\"\n", sanitize.Line(r.URL))
+		} else {
+			_, _ = fmt.Fprintf(w, "public route %s did not answer as a web page (%s)\n", sanitize.Line(r.URL), sanitize.Line(r.State()))
+		}
 		for _, n := range r.Notes {
 			_, _ = fmt.Fprintf(w, "  %s\n", sanitize.Line(n))
 		}
@@ -144,7 +163,7 @@ func (a *app) preferRoute(ctx context.Context, errOut io.Writer, s *session.Sess
 	if book == nil {
 		return plan
 	}
-	lookAtRoutes(ctx, book, []entry.Entry{plan.e})
+	lookAtRoutes(ctx, book, []entry.Entry{plan.e}, linkRule(m))
 	link, best, ok := publicLink(plan.e, book)
 	if !ok {
 		found, _ := book.Lookup(plan.e.Name)
@@ -162,7 +181,7 @@ func (a *app) listRoutes(ctx context.Context, s *session.Session, m *session.Men
 		return
 	}
 	book := a.bookOf(s)
-	lookAtRoutes(ctx, book, entries)
+	lookAtRoutes(ctx, book, entries, linkRule(m))
 	addRoutes(rows, entries, book)
 }
 

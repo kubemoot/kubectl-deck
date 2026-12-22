@@ -21,7 +21,7 @@ func bookWith(t *testing.T, probe Probe, services ...string) (*Book, []Job) {
 	var jobs []Job
 	for _, s := range services {
 		objs = append(objs, httpRoute(nsMon, s, hosts(s+".example.com"), "", s))
-		jobs = append(jobs, Job{Key: s, Query: Query{Namespace: nsMon, Service: s}})
+		jobs = append(jobs, Job{Key: s, Query: Query{Namespace: nsMon, Service: s}, Probe: func(string) bool { return true }})
 	}
 	dyn := dynamicOf()
 	for _, o := range objs {
@@ -151,5 +151,23 @@ func TestBookRunStopsWhenTheContextEnds(t *testing.T) {
 	b.Run(ctx, jobs, nil)
 	if calls.Load() != 0 {
 		t.Fatalf("%d looks after the context ended", calls.Load())
+	}
+}
+
+func TestBookNeverLooksAtARouteItsJobDoesNotAllow(t *testing.T) {
+	var calls atomic.Int32
+	probe := func(context.Context, string) portcheck.Public { calls.Add(1); return page(http.StatusOK, "HTTP 200") }
+	b, jobs := bookWith(t, probe, "a", "b")
+	jobs[0].Probe = nil
+	jobs[1].Probe = func(string) bool { return false }
+	b.Run(context.Background(), jobs, nil)
+	for _, j := range jobs {
+		found, _ := b.Lookup(j.Key)
+		if _, ok := found.Best(); ok || len(found.Results) != 1 || found.Results[0].State() != StateSkipped || !found.Done {
+			t.Errorf("%s: %+v", j.Key, found)
+		}
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("%d requests were sent", calls.Load())
 	}
 }

@@ -17,6 +17,10 @@ const MaxChecks = 6
 type Job struct {
 	Key   string
 	Query Query
+	// Probe says whether a request may be sent to the address of a route. It is the caller's link-check rule: deck sends a
+	// request only to the person's own entries and loopback unless the settings say all. Nil allows none, so a route is
+	// found and shown but never looked at.
+	Probe func(address string) bool
 }
 
 // Book finds and checks the routes of many entries, keeps what it found for the run, and tells the caller as each result
@@ -84,7 +88,7 @@ func (b *Book) one(ctx context.Context, finder *Finder, gen int, j Job, notify f
 		if ctx.Err() != nil {
 			return
 		}
-		results[i] = checker.Check(ctx, results[i].Route)
+		results[i] = checker.Check(ctx, results[i].Route, j.Probe != nil && j.Probe(results[i].URL))
 		b.set(gen, j.Key, Found{Results: results, Done: i == len(results)-1}, notify)
 	}
 }
@@ -102,3 +106,6 @@ func (b *Book) set(gen int, key string, f Found, notify func()) {
 		notify()
 	}
 }
+
+// Dynamic is the dynamic client the book reads through.
+func (b *Book) Dynamic() dynamic.Interface { return b.dynamic }

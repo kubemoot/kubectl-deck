@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +61,14 @@ func routeBookOf(report portcheck.Public) func(*cluster.Pinned) *routes.Book {
 	}
 }
 
+// checkAll is the settings file with checkLinks "all": routes of the cluster are looked at.
+func checkAll(t *testing.T, h *harness) {
+	t.Helper()
+	if err := os.WriteFile(h.cfg, []byte(`{"settings":{"checkLinks":"all"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func answered() portcheck.Public {
 	return portcheck.Public{Report: portcheck.Report{Page: true, Open: true, Line: "HTTP 200 text/html in 3 ms"}, Status: http.StatusOK}
 }
@@ -69,6 +79,7 @@ func silent() portcheck.Public {
 
 func TestOpenTakesAPublicRouteThatAnswersInPlaceOfTheForward(t *testing.T) {
 	h := newHarness(t, tableEntries()...)
+	checkAll(t, h)
 	h.app.routeBook = routeBookOf(answered())
 	if err := h.run(t, "open", "Grafana"); err != nil {
 		t.Fatal(err)
@@ -83,6 +94,7 @@ func TestOpenTakesAPublicRouteThatAnswersInPlaceOfTheForward(t *testing.T) {
 
 func TestOpenForwardKeepsTheForwardEvenWhenARouteAnswers(t *testing.T) {
 	h := newHarness(t, tableEntries()...)
+	checkAll(t, h)
 	h.app.routeBook = routeBookOf(answered())
 	if err := openUntilBrowser(t, h, "Grafana", "--forward"); err != nil {
 		t.Fatal(err)
@@ -94,6 +106,7 @@ func TestOpenForwardKeepsTheForwardEvenWhenARouteAnswers(t *testing.T) {
 
 func TestOpenFallsBackToTheForwardAndSaysWhyARouteDidNotAnswer(t *testing.T) {
 	h := newHarness(t, tableEntries()...)
+	checkAll(t, h)
 	h.app.routeBook = routeBookOf(silent())
 	if err := openUntilBrowser(t, h, "Grafana"); err != nil {
 		t.Fatal(err)
@@ -123,6 +136,7 @@ func TestOpenAServiceByNameUsesItsPublicRoute(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "grafana", Namespace: "mon"},
 		Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "http", Port: 80}}},
 	}})
+	checkAll(t, h)
 	h.app.routeBook = routeBookOf(answered())
 	if err := h.run(t, "open", "svc/grafana"); err != nil {
 		t.Fatal(err)
@@ -134,6 +148,7 @@ func TestOpenAServiceByNameUsesItsPublicRoute(t *testing.T) {
 
 func TestListJSONAndWideShowThePublicRoutes(t *testing.T) {
 	h := newHarness(t, tableEntries()...)
+	checkAll(t, h)
 	h.app.routeBook = routeBookOf(answered())
 	if err := h.run(t, "list", "-o", "json"); err != nil {
 		t.Fatal(err)
@@ -153,6 +168,7 @@ func TestListJSONAndWideShowThePublicRoutes(t *testing.T) {
 
 func TestListWideAddsTheRoutesColumnOnlyWhenARouteExists(t *testing.T) {
 	h := newHarness(t, tableEntries()...)
+	checkAll(t, h)
 	h.app.routeBook = routeBookOf(silent())
 	if err := h.run(t, "list", "-o", "wide"); err != nil {
 		t.Fatal(err)
@@ -208,7 +224,7 @@ func TestRouteQueryOnlyForAForwardToAService(t *testing.T) {
 			t.Errorf("%s: %+v %v", c.name, q, ok)
 		}
 	}
-	if jobs := routeJobs(tableEntries()); len(jobs) != 1 || jobs[0].Key != "Grafana" {
+	if jobs := routeJobs(tableEntries(), func(entry.Entry) bool { return true }); len(jobs) != 1 || jobs[0].Key != "Grafana" {
 		t.Errorf("%+v", jobs)
 	}
 }
@@ -237,7 +253,16 @@ func grafanaRow(t *testing.T, c *controller) menu.Row { return c.Rows()[grafanaA
 
 func routeController(t *testing.T, report portcheck.Public) *controller {
 	t.Helper()
+	return routeControllerWith(t, report, true)
+}
+
+// routeControllerWith is a menu whose settings let routes of the cluster be looked at (all) or leave the default (own).
+func routeControllerWith(t *testing.T, report portcheck.Public, all bool) *controller {
+	t.Helper()
 	h := newHarness(t, tableEntries()...)
+	if all {
+		checkAll(t, h)
+	}
 	c := editController(t, h, func(string) string { return "" })
 	c.host = nil
 	c.bookFor = routeBookOf(report)
@@ -252,7 +277,7 @@ func waitRoutes(t *testing.T, c *controller) {
 	if book == nil {
 		t.Fatal("no book")
 	}
-	book.Run(context.Background(), routeJobs(c.snapshot()), nil)
+	book.Run(context.Background(), routeJobs(c.snapshot(), c.probes), nil)
 }
 
 func TestTheMenuOpensThePublicRouteAndPOpensTheForward(t *testing.T) {
@@ -372,5 +397,77 @@ func TestViaWordsAndRouteNoteAreSanitized(t *testing.T) {
 	routeNote(&out, routes.Found{Results: []routes.Result{{Route: routes.Route{URL: "https://x.example"}, Checked: true, Notes: []string{"bad\x1b[31m"}}}})
 	if strings.Contains(out.String(), "\x1b") || !strings.Contains(out.String(), "https://x.example did not answer") {
 		t.Errorf("%q", out.String())
+	}
+}
+
+// probeCounter is a book whose probe counts the requests it is asked to send.
+func probeCounter(n *atomic.Int32) func(*cluster.Pinned) *routes.Book {
+	return func(pin *cluster.Pinned) *routes.Book {
+		book := routeBookOf(answered())(pin)
+		return routes.NewBook(book.Dynamic(), fake.NewSimpleClientset(), func(context.Context, string) portcheck.Public {
+			n.Add(1)
+			return answered()
+		})
+	}
+}
+
+func TestWithTheDefaultLinkCheckARouteOfTheClusterIsFoundAndNeverLookedAt(t *testing.T) {
+	var sent atomic.Int32
+	h := newHarness(t, tableEntries()...)
+	h.app.routeBook = probeCounter(&sent)
+	if err := openUntilBrowser(t, h, "Grafana"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.br.opened) != 1 || !strings.HasPrefix(h.br.opened[0], "http://localhost:") {
+		t.Fatalf("the forward opens: %v", h.br.opened)
+	}
+	if got := h.errOut.String(); !strings.Contains(got, "public route "+publicURL+" found, not checked") {
+		t.Fatalf("stderr %q", got)
+	}
+	if sent.Load() != 0 {
+		t.Fatalf("%d requests sent", sent.Load())
+	}
+}
+
+func TestListShowsARouteNotCheckedByDefaultAndSendsNothing(t *testing.T) {
+	var sent atomic.Int32
+	h2 := newHarness(t, tableEntries()...)
+	h2.app.routeBook = probeCounter(&sent)
+	if err := h2.run(t, "list", "-o", "wide"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h2.out.String(), "found, not checked (1)") || sent.Load() != 0 {
+		t.Fatalf("%d requests sent\n%s", sent.Load(), h2.out.String())
+	}
+	h3 := newHarness(t, tableEntries()...)
+	h3.app.routeBook = probeCounter(&sent)
+	if err := h3.run(t, "list", "-o", "json"); err != nil || !strings.Contains(h3.out.String(), "not checked (checkLinks)") || sent.Load() != 0 {
+		t.Fatalf("%v %d\n%s", err, sent.Load(), h3.out.String())
+	}
+}
+
+func TestTheMenuKeepsTheForwardAndShowsTheRouteNotCheckedByDefault(t *testing.T) {
+	c := routeControllerWith(t, answered(), false)
+	waitRoutes(t, c)
+	row := grafanaRow(t, c)
+	if row.Public != "" || len(row.Routes) != 1 || row.Routes[0].State != routes.StateSkipped || row.Routes[0].Working {
+		t.Fatalf("%+v", row)
+	}
+	if _, err := c.Open(context.Background(), grafanaAt(t, c)); err != nil {
+		t.Fatal(err)
+	}
+	if c.s.RunningForwards() != 1 {
+		t.Fatal("Enter keeps the forward when no route answered the check")
+	}
+}
+
+func TestARouteOfAnEntryFromThePersonsOwnFileIsLookedAtByDefault(t *testing.T) {
+	h := newHarness(t, entry.Entry{Name: "Grafana", Kind: entry.KindForward, Namespace: "mon", Target: "svc/grafana", RemotePort: "http", Source: entry.SourceFile})
+	c := editController(t, h, func(string) string { return "" })
+	c.host = nil
+	c.bookFor = routeBookOf(answered())
+	waitRoutes(t, c)
+	if row := c.Rows()[0]; row.Public != publicURL {
+		t.Fatalf("%+v", row)
 	}
 }
