@@ -40,14 +40,14 @@ defaultContentLanguage = "en"
   [[module.mounts]]
     source = "layouts"
     target = "layouts"
-  # The documentation pages. The home page, the schema and the assets have their own mounts below.
+  # The documentation pages. The documentation overview (docs/index.md), the schema and the assets have their own mounts below; the home page is site/content/_index.md.
   [[module.mounts]]
     source = "../docs"
     target = "content/docs"
     files = ['! index.md', '! _config.yml', '! settings.schema.json', '! assets/**', '! **/assets/**']
   [[module.mounts]]
     source = "../docs/index.md"
-    target = "content/_index.md"
+    target = "content/docs/_index.md"
   # The logo and the demo GIF are served at /assets/ (and the navbar inlines the logo).
   [[module.mounts]]
     source = "../docs/assets"

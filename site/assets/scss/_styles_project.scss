@@ -10,59 +10,131 @@
   height: 2.5rem;
 }
 
-// The deck table color, from the icon.
+// Landing hero: deck's table navy (from the icon), so the full-color icon works there as designed.
+// The hero stays navy in light and dark mode.
 $deck-table: #1f2a37;
+$deck-drop: #3b82f6;
+$deck-ring: #5b8def;
 
-// The home page is docs/index.md as it is: the logo, the title and the tagline are centered
-// as a band above the rest.
-.deck-home {
-  // The navbar is fixed, so the page starts below it.
+.td-cover-block.-bg-table {
+  background-color: $deck-table;
+  color: #fff;
+}
+
+.deck-hero-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin: 0 0 1.25rem;
+  line-height: 1;
+  font-weight: 700;
+  flex-wrap: wrap;
+}
+
+.deck-lockup {
+  width: clamp(5rem, 14vw, 8rem);
+  height: auto;
+}
+
+.deck-hero-name {
+  font-size: clamp(2.5rem, 7vw, 4rem);
+}
+
+.td-cover-block code {
+  color: #9ec5fe;
+}
+
+.td-home .td-cover-block .lead {
   max-width: 52rem;
-  margin-left: auto !important;
-  margin-right: auto !important;
-  padding-top: 5.5rem;
+  margin-left: auto;
+  margin-right: auto;
+}
 
-  > p:first-child {
-    text-align: center;
-    margin-bottom: 0.5rem;
-  }
+// Primary action: Drop blue, white label. 3.7:1 is below AA for small text, so the label
+// is bold at btn-lg size, which counts as large text (AA needs 3:1).
+.btn-drop {
+  --bs-btn-color: #fff;
+  --bs-btn-bg: #{$deck-drop};
+  --bs-btn-border-color: #{$deck-drop};
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: #2f6fdc;
+  --bs-btn-hover-border-color: #2f6fdc;
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: #2a63c4;
+  --bs-btn-active-border-color: #2a63c4;
+  font-weight: 700;
+}
 
-  > h1 {
-    text-align: center;
-    color: $deck-table;
-    font-weight: 700;
-  }
+// Secondary actions: light outline on navy.
+.btn-outline-hero {
+  --bs-btn-color: #f3f4f6;
+  --bs-btn-border-color: #cbd5e1;
+  --bs-btn-hover-color: #{$deck-table};
+  --bs-btn-hover-bg: #f3f4f6;
+  --bs-btn-hover-border-color: #f3f4f6;
+  --bs-btn-active-color: #{$deck-table};
+  --bs-btn-active-bg: #e5e7eb;
+  --bs-btn-active-border-color: #e5e7eb;
+  font-weight: 600;
+}
 
-  // The badges and the tagline line sit under the title.
-  > p:nth-of-type(2),
-  > p:nth-of-type(3) {
-    text-align: center;
-  }
-
-  > p:nth-of-type(3) > strong:only-child {
-    display: block;
-    font-size: 1.6rem;
-    line-height: 1.3;
-    margin: 1rem 0 0.5rem;
-    color: $deck-table;
-  }
-
-  img {
-    max-width: 100%;
-    height: auto;
-  }
-
-  p > img[src$='deck-demo.gif'] {
-    display: block;
-    margin: 1.5rem auto;
-    border: 1px solid var(--bs-border-color);
-    border-radius: 0.5rem;
+.btn-drop,
+.btn-outline-hero {
+  &:focus-visible {
+    outline: 3px solid $deck-ring;
+    outline-offset: 3px;
+    box-shadow: none;
   }
 }
 
-[data-bs-theme='dark'] .deck-home > h1,
-[data-bs-theme='dark'] .deck-home > p:nth-of-type(3) > strong:only-child {
-  color: inherit;
+// Landing feature cards (six): one column on a phone, two on a tablet, three across on a laptop.
+.td-home .td-box .row:has(> .col-lg-4) {
+  justify-content: center;
+}
+
+.td-home .td-box .row > .col-lg-4 {
+  flex: 0 0 100%;
+  max-width: 100%;
+  @media (min-width: 768px) {
+    flex-basis: 50%;
+    max-width: 50%;
+  }
+  @media (min-width: 992px) {
+    flex-basis: 33.3333%;
+    max-width: 33.3333%;
+  }
+}
+
+// The badges and the demo GIF under the hero, centered, the GIF at a sensible width.
+.td-home .td-box--light img {
+  max-width: 100%;
+  height: auto;
+}
+
+.td-home .td-box--light img[src$='deck-demo.gif'] {
+  display: block;
+  width: min(100%, 60rem);
+  margin: 1.5rem auto 0;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+}
+
+// The landing page's light box keeps a light background in the dark theme too, so its link color is fixed.
+.td-box--light p > a,
+.td-box--light span > a {
+  color: #0a58ca;
+}
+
+// The landing boxes are centered; a code block is as wide as its text, centered, its text left.
+.td-home .td-box {
+  text-align: center;
+}
+
+.td-home .td-box .highlight {
+  max-width: 28rem;
+  margin: 1rem auto;
+  text-align: left;
 }
 
 // Inline diagrams set a width attribute; let them shrink on a narrow screen.
