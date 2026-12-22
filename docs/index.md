@@ -1,8 +1,5 @@
 ---
 title: "Documentation"
-linkTitle: "Documentation"
-weight: 10
-no_list: true
 ---
 
 <p align="center">

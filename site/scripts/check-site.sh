@@ -88,7 +88,7 @@ check_tagline() {
 # The home page is a landing page (the Docsy cover block over the tagline), and docs/index.md is the
 # documentation overview at docs/, not the home.
 check_home_structure() {
-  grep -qF "$COVER_CLASS" "$public/$HOME_FILE" 2>/dev/null || fail "the home page lacks the cover block ($COVER_CLASS)"
+  grep -qE "class=\"?[^\">]*\\b${COVER_CLASS}\\b" "$public/$HOME_FILE" 2>/dev/null || fail "the home page lacks the cover block ($COVER_CLASS)"
   [[ -f "$public/$DOCS_OVERVIEW" ]] || fail "$DOCS_OVERVIEW (the documentation overview) is missing"
 }
 

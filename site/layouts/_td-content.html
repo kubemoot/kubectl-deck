@@ -1,6 +1,7 @@
 {{- /* Docsy's page content, with one change: a documentation page prints no title heading of its own, because
        its Markdown starts with the "# Title" that GitHub shows (partials/deck-body.html places the description
-       under it). The breadcrumb and the ToC stay. */ -}}
+       under it). The breadcrumb and the ToC stay. A section page (docs/list.html) renders this too and adds
+       its section index. */ -}}
 <div class="td-content">
 	<header class="article-meta">
 		{{ partial "taxonomy_terms_article_wrapper.html" . -}}
@@ -10,6 +11,9 @@
 	</header>
 	{{ .Render "_td-content-after-header" -}}
 	{{ partial "deck-body.html" . }}
+	{{ if .IsSection -}}
+		{{ partial "section-index.html" . -}}
+	{{ end -}}
 	{{ partial "feedback.html" . -}}
 	{{ if (.Site.Config.Services.Disqus.Shortname) -}}
 		<br />
