@@ -30,7 +30,10 @@ svc/name, deploy/name or pod/name (also service, deployment, po, pods and the ot
 An entry whose whole name equals the argument wins over the resource form. The namespace is -n, else the
 context's namespace, else default. --port picks the port (a number or a name); without it deck takes the only
 port, else the first named http, https, web, ui or http-web, else lists the ports. --path is the page to open
-(default /). A Service that deck already lists opens as that entry.`,
+(default /). A Service that deck already lists opens as that entry.
+
+A plain name that matches no entry (and is not ambiguous) is tried as the Service of that name, in -n, else the
+context's namespace, else default; --page limits the name to that page's entries and tries no Service.`,
 		Example: `  kubectl deck open grafana
   kubectl deck open "Argo CD" --context staging
   kubectl deck open proxmox
@@ -41,7 +44,8 @@ port, else the first named http, https, web, ui or http-web, else lists the port
   kubectl deck open --favorite --page Homelab
   kubectl deck open svc/myservice -n foo
   kubectl deck open deploy/myapp -n foo --port 8080
-  kubectl deck open pod/mypod --port http --path /admin`,
+  kubectl deck open pod/mypod --port http --path /admin
+  kubectl deck open -n bar foo`,
 		Args: openArgs,
 		ValidArgsFunction: func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 			return a.completeNames(cmd), cobra.ShellCompDirectiveNoFileComp
@@ -142,11 +146,18 @@ func (a *app) openTarget(ctx context.Context, cmd *cobra.Command, s *session.Ses
 	if found {
 		return openPlan{e: e, gate: a.probeGate(declared, e), stopOnLost: forward.IsPodTarget(e.Target)}, nil
 	}
+	e, err = a.entryToOpen(s, m, name)
+	var none noEntryError
+	if errors.As(err, &none) {
+		return a.fallbackToService(ctx, cmd, s, m, name, err)
+	}
+	if err != nil {
+		return openPlan{}, err
+	}
 	if a.resPort != "" || a.resPath != "" {
 		return openPlan{}, errors.New("--port and --path apply only to a kind/name argument such as svc/grafana")
 	}
-	e, err = a.entryToOpen(s, m, name)
-	return openPlan{e: e}, err
+	return openPlan{e: e}, nil
 }
 
 // probeGate looks once at the forwarded port of an ad hoc forward. An entry the menu lists already (a Service deck
@@ -251,7 +262,7 @@ func find(entries []entry.Entry, name, namespace string) (entry.Entry, error) {
 	}
 	switch len(matches) {
 	case 0:
-		return entry.Entry{}, fmt.Errorf("no entry called %q; run kubectl deck list", name)
+		return entry.Entry{}, noEntryError{name: name}
 	case 1:
 		return matches[0], nil
 	}
@@ -260,6 +271,13 @@ func find(entries []entry.Entry, name, namespace string) (entry.Entry, error) {
 		names[i] = fmt.Sprintf("%q", e.Name)
 	}
 	return entry.Entry{}, fmt.Errorf("%q matches more than one entry: %s; use one of those names, or add -n <namespace>", name, strings.Join(names, ", "))
+}
+
+// noEntryError says no entry has the name. open then tries a Service of that name, unless --page limits the lookup.
+type noEntryError struct{ name string }
+
+func (e noEntryError) Error() string {
+	return fmt.Sprintf("no entry called %q; run kubectl deck list", e.name)
 }
 
 func matching(entries []entry.Entry, keep func(entry.Entry) bool) []entry.Entry {

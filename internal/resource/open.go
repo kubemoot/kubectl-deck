@@ -84,6 +84,17 @@ func Build(ctx context.Context, client kubernetes.Interface, req Request) (entry
 	}, port.Declared(), nil
 }
 
+// NotFoundError says the object does not exist.
+type NotFoundError struct {
+	Kind      Kind
+	Name      string
+	Namespace string
+}
+
+func (e NotFoundError) Error() string {
+	return fmt.Sprintf("%s %s in namespace %s was not found", e.Kind, sanitize.Line(e.Name), sanitize.Line(e.Namespace))
+}
+
 func describe(req Request) string {
 	return fmt.Sprintf("%s %s in namespace %s", req.Ref.Kind, sanitize.Line(req.Ref.Name), sanitize.Line(req.Namespace))
 }
@@ -91,7 +102,7 @@ func describe(req Request) string {
 // failure words an API error: a missing object, a refusal that names the verb and the resource, or the error as it is.
 func failure(err error, verb, resource string, req Request) error {
 	if apierrors.IsNotFound(err) {
-		return fmt.Errorf("%s was not found", describe(req))
+		return NotFoundError{Kind: req.Ref.Kind, Name: req.Ref.Name, Namespace: req.Namespace}
 	}
 	kind, words := kubeerr.Explain(err)
 	msg := fmt.Sprintf("cannot %s %s in namespace %s: %s", verb, resource, sanitize.Line(req.Namespace), sanitize.Line(words))
