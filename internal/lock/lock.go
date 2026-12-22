@@ -12,7 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,6 +21,7 @@ import (
 	"github.com/gofrs/flock"
 
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
+	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
 const (
@@ -173,16 +174,11 @@ func (h *Held) Release() {
 func (s Store) Inspect(ctx context.Context, k Key) (State, Info) {
 	lockPath, infoPath := s.paths(k)
 	info, err := readInfo(infoPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return s.freeOrStarting(lockPath), Info{}
-	}
 	if err != nil {
 		return s.freeOrStarting(lockPath), Info{}
 	}
-	l := flock.New(lockPath)
-	if got, lerr := l.TryLock(); lerr == nil && got {
+	if !probe(lockPath) {
 		_ = os.Remove(infoPath)
-		_ = l.Unlock()
 		return Free, Info{}
 	}
 	if loopback.Answering(ctx, info.LocalPort) {
@@ -193,27 +189,88 @@ func (s Store) Inspect(ctx context.Context, k Key) (State, Info) {
 
 // freeOrStarting handles a missing record (the lock file is never removed, see Release): free unless a deck holds the lock and has not written yet.
 func (s Store) freeOrStarting(lockPath string) State {
+	if probe(lockPath) {
+		return NotServing
+	}
+	return Free
+}
+
+// probe says whether a running deck holds the lock. A missing lock file, or one that cannot be tried, is not held. The
+// lock is given back at once, so probing never keeps a forward from starting.
+func probe(lockPath string) bool {
+	if _, err := os.Stat(lockPath); err != nil {
+		return false
+	}
 	l := flock.New(lockPath)
 	got, err := l.TryLock()
 	if err != nil {
-		return Free
+		return false
 	}
 	if got {
 		_ = l.Unlock()
-		return Free
+		return false
 	}
-	return NotServing
+	return true
 }
 
+// maxRecordBytes is the most a record may hold: a real one is a few hundred bytes, and the folder is the person's, but
+// another process running as them can write into it.
+const maxRecordBytes = 4096
+
+// maxFieldRunes caps the text fields of a record after they are cleaned.
+const maxFieldRunes = 128
+
+// readInfo reads a record. It accepts a regular file only (never a FIFO, a device or a link, which could block or lead
+// elsewhere), reads at most maxRecordBytes, and cleans and caps the text fields.
 func readInfo(path string) (Info, error) {
 	var info Info
-	data, err := os.ReadFile(path)
+	st, err := os.Lstat(path)
 	if err != nil {
 		return info, err
 	}
-	err = json.Unmarshal(data, &info)
-	return info, err
+	if !st.Mode().IsRegular() {
+		return info, errNotRegular
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return info, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxRecordBytes+1))
+	if err != nil {
+		return info, err
+	}
+	if len(data) > maxRecordBytes {
+		return info, errTooLarge
+	}
+	if err = json.Unmarshal(data, &info); err != nil {
+		return info, err
+	}
+	return cleaned(info), nil
 }
+
+var (
+	errNotRegular = errors.New("the record is not a regular file")
+	errTooLarge   = errors.New("the record is too large")
+)
+
+// cleaned removes control characters from the text fields and cuts each to maxFieldRunes.
+func cleaned(in Info) Info {
+	for _, f := range []*string{&in.RemotePort, &in.Namespace, &in.Target, &in.Entry, &in.Context, &in.Terminal} {
+		*f = capRunes(sanitize.Line(*f))
+	}
+	return in
+}
+
+func capRunes(s string) string {
+	if r := []rune(s); len(r) > maxFieldRunes {
+		return string(r[:maxFieldRunes])
+	}
+	return s
+}
+
+// validPort says the port is one a forward can listen on.
+func validPort(p int) bool { return p >= 1 && p <= 65535 }
 
 func writeFileAtomic(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".rec-*.tmp")

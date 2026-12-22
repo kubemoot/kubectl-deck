@@ -5,10 +5,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
 	"github.com/kubemoot/kubectl-deck/internal/portholder"
@@ -179,5 +181,38 @@ func TestAnEntryWithItsOwnPortExplainsNothing(t *testing.T) {
 	got, err := r.s.Open(context.Background(), e)
 	if err != nil || got.PortNote != "" || r.s.Status(e).Note != "" {
 		t.Fatalf("%v %+v", err, got)
+	}
+}
+
+// lockingForwarder makes the record folder read-only as the forward starts, so the record cannot be updated once it is up.
+type lockingForwarder struct {
+	forward.Forwarder
+	dir string
+}
+
+func (f lockingForwarder) Start(ctx context.Context, spec forward.Spec) (forward.Handle, error) {
+	if err := os.Chmod(f.dir, 0o500); err != nil {
+		return nil, err
+	}
+	return f.Forwarder.Start(ctx, spec)
+}
+
+func TestARecordThatCannotBeUpdatedIsToldAsAWarningAndTheForwardStaysUp(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("folder modes do not stop this user")
+	}
+	r := newRig(t)
+	r.up(41234)
+	r.s.Forwarder = lockingForwarder{Forwarder: r.fw, dir: r.s.Locks.Dir}
+	t.Cleanup(func() { _ = os.Chmod(r.s.Locks.Dir, 0o700) })
+	got, err := r.s.Open(context.Background(), fwdEntry())
+	if err != nil || !got.Held || !strings.Contains(got.Warning, "its record could not be written, so other terminals cannot see it") {
+		t.Fatalf("%v %+v", err, got)
+	}
+}
+
+func TestJoinWarning(t *testing.T) {
+	if joinWarning("", "b") != "b" || joinWarning("a", "b") != "a; b" {
+		t.Error("warnings are joined with a semicolon")
 	}
 }

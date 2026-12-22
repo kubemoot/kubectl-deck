@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/kubemoot/kubectl-deck/internal/keys"
+	"github.com/kubemoot/kubectl-deck/internal/safego"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
@@ -36,10 +36,9 @@ type ForwardLine struct {
 
 // ForwardList is what the overlay shows: the forwards that are up, and the count of records that are not live.
 type ForwardList struct {
-	Up    []ForwardLine
-	Stale int
-	// Starting counts forwards a deck holds whose port does not answer yet; they are not listed as up.
-	Starting int
+	Up []ForwardLine
+	// Notes say what the list leaves out, such as stale records.
+	Notes []string
 }
 
 // ForwardLister is the part of a controller that knows the forwards of every terminal. A controller without it has no
@@ -55,29 +54,71 @@ type forwardsView struct {
 	list   ForwardList
 	cursor int
 	notice string
+	// loading is true until the first list arrives.
+	loading bool
 }
 
-// openForwards opens the overlay of every live forward.
+// forwardsMsg delivers a list read in a command, with what to say about the stop that came before it.
+type forwardsMsg struct {
+	list   ForwardList
+	notice string
+}
+
+// forwardsCmd reads the list, after stopping the forward with the id when stop is set. Reading the records dials each
+// forward's port and stopping waits for the forward to end, so both run in a command and the menu never waits for them.
+func (m Model) forwardsCmd(l ForwardLister, stop string) tea.Cmd {
+	ctx := m.ctx
+	return tea.Cmd(safego.Cmd(func() tea.Msg {
+		notice := ""
+		if stop != "" {
+			notice = stopNotice(l, stop)
+		}
+		return forwardsMsg{list: l.LiveForwards(ctx), notice: notice}
+	}, func(error) tea.Msg { return forwardsMsg{notice: errorPrefix + "the forwards could not be read"} }))
+}
+
+// stopNotice stops the forward and says what happened.
+func stopNotice(l ForwardLister, id string) string {
+	text, err := l.StopForward(id)
+	if err != nil {
+		return errorPrefix + sanitize.Clean(err.Error())
+	}
+	return sanitize.Clean(text)
+}
+
+// openForwards opens the overlay of every live forward and reads the list in a command.
 func (m Model) openForwards() (tea.Model, tea.Cmd) {
 	l, ok := m.ctl.(ForwardLister)
 	if !ok {
 		m.message = "this menu cannot list forwards"
 		return m, nil
 	}
-	m.forwards = &forwardsView{list: l.LiveForwards(m.ctx)}
-	return m, nil
+	m.forwards = &forwardsView{loading: true}
+	return m, m.forwardsCmd(l, "")
 }
 
 // refreshForwards re-reads the list while the overlay is open, so a forward that came up or ended shows without a key.
-func (m Model) refreshForwards() Model {
+func (m Model) refreshForwards() tea.Cmd {
 	l, ok := m.ctl.(ForwardLister)
 	if m.forwards == nil || !ok {
+		return nil
+	}
+	return m.forwardsCmd(l, "")
+}
+
+// gotForwards takes a list a command read. It is dropped when the overlay was closed meanwhile.
+func (m Model) gotForwards(msg forwardsMsg) Model {
+	if m.forwards == nil {
 		return m
 	}
 	v := *m.forwards
-	v.list = l.LiveForwards(m.ctx)
+	v.list, v.loading = msg.list, false
+	if msg.notice != "" {
+		v.notice = msg.notice
+	}
 	v.cursor = clampTo(v.cursor, len(v.list.Up))
 	m.forwards = &v
+	m.rows = m.ctl.Rows()
 	return m
 }
 
@@ -96,35 +137,25 @@ func (m Model) forwardsKey(k string) (tea.Model, tea.Cmd) {
 	case keyDown, "j":
 		v.cursor, v.notice = clampTo(v.cursor+1, len(v.list.Up)), ""
 	case keyStopForward:
-		m.stopSelected()
+		return m, m.stopSelected()
 	}
 	return m, nil
 }
 
-// stopSelected stops the selected forward when this deck holds it, and says why when it does not.
-func (m *Model) stopSelected() {
+// stopSelected stops the selected forward, in a command, when this deck holds it, and says why when it does not.
+func (m *Model) stopSelected() tea.Cmd {
 	v := m.forwards
-	if len(v.list.Up) == 0 {
-		return
+	l, ok := m.ctl.(ForwardLister)
+	if len(v.list.Up) == 0 || !ok {
+		return nil
 	}
 	line := v.list.Up[clampTo(v.cursor, len(v.list.Up))]
 	if !line.Stoppable {
 		v.notice = notHeldHereText(line)
-		return
+		return nil
 	}
-	l, ok := m.ctl.(ForwardLister)
-	if !ok {
-		return
-	}
-	text, err := l.StopForward(line.ID)
-	if err != nil {
-		v.notice = errorPrefix + sanitize.Clean(err.Error())
-	} else {
-		v.notice = sanitize.Clean(text)
-	}
-	v.list = l.LiveForwards(m.ctx)
-	v.cursor = clampTo(v.cursor, len(v.list.Up))
-	m.rows = m.ctl.Rows()
+	v.notice = "stopping..."
+	return m.forwardsCmd(l, line.ID)
 }
 
 // notHeldHereText says why a forward cannot be stopped from this deck: it stops only the forwards it started.
@@ -140,7 +171,9 @@ func notHeldHereText(l ForwardLine) string {
 func (m Model) forwardsLines() []string {
 	v := m.forwards
 	lines := []string{"", "  " + m.th.title.Render(forwardsTitle), ""}
-	if len(v.list.Up) == 0 {
+	if v.loading {
+		lines = append(lines, "  Looking at the forwards...")
+	} else if len(v.list.Up) == 0 {
 		lines = append(lines, "  No forward is up.")
 	}
 	for i, f := range v.list.Up {
@@ -150,23 +183,13 @@ func (m Model) forwardsLines() []string {
 		}
 		lines = append(lines, "  "+cursor+m.forwardText(f))
 	}
-	if v.list.Stale > 0 {
-		lines = append(lines, "", "  "+m.th.dim.Render(fmt.Sprintf("%d stale %s ignored: the deck that held %s ended.", v.list.Stale, noun(v.list.Stale, "record", "records"), noun(v.list.Stale, "it", "them"))))
-	}
-	if v.list.Starting > 0 {
-		lines = append(lines, "", "  "+m.th.dim.Render(fmt.Sprintf("%d %s held but not answering yet, so not listed as up.", v.list.Starting, noun(v.list.Starting, "forward is", "forwards are"))))
+	for _, n := range v.list.Notes {
+		lines = append(lines, "", "  "+m.th.dim.Render(sanitize.Line(n)+"."))
 	}
 	if v.notice != "" {
 		lines = append(lines, "", "  "+m.th.message(v.notice).Render(v.notice))
 	}
 	return append(lines, "", "  "+m.keyLine(keyPair{"↑↓", "Select"}, keyPair{keyStopForward, "Stop (this terminal's only)"}, keyPair{"esc", "Close"}))
-}
-
-func noun(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }
 
 // forwardText is one forward on a line: the entry, where it goes, the port, who holds it and since when.

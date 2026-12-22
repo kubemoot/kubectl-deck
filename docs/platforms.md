@@ -61,8 +61,8 @@ When the usual local port of a forward is taken, deck says what holds it. Anothe
 | System | How deck looks | What it sees |
 |--------|----------------|--------------|
 | Linux | `/proc/net/tcp` and `/proc/net/tcp6` for the listening socket, then the file descriptors under `/proc/<pid>/fd` | your own processes; a `kubectl port-forward` is named as such. Another user's process is not readable, so it is `a process deck cannot see` |
-| macOS | `lsof -nP -iTCP:<port> -sTCP:LISTEN`, when `lsof` is installed | your own processes, by name and pid; without `lsof` deck sees nothing |
-| Windows | `GetExtendedTcpTable` | the pid of the listener; the program's name only when you may open that process |
+| macOS | `lsof -nP -iTCP:<port> -sTCP:LISTEN`, when `lsof` is installed, and `ps -o args= -p <pid>` for a `kubectl` process | your own processes, by name and pid; a `kubectl port-forward` is named as such. Without `lsof` deck sees nothing |
+| Windows | `GetExtendedTcpTable` for the listener's pid, then `OpenProcess` | the pid of any listener. The program's name only for a process you may open; any other is `another user's process (pid N)` |
 | other systems | none | nothing; the answer is `a process deck cannot see` |
 
 Under WSL, deck reads the Linux side only. A program on Windows can hold the port without any Linux process showing it, so the sentence says that a Windows program may hold it and that deck cannot see Windows processes.

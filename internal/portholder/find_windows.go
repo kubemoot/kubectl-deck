@@ -20,8 +20,8 @@ const (
 var getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 
 // OS looks the port up with GetExtendedTcpTable, which any user may call. The table names the owning process for every
-// listener; the program's name is read only when this user may open the process, so another user's process is
-// "a process (pid N)".
+// listener; the program's name is read only when this user may open the process, so a process that cannot be opened
+// is named only as another user's process, with its pid.
 func OS(_ execx.Runner) Finder { return FinderFunc(findWindows) }
 
 func findWindows(_ context.Context, port int) (Process, bool) {
@@ -31,7 +31,8 @@ func findWindows(_ context.Context, port int) (Process, bool) {
 	}{{windows.AF_INET, pid4}, {afInet6, pid6}} {
 		table := listenerTable(t.family)
 		if pid, ok := t.pick(table, port); ok {
-			return Process{PID: pid, Name: imageName(uint32(pid))}, true
+			name := imageName(uint32(pid))
+			return Process{PID: pid, Name: name, Foreign: name == ""}, true
 		}
 	}
 	return Process{}, false

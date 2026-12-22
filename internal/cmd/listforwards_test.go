@@ -169,14 +169,8 @@ func TestListForwardsRefusesTheFlagsThatMeanSomethingElse(t *testing.T) {
 	}
 }
 
-func TestPluralWords(t *testing.T) {
-	if plural(1, "record", "records") != "record" || plural(2, "record", "records") != "records" || plural(0, "it", "them") != "them" {
-		t.Error("one is singular, anything else plural")
-	}
-}
-
 func TestForwardNameFallsBackToTheTarget(t *testing.T) {
-	if got := forwardName(forwardJSON{Namespace: "mon", Target: "svc/g"}); got != "mon/svc/g" {
+	if got := (forwardView{Namespace: "mon", Target: "svc/g"}).name(); got != "mon/svc/g" {
 		t.Errorf("%q", got)
 	}
 }
@@ -199,7 +193,7 @@ func TestListForwardsCountsAForwardThatIsHeldButNotAnsweringAndDoesNotListIt(t *
 	if err := h.run(t, "list", "--forwards"); err != nil {
 		t.Fatal(err)
 	}
-	if h.out.String() != "" || !strings.Contains(h.errOut.String(), "1 forward is held but not answering yet, so not listed as up") {
+	if h.out.String() != "" || !strings.Contains(h.errOut.String(), "1 forward is held but not answering, so not listed as up") {
 		t.Errorf("out %q err %q", h.out.String(), h.errOut.String())
 	}
 }
