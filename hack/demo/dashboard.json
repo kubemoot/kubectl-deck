@@ -1,0 +1,56 @@
+{
+  "uid": "deck-demo",
+  "title": "Cluster overview",
+  "tags": ["demo"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "refresh": "",
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Pods running", "gridPos": { "x": 0, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" },
+      "targets": [{ "refId": "A", "scenarioId": "csv_metric_values", "stringInput": "41,42,42,43,44,44", "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" } }],
+      "options": { "colorMode": "value", "graphMode": "area" },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "green" } }, "overrides": [] }
+    },
+    {
+      "id": 2, "type": "gauge", "title": "CPU requests", "gridPos": { "x": 6, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" },
+      "targets": [{ "refId": "A", "scenarioId": "csv_metric_values", "stringInput": "58,61,63,62", "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" } }],
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 75 }, { "color": "red", "value": 90 }] } }, "overrides": [] }
+    },
+    {
+      "id": 3, "type": "stat", "title": "Nodes ready", "gridPos": { "x": 12, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" },
+      "targets": [{ "refId": "A", "scenarioId": "csv_metric_values", "stringInput": "3,3,3,3", "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" } }],
+      "options": { "colorMode": "value", "graphMode": "none" },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } }, "overrides": [] }
+    },
+    {
+      "id": 4, "type": "stat", "title": "Restarts, 24h", "gridPos": { "x": 18, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" },
+      "targets": [{ "refId": "A", "scenarioId": "csv_metric_values", "stringInput": "2,2,3,3,3", "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" } }],
+      "options": { "colorMode": "value", "graphMode": "none" },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "yellow" } }, "overrides": [] }
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Requests per second", "gridPos": { "x": 0, "y": 5, "w": 12, "h": 9 },
+      "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" },
+      "targets": [
+        { "refId": "A", "scenarioId": "random_walk", "alias": "ingress", "seriesCount": 1, "min": 40, "max": 120, "startValue": 80, "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" } },
+        { "refId": "B", "scenarioId": "random_walk", "alias": "api", "seriesCount": 1, "min": 10, "max": 70, "startValue": 35, "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" } }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "fillOpacity": 18, "lineWidth": 2 } }, "overrides": [] }
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Memory by namespace", "gridPos": { "x": 12, "y": 5, "w": 12, "h": 9 },
+      "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" },
+      "targets": [
+        { "refId": "A", "scenarioId": "random_walk", "alias": "monitoring", "seriesCount": 1, "min": 20, "max": 60, "startValue": 40, "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" } },
+        { "refId": "B", "scenarioId": "random_walk", "alias": "headlamp", "seriesCount": 1, "min": 5, "max": 25, "startValue": 12, "datasource": { "type": "grafana-testdata-datasource", "uid": "demo-testdata" } }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "custom": { "fillOpacity": 18, "lineWidth": 2 } }, "overrides": [] }
+    }
+  ]
+}

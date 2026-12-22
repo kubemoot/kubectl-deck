@@ -1,0 +1,62 @@
+package keys
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestReservedIsEveryLetterOfTheTableAndNothingElse(t *testing.T) {
+	want := map[string]bool{}
+	for _, g := range Table {
+		for _, d := range g.Keys {
+			for _, r := range d.Letters {
+				want[string(r)] = true
+			}
+		}
+	}
+	got := Reserved()
+	if len(got) != len(want) {
+		t.Fatalf("reserved %d keys, the table binds %d", len(got), len(want))
+	}
+	for k := range want {
+		if got[k] == "" {
+			t.Errorf("%q is in the table and not reserved", k)
+		}
+	}
+	if len(ReservedList()) != len(got) {
+		t.Errorf("the list and the map disagree")
+	}
+}
+
+func TestEverySingleKeyShownInTheTableIsReserved(t *testing.T) {
+	reserved := Reserved()
+	for _, g := range Table {
+		for _, d := range g.Keys {
+			for _, field := range strings.FieldsFunc(d.Keys, func(r rune) bool { return r == ' ' || r == '/' }) {
+				if len(field) == 1 && field[0] < 128 && reserved[field] == "" {
+					t.Errorf("%q is shown on the %q line and not reserved", field, d.Label)
+				}
+			}
+		}
+	}
+}
+
+func TestNoLetterIsOwnedTwice(t *testing.T) {
+	seen := map[rune]string{}
+	for _, g := range Table {
+		for _, d := range g.Keys {
+			for _, r := range d.Letters {
+				if first, dup := seen[r]; dup {
+					t.Errorf("%q is the letter of %q and of %q", r, first, d.Label)
+				}
+				seen[r] = d.Label
+			}
+		}
+	}
+}
+
+func TestStaleKeyIsNotReserved(t *testing.T) {
+	if _, ok := Reserved()["e"]; ok {
+		t.Error("e is no longer a key of the text UI")
+	}
+}

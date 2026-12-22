@@ -1,0 +1,12 @@
+# Built binary
+/kubectl-deck
+/kubectl-deck.exe
+
+# Tool + release output
+/bin/
+/dist/
+
+# Test/coverage output
+cover.out
+*.out
+catalog-drift.md

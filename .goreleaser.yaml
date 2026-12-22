@@ -1,0 +1,99 @@
+version: 2
+
+project_name: kubectl-deck
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: kubectl-deck
+    main: .
+    binary: kubectl-deck
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/kubemoot/kubectl-deck/internal/version.Version={{ .Version }}
+      - -X github.com/kubemoot/kubectl-deck/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/kubemoot/kubectl-deck/internal/version.Date={{ .Date }}
+      - -X github.com/kubemoot/kubectl-deck/internal/version.Repository=https://github.com/{{ .Env.GITHUB_REPOSITORY }}
+
+# One archive per OS and architecture, holding the plugin binary and the LICENSE that krew
+# extracts on install. kubectl finds the plugin by the file name kubectl-deck. The name
+# carries the release tag (v0.99.0): the krew-release-bot renders the archive address from
+# the tag alone and has no function that drops the v.
+archives:
+  - id: kubectl-deck
+    formats:
+      - tar.gz
+    name_template: >-
+      kubectl-deck_{{ .Tag }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - LICENSE
+      - kubectl_complete-deck
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+
+checksum:
+  name_template: checksums.txt
+
+# Keyless Sigstore signature of the checksums file: cosign signs with the short-lived
+# certificate Sigstore issues for the workflow's GitHub OIDC identity, so no signing key
+# is stored anywhere. checksums.txt.sigstore.json holds the signature, the certificate,
+# and the transparency log entry; a verified checksums file vouches for every archive.
+signs:
+  - id: cosign
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - --yes
+
+# Release notes list only what changes for the plugin's users, the same rule as the shared
+# release action: breaking changes, features, fixes and performance. A commit that matches
+# no group (ci, chore, docs, test, build, refactor, style) is left out, and so are fixes
+# scoped to tests, CI, the build or dependency bumps.
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - '^fix\((test|tests|ci|build|deps|deps-dev|release)\)'
+  groups:
+    - title: Breaking changes
+      regexp: '^[a-z]+(\([^)]*\))?!:'
+      order: 0
+    - title: New
+      regexp: '^feat(\([^)]*\))?:'
+      order: 1
+    - title: Fixed
+      regexp: '^fix(\([^)]*\))?:'
+      order: 2
+    - title: Faster
+      regexp: '^perf(\([^)]*\))?:'
+      order: 3
+
+release:
+  github:
+    owner: kubemoot
+    name: kubectl-deck
+  # GoReleaser leaves the GitHub Release a draft holding every archive, the checksums,
+  # and their signature; Publish Release then attaches the build provenance and publishes
+  # it. GitHub's immutable releases lock the assets once a release is published, so
+  # every asset goes on the draft first.
+  draft: true
+  replace_existing_draft: true
+  prerelease: auto

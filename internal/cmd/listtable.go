@@ -1,0 +1,170 @@
+package cmd
+
+import (
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/menu"
+	"github.com/kubemoot/kubectl-deck/internal/sanitize"
+)
+
+// The columns of `kubectl deck list`, as kubectl get lays a table out: uppercase headers, three spaces between columns,
+// nothing cut off.
+var (
+	listColumns     = []string{"NAME", "GROUP", "KIND", "TARGET"}
+	listWideColumns = []string{"NAME", "GROUP", "KIND", "TARGET", "PAGE", "STATE", "LOCAL", "SOURCE", "LOGIN", "SHOW IN"}
+)
+
+const (
+	listNone     = "-" // an empty cell: a blank would shift the words of the cells after it in a pipe
+	listPadding  = 3
+	listTabWidth = 8
+	glyphUp      = "●"
+	glyphIdle    = "○"
+	glyphLost    = "◍"
+	glyphStart   = "◌"
+)
+
+// listRow is a menu row with the pages it shows on.
+type listRow struct {
+	menu.Row
+	Pages []string
+}
+
+// printTable writes the rows as an aligned table. wide adds the columns of a person who wants more, headers says
+// whether the first line names the columns, and glyphs puts a dot before the state words.
+func printTable(w io.Writer, rows []listRow, wide, headers, glyphs bool) error {
+	cols := listColumns
+	if wide {
+		cols = listWideColumns
+	}
+	var table [][]string
+	if headers {
+		table = append(table, cols)
+	}
+	for _, r := range rows {
+		table = append(table, listCells(r, wide, glyphs))
+	}
+	return alignTable(w, table)
+}
+
+func listCells(r listRow, wide, glyphs bool) []string {
+	cells := []string{cell(r.Name), cell(r.Group), cell(r.Kind), cell(r.Where)}
+	if !wide {
+		return cells
+	}
+	local := listNone
+	if r.LocalPort > 0 {
+		local = strconv.Itoa(r.LocalPort)
+	}
+	return append(cells, cell(strings.Join(r.Pages, ",")), stateCell(r.Row, glyphs), local, cell(entry.SourceWord(r.Source)), cell(loginCell(r.Row)), showInCell(r.ShowIn))
+}
+
+// showInCell is where the entry is listed: the contexts it names, or "All" when it names none.
+func showInCell(showIn []string) string {
+	if len(showIn) == 0 {
+		return "All"
+	}
+	return cell(strings.Join(showIn, ","))
+}
+
+func cell(s string) string {
+	s = sanitize.Line(s)
+	if s == "" || ansi.StringWidth(s) == 0 {
+		return listNone
+	}
+	return s
+}
+
+// loginCell is who logs in or where the credential is read: never the credential itself.
+func loginCell(r menu.Row) string {
+	if r.LoginShort != "" {
+		return r.LoginShort
+	}
+	return r.Credential
+}
+
+// stateCell is the state of the entry in words, with a dot before them when the output is a terminal that takes color.
+func stateCell(r menu.Row, glyphs bool) string {
+	glyph, words := glyphIdle, ""
+	switch {
+	case r.Disabled != "":
+		words = "disabled: " + r.Disabled
+	case r.Refused != "":
+		words = "refused: " + r.Refused
+	case r.Kind != entry.KindForward:
+		return listNone
+	case r.Status == "up":
+		glyph, words = glyphUp, "up"
+	case r.Status == "starting" || r.Status == "reconnecting":
+		glyph, words = glyphStart, r.Status
+	case r.Status == "lost":
+		glyph, words = glyphLost, "lost"
+	default:
+		words = "idle"
+	}
+	if !glyphs {
+		return words
+	}
+	return glyph + " " + words
+}
+
+// alignTable lays the cells out with text/tabwriter. The writer measures a cell by its characters, and a wide character
+// (an East Asian name, an emoji) is two columns, so the layout is made on stand-ins of the cells' display width and the
+// real text is put back in their place: every column lines up by what the terminal draws.
+func alignTable(w io.Writer, table [][]string) error {
+	var stand strings.Builder
+	tw := tabwriter.NewWriter(&stand, 0, listTabWidth, listPadding, ' ', 0)
+	for _, row := range table {
+		cells := make([]string, len(row))
+		for i, c := range row {
+			cells[i] = strings.Repeat("x", ansi.StringWidth(c))
+		}
+		if _, err := fmt.Fprintln(tw, strings.Join(cells, "\t")); err != nil {
+			return err
+		}
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	lines := strings.Split(strings.TrimSuffix(stand.String(), "\n"), "\n")
+	for i, line := range lines {
+		if _, err := io.WriteString(w, restore(line, table[i])+"\n"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// restore puts the real cells back in a line of stand-ins: the stand-in of each cell is as wide as the cell, and the
+// spaces after it are the padding, which stay.
+func restore(line string, cells []string) string {
+	var out strings.Builder
+	at := 0
+	for _, c := range cells {
+		width := ansi.StringWidth(c)
+		out.WriteString(c)
+		at += width
+		for at < len(line) && line[at] == ' ' {
+			out.WriteByte(' ')
+			at++
+		}
+	}
+	return strings.TrimRight(out.String(), " ")
+}
+
+// printNames writes the names one to a line, for scripts.
+func printNames(w io.Writer, rows []listRow) error {
+	for _, r := range rows {
+		if _, err := fmt.Fprintln(w, sanitize.Line(r.Name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}

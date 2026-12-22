@@ -1,0 +1,196 @@
+---
+title: Settings reference
+---
+
+# Settings reference
+
+## Where the file is
+
+deck looks, in order, at:
+
+1. `--settings <path>`
+2. the environment variable `KUBECTL_DECK_SETTINGS`
+3. `kubectl-deck/settings.json` in your XDG config folder: `$XDG_CONFIG_HOME` when set, otherwise
+   `~/.config` on Linux, `~/Library/Application Support` on macOS, `%AppData%` on Windows.
+
+`kubectl deck settings path` prints the one in use. A missing file is an empty settings. deck creates the file
+and its folder (mode `0700`) the first time you reorder, hide or delete something.
+
+The file is written atomically with mode `0600`. deck runs the commands the file lists, so whoever can change it can
+run a program as you: on Linux and macOS deck refuses to load a file that its group or everyone can write, or that
+another user owns, or whose folder is in that state (another user could swap the file by renaming over it), and the error names the fix (`chmod 600 <file>`, `chmod 700 <folder>`, `chown $(id -u) <path>`). `--insecure-settings`
+loads it anyway, with a warning, for the one case where you know why. Two decks that save at once do not lose each
+other's changes: a lock file in the folder (`.settings.lock`, never removed) serializes the writes.
+`kubectl deck settings edit` opens the file in your editor and validates your change before it replaces the file.
+
+## The schema
+
+The JSON Schema (draft 2020-12) is [settings.schema.json](settings.schema.json), with the address
+`https://kubemoot.github.io/kubectl-deck/settings.schema.json`. Put it on the first line of your file and an editor with a
+JSON language server completes and checks the file:
+
+```json
+{
+  "$schema": "https://kubemoot.github.io/kubectl-deck/settings.schema.json",
+  "entries": [],
+  "overrides": []
+}
+```
+
+The schema is the same one deck validates against; it is embedded in the binary. Unknown fields are errors, so a typo
+shows up at once. Text fields refuse control characters.
+
+## Top level
+
+| Field | Meaning |
+|-------|---------|
+| `$schema` | the schema address |
+| `settings.clipboardClear` | how long a credential stays on the clipboard before deck clears it if it is still there; a duration such as `45s` (default `45s`); `0s` keeps it |
+| `settings.checkLinks` | which links the menu probes to color their dot: `own` (default) probes your own entries and loopback addresses, `all` also probes links from annotations and the catalog, `off` probes none; see [Security](security.md#the-link-check) |
+| `settings.catalog` | `false` turns off the [built-in catalog](discovery.md#1-the-built-in-catalog) of well-known dashboards (default `true`) |
+| `banner` | `"default"`, `"off"`, or the path of an art file for the top of the text UI, plain or with ANSI color codes, at most 8 lines of 64 columns; one that is too big or unreadable falls back to the default. `false` and `true` still read as `"off"` and `"default"` |
+| `bannerLink` | the address a click on the banner art opens in the text UI, an http or https address like every other address here; empty or absent opens deck's README. The version line under the banner always opens the releases page |
+| `bannerColor` | the color of plain art: a name (`red`, `bright-cyan`) or a number from 0 to 255 |
+| `mouse` | `false` turns off the mouse in the text UI (default `true`); `"hover"` also highlights the row under the pointer |
+| `motion` | `false` shows a still dot for a forward that is starting (default `true`) |
+| `pages` | custom menus shown as tabs (each page may carry `showIn`, the contexts that list it; the All tab always shows); see [Pages, Groups and Entries](#pages-groups-and-entries) |
+| `groups` | the order of the groups, empty groups, and the order of the entries in each group |
+| `favorite` | the favorite entry of the All tab; each page keeps its own (see [Favorites](#favorites)) |
+| `showAll` | `false` leaves out the All tab that is added last when pages exist (default `true`) |
+| `entries` | entries you add to the menu |
+| `overrides` | changes to discovered entries |
+
+## Pages, Groups and Entries
+
+The menu has three levels. **Pages** hold **groups**, and groups hold **entries**: a page can only add groups, and a group
+can only add entries. Every entry belongs to exactly one group: the group it sets, else (for a discovered entry with no
+override) the group of its catalog category, else `Other`.
+
+`pages` is an ordered list of custom menus, each a tab of the text UI, each an ordered list of groups:
+
+| Field | Meaning |
+|-------|---------|
+| `name` | the tab's name; required, unique without regard to case, and not `All` |
+| `groups` | the groups the page shows, in this order; each group is listed once (without regard to case) |
+| `favorite` | the favorite entry of the page: one entry name, as the menu shows it (see [Favorites](#favorites)) |
+
+A page shows each of its groups in its order, with the group's entries in the group's order. A page that lists no group
+shows nothing (its tab reads "Name (empty)" in the text UI). A group a page lists that no entry has and the file does not
+list is a note in the menu header, not an error.
+
+`groups` at the top of the file sets the order of the groups, keeps a group that has no entries, and gives the order of the
+entries inside each group:
+
+| Field | Meaning |
+|-------|---------|
+| `name` | the group's name; unique without regard to case |
+| `entries` | the entries of the group in this order, by the name the menu shows; an entry not listed sorts after the listed ones, by name |
+
+The All tab shows every group in group order (groups the file does not list follow, by name, with `Other` last). `J` and `K`
+in the text UI move an entry inside its group and write that group's `entries`; `M` moves an entry to another group (type a new
+name to make one). With no pages there is one page, All; with pages, an All tab is added last unless `"showAll": false`.
+The page open last is remembered per kube context in `state.json` in `$XDG_STATE_HOME/kubectl-deck` (default
+`~/.local/state/kubectl-deck`), apart from the settings file; it holds no entries and no secrets, and a damaged one is
+forgotten. An empty name in any of these lists is refused.
+
+Renaming a group in the settings page updates the pages that list it and the `group` of every entry and override that sets it,
+in one save. Deleting a group moves its entries to `Other` and removes it from every page; deleting a page never deletes a group.
+
+```json
+{
+  "pages": [
+    { "name": "Homelab", "groups": ["Observability", "Storage"] },
+    { "name": "Work",    "groups": ["Tickets", "Observability"], "favorite": "Jira" }
+  ],
+  "groups": [
+    { "name": "Observability", "entries": ["Grafana", "Prometheus"] },
+    { "name": "Storage" },
+    { "name": "Tickets", "entries": ["Jira", "Wiki"] }
+  ]
+}
+```
+
+### Favorites
+
+Each page can have one favorite entry, the one Ctrl+Enter, Shift+Enter or `o` opens in the text UI whatever is selected,
+and `kubectl deck open --favorite --page <name>` opens from the command line. A page stores it as `"favorite": "Grafana"`;
+the All tab, which is not in the file, stores its own as a top-level `"favorite"`. Marking another entry replaces the
+favorite, and marking the favorite again clears it: press `*` on an entry in the text UI, press the star on an entry's row in the
+settings page (its label reads "Make Grafana the favorite of Kubernetes"), or pick it in the page's Favorite list.
+
+The favorite is a name. When that entry is not on the page right now (hidden, deleted, renamed outside the settings page,
+not discovered on this cluster) the menu says "The favorite, Grafana, isn't on this page right now" and the setting stays
+as it is. Renaming the entry in the settings page carries the favorite along, and deleting the entry clears it.
+
+Tab, Shift+Tab and `1` to `9` switch between pages, and a last tab, All, shows everything.
+
+## Entries
+
+An entry has a `name` and a `kind`. Names are unique in the file.
+
+| Field | Used by | Meaning |
+|-------|---------|---------|
+| `name` | all | the menu name |
+| `kind` | all | `forward`, `url` or `command` |
+| `group` | all | the group the entry is in; the settings page offers the groups that exist and "New group..."; empty means `Other` |
+| `description` | all | free text |
+| `context` | all | the kubeconfig context this entry forwards into (the Cluster select of the settings page; empty is the cluster deck runs in); when deck runs in another context the entry shows disabled with a reason |
+| `showIn` | all | the contexts that list this entry: a list of names. Omit it to list the entry in every context. A name that is not in your kubeconfig is kept |
+| `hide` | all | hidden from the menu unless you press `a` |
+| `namespace`, `target`, `remotePort` | forward | what to forward: `target` is `svc/<name>`, `pod/<name>` or a label selector such as `app=grafana`; `remotePort` is a number or a port name |
+| `localPort` | forward | the local port; omit it to let deck choose a free one |
+| `path` | forward | a path to open, starting with `/` |
+| `url` | url | an `http` or `https` address |
+| `command` | command | the program and its arguments as an array, run with no shell and no variable expansion |
+| `user` | all | the user name to show with the credential hint |
+| `key` | all | one letter or digit that opens the entry from the text UI; unique, and not a key the menu reserves: `j k J K g G h a d m M x c D y r o s v q` and `1` to `9` (the keys of the text UI's [key table](usage.md); the validation message names the key and what it does). `e` is free |
+| `credential` | forward, url | where the credential is read, below |
+
+```json
+{
+  "entries": [
+    { "name": "Grafana", "kind": "forward", "namespace": "monitoring", "target": "svc/grafana",
+      "remotePort": "http", "path": "/", "user": "admin",
+      "credential": { "source": "secret", "name": "grafana", "key": "admin-password" } },
+    { "name": "Router", "kind": "url", "url": "https://router.lan" },
+    { "name": "Hosts", "kind": "command", "command": ["pve-console", "--node", "pve1"] }
+  ]
+}
+```
+
+## Credentials
+
+The file never holds a credential. It names where one is read.
+
+| `source` | Fields | Reads |
+|----------|--------|-------|
+| `secret` | `name`, `key`, optional `namespace` | one key of a Secret; the namespace defaults to the entry's |
+| `token` | `serviceAccount`, optional `namespace`, optional `ttl` | a short-lived ServiceAccount token from the TokenRequest API (10 minutes to 24 hours, default 1 hour; a minted token cannot be revoked before it expires) |
+| `command` | `command` array | the standard output of a program you trust, such as a password manager |
+| `env` | `variable` | an environment variable of the deck process |
+| `none` | | nothing |
+
+You wrote the settings file, so a `secret` there may name another namespace. The annotations the cluster
+holds cannot: see [annotations](annotations.md).
+
+## Overrides
+
+An override changes a discovered entry, matched by the name it was discovered under.
+
+| Field | Meaning |
+|-------|---------|
+| `name` | the discovered name to change |
+| `rename` | a new menu name |
+| `kind` | `forward`, `url` or `command`; a change drops the fields of the old kind |
+| `group`, `description`, `user`, `context` | replacement text |
+| `hide`, `key` | visibility and hotkey |
+| `showIn` | the contexts the override applies in. An override with `showIn` applies only there and beats one without; the same name may be overridden once for all contexts and once for each set of contexts that do not overlap |
+| `namespace`, `target`, `remotePort`, `localPort`, `path` | the forward's fields, as for an entry |
+| `url`, `command` | the link's address, or the program of a command entry |
+| `credential` | the credential to use instead of the annotation's; the file is trusted, so this can name any source (see [Security](security.md#the-settings-file-is-trusted)). An annotation's own credential stays in its object's namespace when the override changes the namespace or target |
+
+A discovered entry comes from the [catalog, an annotation or both](discovery.md), and the file wins over both. The
+values are checked by the rules entries follow: a target is `svc/<name>`, `pod/<name>` or a selector, a `url` is an `http`
+or `https` address and a `path` starts with one slash.
+
+Reordering and hiding a discovered entry write an override. Deleting the override from the file puts the entry back.

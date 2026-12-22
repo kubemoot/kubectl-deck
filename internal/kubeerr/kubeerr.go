@@ -1,0 +1,115 @@
+// Package kubeerr says in plain words why a call to a cluster failed: the credentials were refused, the account may not
+// do it, the cluster could not be reached, a certificate is wrong, or a credential plugin is missing. Anything else keeps its own text.
+package kubeerr
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+)
+
+// Kind is the cause of a failure, as far as deck can tell.
+type Kind int
+
+// The words of the two network failures deck names more than once.
+const (
+	textConnRefused = "connection refused"
+	textNoSuchHost  = "no such host"
+)
+
+// The causes deck names. Other is anything deck cannot name: its text is shown as it is.
+const (
+	Other Kind = iota
+	Credentials
+	Forbidden
+	Unreachable
+	Certificate
+	Plugin
+)
+
+var pluginName = regexp.MustCompile(`executable "?([^"\s:]+)"? (?:file )?not found|exec: "([^"]+)": executable file not found`)
+
+// Explain classifies the error and returns the cause in words that start with a lower-case letter and carry no full
+// stop, so they read after a colon. For Other the words are the error's own text.
+func Explain(err error) (Kind, string) {
+	if err == nil {
+		return Other, ""
+	}
+	text := err.Error()
+	switch {
+	case apierrors.IsUnauthorized(err) || strings.Contains(text, "Unauthorized"):
+		return Credentials, "the cluster refused your credentials (Unauthorized)"
+	case apierrors.IsForbidden(err):
+		return Forbidden, "your account is not allowed to do this (Forbidden)"
+	case strings.Contains(text, "x509:") || strings.Contains(text, "tls: "):
+		return Certificate, "a certificate problem (" + detail(text, "x509:", "tls:") + ")"
+	}
+	if m := pluginName.FindStringSubmatch(text); m != nil {
+		return Plugin, "the credential plugin " + firstNonEmpty(m[1], m[2]) + " is not installed or not on your PATH"
+	}
+	if unreachable(err, text) {
+		return Unreachable, "the cluster did not answer (" + cause(err, text) + ")"
+	}
+	return Other, text
+}
+
+// Advice is the sentence that tells the person what to do about the cause, or empty when deck cannot say.
+func Advice(k Kind) string {
+	switch k {
+	case Credentials:
+		return "kubectl fails the same way; renew that context's credentials."
+	case Forbidden:
+		return "Your credentials work, but your account lacks the rights: ask for get and list rights on it (RBAC)."
+	case Unreachable:
+		return "Check that the cluster is running and that you can reach it."
+	case Certificate:
+		return "Check the certificate and the certificate authority of that context in your kubeconfig."
+	case Plugin:
+		return "Install the plugin, or fix the exec command of that context in your kubeconfig."
+	}
+	return ""
+}
+
+func unreachable(err error, text string) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	for _, s := range []string{textConnRefused, "i/o timeout", "context deadline exceeded", textNoSuchHost, "Client.Timeout", "network is unreachable", "no route to host", "connection reset"} {
+		if strings.Contains(text, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func cause(err error, text string) string {
+	switch {
+	case strings.Contains(text, textConnRefused):
+		return "connection refused"
+	case strings.Contains(text, textNoSuchHost):
+		return "no such host"
+	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(text, "timeout") || strings.Contains(text, "deadline"):
+		return "timed out"
+	}
+	return "unreachable"
+}
+
+// detail is the text after the first marker found, which is the part of a TLS error a person can use.
+func detail(text string, markers ...string) string {
+	for _, m := range markers {
+		if i := strings.Index(text, m); i >= 0 {
+			return strings.TrimSpace(text[i+len(m):])
+		}
+	}
+	return text
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}

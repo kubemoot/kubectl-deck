@@ -1,0 +1,349 @@
+# Publish Release: publish a tested kubectl-deck release candidate as the public release.
+#
+# Every push to main tags a release candidate vX.Y.Z-rc.N and builds it without
+# publishing. A maintainer runs this workflow (Actions tab, Run workflow; dispatch
+# needs write access) to tag the candidate's commit vX.Y.Z and run goreleaser on it:
+# binaries, checksums, and the GitHub Release with notes from the conventional commits
+# since the previous release. The default is a dry run: goreleaser builds a snapshot
+# and the run summary shows the notes; nothing is tagged or published.
+#
+# Every release is verifiable without a stored key. cosign signs checksums.txt keylessly
+# with this workflow's GitHub OIDC identity (checksums.txt.sigstore.json), and
+# actions/attest records SLSA build provenance for every archive
+# (kubectl-deck_<version>.intoto.jsonl, also kept in the repository's attestations). Both are
+# attached to the draft release before it is published, since GitHub's immutable
+# releases lock the assets on publish. A dry run signs and verifies its snapshot too,
+# so a signing problem shows before anything is tagged; it attests nothing.
+#
+# The krew-index version bump is a separate job after the release is public, off unless the krew_bump input is
+# true and never on a dry run (krew-bump-plan.sh decides). A dry run renders the krew manifest for its snapshot
+# and says in the summary whether the bot would run; it contacts nothing.
+name: Publish Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      rc_tag:
+        description: '"latest", or a vX.Y.Z-rc.N tag on main'
+        required: true
+        default: latest
+        type: string
+      dry_run:
+        description: 'Dry run: build a snapshot and show the notes, publish nothing'
+        required: true
+        default: true
+        type: boolean
+      krew_bump:
+        description: 'After the release is published, open the krew-index version bump with the krew-release-bot. Leave false until the first krew-index pull request, opened by hand, has been accepted: the bot only bumps a plugin krew already lists'
+        required: true
+        default: false
+        type: boolean
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    # The same runners as every release in the ecosystem, and only from main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: homelab-runners
+    permissions:
+      contents: write
+      # goreleaser runs cosign itself, so the job that builds also signs and attests;
+      # the attestation stays here so the provenance names the runner that built.
+      id-token: write # Sigstore keyless signing and the provenance attestation
+      attestations: write # store the provenance attestation in the repository
+      statuses: read # the Staging verdict recorded on the candidate's commit
+    outputs:
+      final_tag: ${{ steps.tag.outputs.final_tag }}
+      commit: ${{ steps.gate.outputs.commit }}
+      krew_bump: ${{ steps.krew-plan.outputs.run }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No credential is stored; the release token is minted at the step that pushes.
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up the release helpers
+        uses: kubemoot/release-actions/setup@e26d7c5cebc51b3f754d65aadab82dd8a289c93f # release-actions main (kubemoot/release-actions#32)
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # The commit comes from the same function the tag step runs, in a dry run that tags
+      # nothing, so every later gate checks the candidate that step will tag, not main's head.
+      - name: Resolve the candidate commit
+        id: gate
+        env:
+          RC_TAG: ${{ inputs.rc_tag }}
+          SCRATCH: ${{ runner.temp }}/gate-files
+        run: |
+          # shellcheck source=/dev/null
+          source "${RELEASE_LIB}"
+          commit="$(DRY_RUN=true rl_promote_single v kubectl-deck "${SCRATCH}" | sed -n 's/^commit=//p')"
+          [ -n "${commit}" ] || { echo "ERROR: could not resolve the candidate's commit" >&2; exit 1; }
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+
+      # Pull requests and pushes to main run only the short tests; CodeQL runs in the Staging
+      # workflow. A public release comes only from a commit where a full Staging run passed. This
+      # also runs in a dry run, so the approval to publish comes with the verdict.
+      - name: Require a green Staging run on the candidate commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ steps.gate.outputs.commit }}
+        run: bash .github/scripts/require-staging.sh "${COMMIT}"
+
+      # The read-only gate: the commit carries the evidence the release preflight checks
+      # (Staging, the dry run, the walkthrough verdict) as commit statuses. A real run is refused
+      # without them; a dry run only reports what is missing.
+      - name: Require the release evidence recorded on the commit
+        uses: kubemoot/release-actions/require-release-evidence@fb77f7deb98813cb429a0b3f025d6e4dfd51e65b # release-actions main
+        with:
+          commit: ${{ steps.gate.outputs.commit }}
+          dry-run: ${{ inputs.dry_run }}
+
+      - name: Mint a release token
+        id: app-token
+        if: ${{ !inputs.dry_run }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: kubectl-deck
+          permission-contents: write
+          permission-workflows: write
+
+      - name: Tag the final version
+        id: tag
+        env:
+          GH_APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          RC_TAG: ${{ inputs.rc_tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          OUT_DIR: ${{ runner.temp }}/release-files
+          RL_HIGHLIGHTS_FILE: .github/release-highlights.md
+        run: |
+          if [ "${DRY_RUN:-false}" != true ]; then
+            if [ -z "${GH_APP_TOKEN:-}" ]; then
+              echo "::error::no release token: the mint step did not run" >&2
+              exit 1
+            fi
+            auth="$(printf 'x-access-token:%s' "${GH_APP_TOKEN}" | base64 -w0)"
+            echo "::add-mask::${auth}"
+            export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth}"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # shellcheck source=/dev/null
+          source "${RELEASE_LIB}"
+          rl_promote_single v kubectl-deck "${OUT_DIR}" >> "$GITHUB_OUTPUT"
+          cat "${OUT_DIR}/notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # The gates must have checked the commit that was tagged. Both come from
+      # rl_promote_single; this stops the run before anything is built or published if
+      # they ever differ (a candidate pushed between the two steps, a change to the lib).
+      - name: Check the tagged commit is the one the gate tested
+        env:
+          GATED: ${{ steps.gate.outputs.commit }}
+          TAGGED: ${{ steps.tag.outputs.commit }}
+        run: |
+          if [ "${GATED}" != "${TAGGED}" ]; then
+            echo "ERROR: the gates checked ${GATED} but the release tags ${TAGGED}" >&2
+            exit 1
+          fi
+
+      # goreleaser builds from the checkout, so it moves to the candidate's commit; the
+      # notes live outside the checkout so the tree stays clean.
+      - name: Check out the release commit
+        env:
+          COMMIT: ${{ steps.tag.outputs.commit }}
+        run: git checkout --quiet "${COMMIT}"
+
+      # One decision for the dry-run summary and the bot job below (krew-bump-plan.sh, tested).
+      - name: Decide whether the krew-index bump runs
+        id: krew-plan
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          KREW_BUMP: ${{ inputs.krew_bump }}
+          FINAL_TAG: ${{ steps.tag.outputs.final_tag }}
+        run: bash .github/scripts/krew-bump-plan.sh "${DRY_RUN}" "${KREW_BUMP}" "${FINAL_TAG}" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Build a snapshot (dry run)
+        if: inputs.dry_run
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          # renovate: datasource=github-releases depName=goreleaser/goreleaser
+          version: v2.20.6
+          args: release --clean --snapshot
+
+      - name: Publish the release with goreleaser
+        if: ${{ !inputs.dry_run }}
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          # renovate: datasource=github-releases depName=goreleaser/goreleaser
+          version: v2.20.6
+          args: release --clean --release-notes ${{ runner.temp }}/release-files/notes.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ steps.tag.outputs.final_tag }}
+          GORELEASER_PREVIOUS_TAG: ${{ steps.tag.outputs.previous_tag }}
+
+      # The krew manifest the bot would render from .krew.yaml, rendered here for the snapshot with the real checksums
+      # of its archives (the same renderer as the krew install test), so a template that no longer matches the archives
+      # fails the dry run. Nothing is sent anywhere.
+      - name: Render the krew manifest for the snapshot and say whether the bot would run
+        if: inputs.dry_run
+        env:
+          KREW_BUMP: ${{ inputs.krew_bump }}
+          FINAL_TAG: ${{ steps.tag.outputs.final_tag }}
+          RUN_PLAN: ${{ steps.krew-plan.outputs.reason }}
+          GOTOOLCHAIN: local
+        run: |
+          if [ ! -d internal/krewtmpl ]; then
+            echo "ERROR: ${GITHUB_SHA} predates the krew manifest renderer; release a newer candidate" >&2
+            exit 1
+          fi
+          go run ./internal/krewtmpl/cmd/krewrender render -template .krew.yaml -dist dist -out "${RUNNER_TEMP}/deck.yaml"
+          platforms="$(grep -c 'sha256:' "${RUNNER_TEMP}/deck.yaml")"
+          would="$(bash .github/scripts/krew-bump-plan.sh false "${KREW_BUMP}" "${FINAL_TAG}")"
+          {
+            echo "### krew"
+            echo "- manifest rendered for the snapshot: ${platforms} platforms, each with the checksum of its archive"
+            echo "- krew_bump input: \`${KREW_BUMP}\`; release tag: \`${FINAL_TAG}\`"
+            echo "- the bot would run on a real run with these inputs: \`$(sed -n 's/^run=//p' <<<"${would}")\` ($(sed -n 's/^reason=//p' <<<"${would}"))"
+            echo "- this dry run: ${RUN_PLAN}; nothing was sent to krew-index"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The certificate names the workflow that signed: publish-release.yaml on main.
+      - name: Verify the checksums signature
+        env:
+          IDENTITY: https://github.com/${{ github.workflow_ref }}
+        run: |
+          cosign verify-blob dist/checksums.txt \
+            --bundle dist/checksums.txt.sigstore.json \
+            --certificate-identity "${IDENTITY}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+      - name: Attest the build provenance
+        id: attest
+        if: ${{ !inputs.dry_run }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+
+      - name: Name the provenance for the release
+        if: ${{ !inputs.dry_run }}
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          FINAL_TAG: ${{ steps.tag.outputs.final_tag }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/provenance"
+          cp "${BUNDLE}" "${RUNNER_TEMP}/provenance/kubectl-deck_${FINAL_TAG#v}.intoto.jsonl"
+
+      - name: Keep the provenance
+        if: ${{ !inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provenance
+          path: ${{ runner.temp }}/provenance/
+          if-no-files-found: error
+          retention-days: 30
+
+  # goreleaser left the release a draft; the provenance goes on it, checked against the
+  # archives the draft holds, and then the release is published (GitHub-hosted, for gh;
+  # gh release download, upload, and edit all find a draft by its tag name). A failed
+  # run of this job alone can be re-run, since the draft and the provenance artifact stay.
+  publish:
+    needs: prepare
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # upload to and publish the draft release
+    steps:
+      - name: Download the provenance
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: provenance
+          path: provenance
+
+      - name: Verify the draft's archives against the provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.final_tag }}
+        run: |
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir archives \
+            --pattern 'kubectl-deck_*.tar.gz' --pattern 'kubectl-deck_*.zip'
+          for archive in archives/*; do
+            gh attestation verify "${archive}" --repo "${GITHUB_REPOSITORY}" \
+              --bundle "provenance/kubectl-deck_${TAG#v}.intoto.jsonl" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/publish-release.yaml"
+          done
+
+      - name: Attach the provenance and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.final_tag }}
+        run: |
+          gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber \
+            "provenance/kubectl-deck_${TAG#v}.intoto.jsonl"
+          gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
+
+  # The krew-index version bump: the krew-release-bot reads .krew.yaml, takes the checksums of the six published
+  # archives and opens the pull request against kubernetes-sigs/krew-index. It runs only after the immutable release
+  # is public (it downloads the archives), only when krew-bump-plan.sh said so (krew_bump true, a real run, a final
+  # tag), and in a job of its own: no Harbor, GHCR-write or release-token secret reaches it, and its token can read
+  # this repository and nothing more.
+  #
+  # The action is a Docker action (ghcr.io/rajatjindal/krew-release-bot, tag v0.0.50 in its action.yml at the
+  # pinned commit), pinned by commit. It takes workdir, krew_template_file and krew_plugin_release_tag as inputs, and
+  # no secret: it reads the workflow's event and the checked out .krew.yaml and sends them to the bot service. The tag
+  # input is needed because this workflow is dispatched on main, where the action would otherwise read its tag from
+  # GITHUB_REF. The action cannot create a plugin, only bump one krew lists: the first pull request is by hand.
+  krew-bump:
+    name: Open the krew-index version bump
+    needs: [prepare, publish]
+    if: ${{ success() && needs.prepare.outputs.krew_bump == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the released tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.final_tag }}
+          persist-credentials: false
+
+      # Not the rajatjindal/krew-release-bot action: its action.yml runs a tag-pinned image. The script runs the same
+      # image by digest, and passes no credential of ours; the bot service opens the pull request under its own account.
+      - name: Open the version bump in krew-index
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.final_tag }}
+        run: bash .github/scripts/run-krew-release-bot.sh "${RELEASE_TAG}"
+
+  # A dry run records its verdict on the candidate commit as the release/dry-run commit
+  # status, for the release preflight. A real publish records nothing. The commit is
+  # unknown only when the run failed before it resolved one; then nothing is recorded.
+  record-dry-run:
+    needs: [prepare]
+    if: ${{ always() && inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write # set the release/dry-run status on the candidate commit, this job only
+    steps:
+      - name: Record the dry run on the candidate commit
+        uses: kubemoot/release-actions/record-status@e26d7c5cebc51b3f754d65aadab82dd8a289c93f # release-actions main (kubemoot/release-actions#32)
+        with:
+          commits: ${{ needs.prepare.outputs.commit }}
+          needs: ${{ toJSON(needs) }}
+          required: prepare # a skipped job never counts as passed

@@ -1,0 +1,398 @@
+package forward
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/kubernetes"
+
+	"github.com/kubemoot/kubectl-deck/internal/loopback"
+	"github.com/kubemoot/kubectl-deck/internal/safego"
+)
+
+// DefaultRetryDelay paces a retry after a failure: a forward that ended with an error, or a watch
+// that could not open. It is a pause between attempts after something failed, never the way deck
+// waits for a normal change; those arrive as watch events.
+const DefaultRetryDelay = 2 * time.Second
+
+const updateBuffer = 8
+
+// Backend carries bytes from a local port to one pod. It returns when the forward ends: nil after
+// ctx is cancelled, an error when the connection or the listener failed. ready is called once with
+// the local port the forward listens on.
+type Backend interface {
+	Forward(ctx context.Context, namespace, pod string, localPort, remotePort int, ready func(localPort int)) error
+}
+
+// Client is the Forwarder that follows its target through the Kubernetes API.
+type Client struct {
+	Kubernetes kubernetes.Interface
+	Backend    Backend
+	RetryDelay time.Duration
+}
+
+var _ Forwarder = (*Client)(nil)
+
+// Start begins a forward. It fails at once when the local port is taken by another program;
+// anything that can change later (no Ready pod, no such Service) becomes a status.
+func (c *Client) Start(ctx context.Context, spec Spec) (Handle, error) {
+	if spec.LocalPort != 0 && !loopback.Available(spec.LocalPort) {
+		return nil, fmt.Errorf("%w (%s)", ErrPortInUse, loopback.Display(spec.LocalPort))
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	r := &run{
+		c: c, spec: spec, ctx: ctx, cancel: cancel,
+		res:     resolver{client: c.Kubernetes},
+		wake:    make(chan struct{}, 1),
+		updates: make(chan Status, updateBuffer),
+		done:    make(chan struct{}),
+		local:   spec.LocalPort,
+		status:  Status{State: Starting, LocalPort: spec.LocalPort},
+	}
+	safego.Go(r.loop)
+	return r, nil
+}
+
+func (c *Client) retryDelay() time.Duration {
+	if c.RetryDelay > 0 {
+		return c.RetryDelay
+	}
+	return DefaultRetryDelay
+}
+
+// run is one forward.
+type run struct {
+	c      *Client
+	spec   Spec
+	res    resolver
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	wake    chan struct{}
+	updates chan Status
+	done    chan struct{}
+
+	mu         sync.Mutex
+	status     Status
+	local      int
+	current    string
+	currentPrt int
+	// refused is the pick whose bind the backend refused (the port is taken). Any event for the same pick, such as the
+	// first watch event, leaves it alone; a different pod or port is a change and tries again.
+	refused   *pick
+	fwdCancel context.CancelFunc
+	fwdDone   chan struct{}
+	gen       int
+	podWatch  context.CancelFunc
+	watchWarn string
+}
+
+func (r *run) Status() Status {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.status
+}
+
+func (r *run) Updates() <-chan Status { return r.updates }
+
+func (r *run) Done() <-chan struct{} { return r.done }
+
+func (r *run) Stop() {
+	r.cancel()
+	<-r.done
+}
+
+// poke asks the loop to reconcile; a wake already pending covers it.
+func (r *run) poke() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (r *run) set(state State, reason string) {
+	r.mu.Lock()
+	if state == Up && r.watchWarn != "" {
+		reason = r.watchWarn
+	}
+	s := Status{State: state, Reason: reason, LocalPort: r.local, Pod: r.current}
+	changed := s != r.status
+	r.status = s
+	r.mu.Unlock()
+	if changed {
+		r.publish(s)
+	}
+}
+
+// publish delivers a state without blocking; when the reader is slow the oldest is dropped.
+func (r *run) publish(s Status) {
+	for {
+		select {
+		case r.updates <- s:
+			return
+		default:
+			select {
+			case <-r.updates:
+			default:
+			}
+		}
+	}
+}
+
+func (r *run) loop() {
+	defer close(r.done)
+	r.startTargetWatch()
+	for {
+		r.reconcile()
+		select {
+		case <-r.ctx.Done():
+			r.stopForward()
+			r.mu.Lock()
+			r.current = ""
+			r.mu.Unlock()
+			r.set(Stopped, "")
+			return
+		case <-r.wake:
+		}
+	}
+}
+
+// reconcile moves the forward to what the cluster says now.
+func (r *run) reconcile() {
+	r.mu.Lock()
+	prefer := r.current
+	r.mu.Unlock()
+	pk, err := r.res.resolve(r.ctx, r.spec, prefer)
+	var bad errUnforwardable
+	switch {
+	case r.ctx.Err() != nil:
+		return
+	case err == nil:
+		r.ensureForward(pk)
+	case errors.Is(err, errNoReadyPod):
+		r.stopForward()
+		r.set(Reconnecting, "waiting for a Ready pod")
+	case errors.As(err, &bad):
+		r.stopForward()
+		r.set(Lost, bad.reason)
+	default:
+		r.set(Reconnecting, err.Error())
+		time.AfterFunc(r.c.retryDelay(), r.poke)
+	}
+}
+
+func (r *run) ensureForward(pk pick) {
+	r.mu.Lock()
+	same := r.fwdCancel != nil && r.current == pk.Pod && r.currentPrt == pk.Port
+	refused := r.refused != nil && *r.refused == pk
+	r.mu.Unlock()
+	if refused {
+		return
+	}
+	if same {
+		if r.Status().State == Up {
+			r.set(Up, "") // refreshes the reason when following changes started or stopped working
+		}
+		return
+	}
+	r.stopForward()
+	if !r.portFree() {
+		return
+	}
+	r.startForward(pk)
+}
+
+// portFree checks the local port before a forward (re)starts. The previous forward is stopped and waited for, so a
+// port that cannot be bound now is held by another program: say so and stay Lost until the next change, instead of
+// retrying a bind that will keep failing.
+func (r *run) portFree() bool {
+	r.mu.Lock()
+	local := r.local
+	r.mu.Unlock()
+	if local == 0 || loopback.Available(local) {
+		return true
+	}
+	r.set(Lost, fmt.Sprintf("%s (%s)", ErrPortInUse.Error(), loopback.Display(local)))
+	return false
+}
+
+func (r *run) startForward(pk pick) {
+	fctx, cancel := context.WithCancel(r.ctx)
+	finished := make(chan struct{})
+	r.mu.Lock()
+	r.gen++
+	gen := r.gen
+	r.current, r.currentPrt = pk.Pod, pk.Port
+	r.refused = nil
+	r.fwdCancel, r.fwdDone = cancel, finished
+	local := r.local
+	r.mu.Unlock()
+	r.set(Reconnecting, "connecting to pod "+pk.Pod)
+	r.watchCurrentPod(pk.Pod)
+	safego.Go(func() {
+		defer close(finished)
+		err := r.c.Backend.Forward(fctx, r.spec.Namespace, pk.Pod, local, pk.Port, func(lp int) { r.ready(gen, lp) })
+		r.ended(fctx, gen, err)
+	})
+}
+
+func (r *run) ready(gen, localPort int) {
+	r.mu.Lock()
+	if gen != r.gen {
+		r.mu.Unlock()
+		return
+	}
+	r.local = localPort
+	r.mu.Unlock()
+	r.set(Up, "")
+}
+
+// ended handles a forward that returned. One that this run cancelled is expected; one that ended
+// by itself lost its connection, and is started again after the retry delay.
+func (r *run) ended(fctx context.Context, gen int, err error) {
+	if fctx.Err() != nil {
+		return
+	}
+	r.mu.Lock()
+	if gen != r.gen {
+		r.mu.Unlock()
+		return
+	}
+	r.fwdCancel = nil
+	pod := r.current
+	local := r.local
+	if errors.Is(err, ErrPortInUse) {
+		r.refused = &pick{Pod: pod, Port: r.currentPrt}
+	}
+	r.mu.Unlock()
+	if errors.Is(err, ErrPortInUse) {
+		r.set(Lost, fmt.Sprintf("%s (%s)", ErrPortInUse.Error(), loopback.Display(local)))
+		return
+	}
+	reason := "the connection to pod " + pod + " ended"
+	if err != nil {
+		reason += ": " + describe(err)
+	}
+	r.set(Reconnecting, reason)
+	time.AfterFunc(r.c.retryDelay(), r.poke)
+}
+
+// describe keeps an error to one line without the text of the wrapped transport.
+func describe(err error) string {
+	s := err.Error()
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	return s
+}
+
+// stopForward ends the running forward, if any, and waits for it, so its port is free again.
+func (r *run) stopForward() {
+	r.mu.Lock()
+	cancel, done := r.fwdCancel, r.fwdDone
+	r.fwdCancel, r.fwdDone = nil, nil
+	r.gen++
+	r.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+}
+
+// startTargetWatch watches what the target is made of: a Service's EndpointSlices, or the pods a
+// selector or a name picks.
+func (r *run) startTargetWatch() {
+	opts := metav1.ListOptions{}
+	var open func(context.Context) (watch.Interface, error)
+	ns, k := r.spec.Namespace, r.c.Kubernetes
+	switch {
+	case strings.HasPrefix(r.spec.Target, svcPrefix):
+		opts.LabelSelector = serviceNameLabel + "=" + strings.TrimPrefix(r.spec.Target, svcPrefix)
+		open = func(ctx context.Context) (watch.Interface, error) {
+			return k.DiscoveryV1().EndpointSlices(ns).Watch(ctx, opts)
+		}
+	case strings.HasPrefix(r.spec.Target, podPrefix):
+		opts.FieldSelector = "metadata.name=" + strings.TrimPrefix(r.spec.Target, podPrefix)
+		open = func(ctx context.Context) (watch.Interface, error) { return k.CoreV1().Pods(ns).Watch(ctx, opts) }
+	default:
+		opts.LabelSelector = r.spec.Target
+		open = func(ctx context.Context) (watch.Interface, error) { return k.CoreV1().Pods(ns).Watch(ctx, opts) }
+	}
+	safego.Go(func() { r.watchLoop(r.ctx, open) })
+}
+
+// watchCurrentPod watches the pod being forwarded to, so its deletion or a change of readiness is
+// seen at once; it replaces the watch of the pod before it.
+func (r *run) watchCurrentPod(pod string) {
+	r.mu.Lock()
+	if r.podWatch != nil {
+		r.podWatch()
+	}
+	ctx, cancel := context.WithCancel(r.ctx)
+	r.podWatch = cancel
+	r.mu.Unlock()
+	opts := metav1.ListOptions{FieldSelector: "metadata.name=" + pod}
+	open := func(ctx context.Context) (watch.Interface, error) {
+		return r.c.Kubernetes.CoreV1().Pods(r.spec.Namespace).Watch(ctx, opts)
+	}
+	safego.Go(func() { r.watchLoop(ctx, open) })
+}
+
+// watchLoop turns every event of a watch into a wake. A watch that closes or cannot open is opened
+// again after the retry delay.
+func (r *run) watchLoop(ctx context.Context, open func(context.Context) (watch.Interface, error)) {
+	for ctx.Err() == nil {
+		w, err := open(ctx)
+		if err != nil {
+			r.noteWatch(err)
+		} else {
+			r.noteWatch(nil)
+			// A change between the last resolve and the watch opening is not in the stream:
+			// resolve once more now that nothing can be missed.
+			r.poke()
+			r.drain(ctx, w)
+			w.Stop()
+			r.poke()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(r.c.retryDelay()):
+		}
+	}
+}
+
+func (r *run) drain(ctx context.Context, w watch.Interface) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case _, ok := <-w.ResultChan():
+			if !ok {
+				return
+			}
+			r.poke()
+		}
+	}
+}
+
+// noteWatch records that following changes does not work, so an Up forward says so.
+func (r *run) noteWatch(err error) {
+	r.mu.Lock()
+	warn := ""
+	if err != nil {
+		warn = "not following pod changes: " + describe(err)
+	}
+	changed := warn != r.watchWarn
+	r.watchWarn = warn
+	r.mu.Unlock()
+	if changed {
+		r.poke()
+	}
+}

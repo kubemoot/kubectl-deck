@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The short tier on the three platforms deck supports. Windows and macOS runners are GitHub-hosted on every
+  # event, so path, .exe, clipboard-tool and file-lock bugs show on every change. The tests need no cluster, no
+  # Docker and no network.
+  short:
+    name: short (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20 # a safety net; the job takes minutes
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Build and vet
+        shell: bash
+        env:
+          # setup-go installed the toolchain go.mod asks for; never download another one.
+          GOTOOLCHAIN: local
+        run: |
+          go build ./...
+          go vet ./...
+
+      - name: Short tests
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+        run: go test -short -count=1 ./...
+
+  # Tidy check, lint, the race detector, the architecture rules and every script test: the same gates the
+  # pre-push hook runs (Makefile), at the Makefile's pinned linter version.
+  verify:
+    # Pull requests (including forks) run on GitHub-hosted runners; the self-hosted
+    # cluster runners take push, dispatch, and workflow_call runs from main only.
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'homelab-runners' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # two commits, so a pull request's merge commit can be compared with its base
+          fetch-depth: 2
+
+      # The README lockups are copies of github.com/kubemoot/.github brand/ files;
+      # brand.lock pins the commit and each copy's sha256.
+      - name: Check the brand copies against brand.lock
+        run: scripts/brand-sync.sh check && scripts/brand-sync.test.sh
+
+      - name: Test the staging and release scripts
+        run: |
+          bash .github/scripts/test-require-staging.sh
+          bash .github/scripts/test-staging-verdict.sh
+          bash .github/scripts/test-fuzz-targets.sh
+          bash .github/scripts/test-install-kubectl.sh
+          bash .github/scripts/test-catalog-drift-issue.sh
+          bash .github/scripts/test-krew-bump-plan.sh
+          bash .github/scripts/test-run-krew-release-bot.sh
+          bash .github/scripts/test-pin-lib.sh
+          bash .github/scripts/test-goreleaser-pin.sh
+          bash .github/scripts/test-check-no-release-token.sh
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      # The krew install test script, with fakes in place of kubectl, krew and the downloads (no network).
+      - name: Test the krew install test script
+        run: scripts/krew-install-test.test.sh
+
+      # The linter binary is built once per Makefile pin (GOLANGCI_LINT_VERSION) and kept.
+      - name: Cache the linter
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bin
+          key: golangci-lint-${{ runner.os }}-${{ hashFiles('Makefile', 'go.mod') }}
+
+      # Tidy check, build, unit tests with coverage and golangci-lint.
+      - name: Verify
+        env:
+          # setup-go installed the toolchain go.mod asks for; never download another one.
+          GOTOOLCHAIN: local
+        run: make verify
+
+      # A vulnerability reachable from the code fails the build; the tool is pinned by the Makefile (renovate).
+      - name: Check for reachable known vulnerabilities
+        env:
+          GOTOOLCHAIN: local
+        run: make vuln
+
+      - name: Race detector on the packages with concurrency
+        env:
+          GOTOOLCHAIN: local
+        run: make test-race test-race-concurrent

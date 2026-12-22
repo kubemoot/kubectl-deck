@@ -1,0 +1,11 @@
+# The sources a fitness function reads its evidence from. Each is read by one hand-written function of
+# fitness/lib/sources.sh, arch_read_<name> with its hyphens as underscores, which prints lines and never a verdict.
+# A rule's case lines say what they look at in these words.
+# Never read, by any source: .git, the architecture directory at the root of the tree, and build output: a directory
+# named node_modules, build, dist, target, .gradle or vendor at any depth.
+DEFINE SOURCE go-code AS the Go sources of the shipped program that are not tests: every file ending in .go except a
+    test file, and except the release tools that never ship in kubectl-deck (the hack folder and internal/krewtmpl).
+    Comment lines are dropped; a comment at the end of a line of code stays. Each line is printed as ./path:line:text
+DEFINE SOURCE go-functions AS the same Go sources, each line printed with the name of the function or method that holds
+    it, as ./path:line:[name] text, and [] for a line outside every function. A function starts at a line that begins
+    with func and ends at the line that is only a closing brace, which is how gofmt lays code out

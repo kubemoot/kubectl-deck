@@ -1,0 +1,69 @@
+// Package forward keeps a port-forward to a dashboard alive. The forwarding layer sits behind the
+// Forwarder interface, so a later release can put another implementation (or a proxy that adds a
+// header) behind the same seam. The implementation resolves a Service to a Ready pod through its
+// EndpointSlices, resolves named ports, and follows the target by watching it: when the pod is
+// deleted or stops being Ready, it resolves again and forwards to the new pod on the same local
+// port. Nothing polls; every change of state comes from a watch event or from the forward ending.
+package forward
+
+import (
+	"context"
+	"errors"
+
+	"github.com/kubemoot/kubectl-deck/internal/entry"
+)
+
+// State is the state of one forward.
+type State string
+
+// The states a forward reports.
+const (
+	// Starting: resolving the target, not forwarding yet.
+	Starting State = "starting"
+	// Up: traffic to the local port reaches a Ready pod.
+	Up State = "up"
+	// Reconnecting: the target exists, the forward is waiting for or moving to a Ready pod.
+	Reconnecting State = "reconnecting"
+	// Lost: the forward cannot work until something changes (the target is gone, the port is not
+	// there, access is denied); the reason says what. The forward keeps watching and recovers.
+	Lost State = "lost"
+	// Stopped: deck ended it.
+	Stopped State = "stopped"
+)
+
+// Status is the state of a forward with the reason a person needs.
+type Status struct {
+	State     State
+	Reason    string
+	LocalPort int
+	Pod       string
+}
+
+// Spec says what to forward.
+type Spec struct {
+	Namespace  string
+	Target     string
+	RemotePort entry.PortRef
+	// LocalPort is the loopback port to listen on; 0 chooses a free one.
+	LocalPort int
+}
+
+// Handle is a running forward.
+type Handle interface {
+	// Status returns the current state.
+	Status() Status
+	// Updates delivers each new state; a slow reader sees only the latest.
+	Updates() <-chan Status
+	// Stop ends the forward and waits for it to finish.
+	Stop()
+	// Done is closed when the forward has ended.
+	Done() <-chan struct{}
+}
+
+// Forwarder starts forwards.
+type Forwarder interface {
+	Start(ctx context.Context, spec Spec) (Handle, error)
+}
+
+// ErrPortInUse means the local port is taken by another program.
+var ErrPortInUse = errors.New("the local port is in use by another program")

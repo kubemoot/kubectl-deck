@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: "https://github.com/orgs/kubemoot/discussions"
+    about: "How do I, why does, is this expected? Ask in Discussions."
+  - name: Report a security vulnerability
+    url: "https://github.com/kubemoot/kubectl-deck/security/advisories/new"
+    about: "Report it privately, as SECURITY.md describes. Do not file a public issue."
+  - name: Report a docs problem
+    url: "https://github.com/kubemoot/kubectl-deck/issues/new?labels=documentation&title=docs%3A+"
+    about: "A page of the kubectl deck docs (https://kubemoot.github.io/kubectl-deck/) is wrong or missing? File it here."

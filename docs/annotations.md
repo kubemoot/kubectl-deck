@@ -1,0 +1,87 @@
+---
+title: Annotations reference
+---
+
+# Annotations reference
+
+This page lists the annotations. For how they fit with the built-in catalog and your JSON file, see
+[How deck finds dashboards](discovery.md).
+
+deck reads annotations on Services, HTTPRoutes (Gateway API) and Ingresses. It lists only object metadata first
+and fetches the full object only for those annotated `gethomepage.dev/enabled: "true"`.
+
+## Homepage annotations
+
+deck follows [Homepage](https://gethomepage.dev), so a cluster that already annotates for Homepage needs nothing more.
+
+| Annotation | Meaning |
+|------------|---------|
+| `gethomepage.dev/enabled` | `"true"` puts the object in the menu |
+| `gethomepage.dev/name` | the menu name (default: the object's name) |
+| `gethomepage.dev/group` | the group |
+| `gethomepage.dev/description` | the description |
+| `gethomepage.dev/href` | the address to open |
+
+## What each kind becomes
+
+| Object | Entry |
+|--------|-------|
+| Service with an `href` | a link to the `href` |
+| Service with no `href`, or with `deck.kubemoot.org/forward: "true"` | a port-forward to the Service |
+| HTTPRoute | a link to the `href`, or `https://<first hostname>` plus the `path` annotation |
+| Ingress | a link to the `href`, or the first rule's host (https when a TLS block names it) plus the `path` annotation |
+
+## deck annotations
+
+| Annotation | Meaning |
+|------------|---------|
+| `deck.kubemoot.org/forward` | `"true"` forwards a Service even when it has an `href` |
+| `deck.kubemoot.org/target-port` | the remote port: a number or a port name (default: the Service's first port) |
+| `deck.kubemoot.org/local-port` | the local port, 1024 to 65535 (default: a free one) |
+| `deck.kubemoot.org/path` | a path to open, starting with `/` |
+| `deck.kubemoot.org/user` | the user name to show with the credential hint |
+| `deck.kubemoot.org/credential` | where the credential is read, below |
+
+## Credential forms
+
+| Value | Reads |
+|-------|-------|
+| `secret:<name>/<key>` | the key `<key>` of the Secret `<name>` in the annotated object's own namespace |
+| `token:<serviceaccount>` | a short-lived token for the ServiceAccount `<serviceaccount>` in the same namespace |
+| `none` | nothing |
+
+Any other value is refused, and the menu says so on that entry. A namespace in the value, a command and an
+environment variable are all refused: an annotation cannot point at another namespace or run anything. Those forms
+belong in your local [settings file](settings.md#credentials), which you wrote.
+
+## Why the limits
+
+Anyone who can annotate an object in the cluster controls what its annotations say. deck treats them as
+untrusted: it validates every value, cleans the text it shows, opens only `http` and `https` addresses, and lets a
+credential reach only the Secret or ServiceAccount of the namespace the object is in. Your own RBAC still decides
+whether you may read that Secret. See [security](security.md).
+
+## Example
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: monitoring
+  annotations:
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: Grafana
+    gethomepage.dev/group: Monitoring
+    deck.kubemoot.org/target-port: http
+    deck.kubemoot.org/path: /d/home
+    deck.kubemoot.org/user: admin
+    deck.kubemoot.org/credential: secret:grafana/admin-password
+spec:
+  selector:
+    app: grafana
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000
+```

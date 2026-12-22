@@ -1,0 +1,549 @@
+// Package session runs deck against the pinned cluster: it loads the menu (discovery merged with the
+// settings file), opens entries (a forward, the credential, the browser) and keeps the forwards
+// it started. The command line and the text UI both call it, and so will a web UI, so the order of
+// steps lives in one place.
+package session
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kubemoot/kubectl-deck/internal/auth"
+	"github.com/kubemoot/kubectl-deck/internal/cluster"
+	"github.com/kubemoot/kubectl-deck/internal/config"
+	"github.com/kubemoot/kubectl-deck/internal/discovery"
+	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/lock"
+	"github.com/kubemoot/kubectl-deck/internal/loopback"
+	"github.com/kubemoot/kubectl-deck/internal/pages"
+	"github.com/kubemoot/kubectl-deck/internal/safego"
+)
+
+// OpenTimeout is the safety net for a forward that never becomes ready; the normal path ends when the
+// forward reports up or lost.
+const OpenTimeout = 2 * time.Minute
+
+// Opener opens a link in a browser.
+type Opener interface {
+	Open(ctx context.Context, link string) error
+}
+
+// PageChecker says what is wrong with a page just opened, or "" when nothing is.
+type PageChecker interface {
+	Note(ctx context.Context, address string) string
+}
+
+// Session is deck running against one pinned cluster.
+type Session struct {
+	Pin       *cluster.Pinned
+	Store     config.Store
+	Discover  func(ctx context.Context, req discovery.Request) discovery.Result
+	Forwarder forward.Forwarder
+	Locks     lock.Store
+	Auth      func(e entry.Entry) auth.Authenticator
+	// PortFree says whether a local port can be bound now; nil uses the real check. Tests replace it.
+	PortFree func(port int) bool
+	Browser  Opener
+	// Pages checks a page opened through a forward; nil does not check.
+	Pages PageChecker
+	// Namespaces are the namespaces named on the command line (-n).
+	Namespaces []string
+	// Connect connects to a kubeconfig context for Switch; nil means the session cannot switch.
+	Connect func(ctx context.Context, contextName string) (*Connection, error)
+	// ClearCopy clears the clipboard when it still holds a credential this deck copied; nil when none is tracked.
+	ClearCopy func(ctx context.Context) bool
+
+	mu sync.Mutex
+	// switched is true once Switch changed the context.
+	switched bool
+	running  map[string]*started
+	changes  chan struct{}
+}
+
+type started struct {
+	handle forward.Handle
+	held   *lock.Held
+	// cluster is the identity of the cluster the forward goes into, so a forward left running after a switch of
+	// context can be told from the forwards of the current cluster.
+	cluster string
+}
+
+// Connection is everything that belongs to one pinned cluster: what a switch of context replaces.
+type Connection struct {
+	Pin       *cluster.Pinned
+	Discover  func(ctx context.Context, req discovery.Request) discovery.Result
+	Forwarder forward.Forwarder
+	Auth      func(e entry.Entry) auth.Authenticator
+}
+
+// conn is the current connection, read under the lock so a switch never shows half of itself.
+func (s *Session) conn() Connection {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Connection{Pin: s.Pin, Discover: s.Discover, Forwarder: s.Forwarder, Auth: s.Auth}
+}
+
+// Current is the cluster the session is pinned to now.
+func (s *Session) Current() *cluster.Pinned { return s.conn().Pin }
+
+// ErrNoSwitch says this session cannot change context: the command that made it gave no way to connect.
+var ErrNoSwitch = errors.New("this session cannot switch context")
+
+// Switch pins the session to another kubeconfig context for the rest of the run. It connects first, and changes nothing
+// when the connection fails, so a context that cannot be reached leaves the session as it was. The forwards of the old
+// context keep running: switching never stops them, and switching back finds them still up. deck never writes the
+// kubeconfig, so its current context is not touched.
+func (s *Session) Switch(ctx context.Context, name string) (*cluster.Pinned, error) {
+	if s.Connect == nil {
+		return nil, ErrNoSwitch
+	}
+	if cur := s.Current(); cur != nil && cur.Context == name {
+		return cur, nil
+	}
+	c, err := s.Prepare(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	s.Commit(c)
+	return c.Pin, nil
+}
+
+// Prepare connects to a context and changes nothing in the session, so the caller can build everything the switch
+// needs, and commit it only when that succeeds. The current context returns the current connection.
+func (s *Session) Prepare(ctx context.Context, name string) (*Connection, error) {
+	if s.Connect == nil {
+		return nil, ErrNoSwitch
+	}
+	if cur := s.conn(); cur.Pin != nil && cur.Pin.Context == name {
+		return &cur, nil
+	}
+	return s.Connect(ctx, name)
+}
+
+// Commit makes the connection the session's own, as the switch to its context.
+func (s *Session) Commit(c *Connection) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c.Pin == s.Pin {
+		return
+	}
+	s.Pin, s.Discover, s.Forwarder, s.Auth = c.Pin, c.Discover, c.Forwarder, c.Auth
+	s.switched = true
+	s.Namespaces = nil // -n named a namespace of the context deck started in
+}
+
+// Switched says whether this run changed context after it started.
+func (s *Session) Switched() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.switched
+}
+
+// ClearCopied empties the clipboard when it still holds a credential this deck copied, and says whether it did. Called
+// on a switch of context, so a credential of the old cluster cannot be pasted into the new one.
+func (s *Session) ClearCopied(ctx context.Context) bool {
+	return s.ClearCopy != nil && s.ClearCopy(ctx)
+}
+
+// OtherForwards counts the forwards this deck started that go into a cluster other than the current one.
+func (s *Session) OtherForwards() int {
+	here := s.Current().Identity
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, st := range s.running {
+		if st.cluster != here {
+			n++
+		}
+	}
+	return n
+}
+
+// Menu is what Load found.
+type Menu struct {
+	Entries []entry.Entry
+	// Discovered is what the cluster gave, kept so a change to the file re-merges without asking the cluster again.
+	Discovered []entry.Entry
+	// Notes say why the menu may be shorter than expected, or what to be careful about.
+	Notes []string
+	File  *config.File
+	// found are the notes the cluster and the identity gave; Notes adds what the file says (a page naming a group no
+	// entry has), recomputed when the file is reloaded.
+	found []string
+}
+
+// setNotes builds Notes from the found notes and the file's page warnings.
+func (m *Menu) setNotes() {
+	m.Notes = append(append([]string(nil), m.found...), pages.Warnings(m.File, groupsOf(m.Entries))...)
+}
+
+// Load discovers the cluster's entries and merges them with the settings file.
+func (s *Session) Load(ctx context.Context) (*Menu, error) {
+	c := s.conn()
+	return s.load(ctx, c, s.Namespaces)
+}
+
+// LoadFor builds the menu of a connection that is not committed yet. -n named namespaces of the context deck started
+// in, so another context has none.
+func (s *Session) LoadFor(ctx context.Context, c *Connection) (*Menu, error) {
+	if cur := s.conn(); c.Pin == cur.Pin {
+		return s.load(ctx, cur, s.Namespaces)
+	}
+	return s.load(ctx, *c, nil)
+}
+
+func (s *Session) load(ctx context.Context, c Connection, namespaces []string) (*Menu, error) {
+	file, err := s.Store.Load()
+	if err != nil {
+		return nil, err
+	}
+	res := c.Discover(ctx, discovery.Request{Namespaces: scope(file, c.Pin.Namespace, namespaces), Catalog: file.CatalogEnabled()})
+	m := &Menu{Entries: config.Visible(file.Merge(res.Entries, c.Pin.Context)), Discovered: res.Entries, File: file, found: res.Notes}
+	if c.Pin.IdentityNote != "" {
+		m.found = append(m.found, c.Pin.IdentityNote)
+	}
+	m.setNotes()
+	return m, nil
+}
+
+// Reload re-reads the settings file and merges it with the discovery already done.
+func (s *Session) Reload(m *Menu) error {
+	file, err := s.Store.Load()
+	if err != nil {
+		return err
+	}
+	m.File = file
+	m.Entries = config.Visible(file.Merge(m.Discovered, s.Current().Context))
+	m.setNotes()
+	return nil
+}
+
+// scope lists the namespaces to read when the person cannot list them all: -n, the context's namespace
+// and the namespaces the settings file names.
+func scope(f *config.File, current string, named []string) []string {
+	set := map[string]bool{current: true}
+	for _, n := range named {
+		set[n] = true
+	}
+	for _, e := range f.Entries {
+		set[e.Namespace] = true
+	}
+	delete(set, "")
+	out := make([]string, 0, len(set))
+	for n := range set {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Opened is the outcome of opening an entry.
+type Opened struct {
+	// PageNote says the page answered 404 when it did, and is empty otherwise.
+	PageNote string
+	// URL is the address that was opened, empty for a command.
+	URL string
+	// Hint says what deck did for the login; it never holds a credential.
+	Hint string
+	// NoLogin is true when the entry has no credential, so nothing was copied and the clipboard may still hold a
+	// credential for something else.
+	NoLogin bool
+	// Warning says what did not work and did not stop the open.
+	Warning string
+	// Reused is true when a forward from another terminal was used.
+	Reused bool
+	// Command is the argument array to run, for a command entry; the caller runs it.
+	Command []string
+	// Held is true when this deck now keeps a forward running for the entry.
+	Held bool
+	// PortNote says the usual local port was busy and another was taken; it is empty otherwise.
+	PortNote string
+}
+
+// Open opens an entry.
+func (s *Session) Open(ctx context.Context, e entry.Entry) (Opened, error) {
+	if e.Disabled != "" {
+		return Opened{}, fmt.Errorf("%s cannot be opened: %s", e.Name, e.Disabled)
+	}
+	c := s.conn()
+	if e.Cluster != "" && e.Cluster != c.Pin.Identity {
+		return Opened{}, errors.New("the entry was discovered on a different cluster than the one deck is pinned to")
+	}
+	switch e.Kind {
+	case entry.KindCommand:
+		return Opened{Command: e.Argv}, nil
+	case entry.KindURL:
+		return s.openLink(ctx, c, e, e.URL, Opened{})
+	case entry.KindForward:
+		return s.openForward(ctx, c, e)
+	default:
+		return Opened{}, fmt.Errorf("%s has no kind deck can open", e.Name)
+	}
+}
+
+func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry) (Opened, error) {
+	key := forwardKey(c.Pin.Identity, e)
+	if st := s.runningFor(key); st != nil {
+		return s.openLink(ctx, c, e, forwardURL(e, st.handle.Status().LocalPort), Opened{Held: true})
+	}
+	state, info := s.Locks.Inspect(ctx, key)
+	switch state {
+	case lock.Live:
+		return s.openLink(ctx, c, e, forwardURL(e, info.LocalPort), Opened{Reused: true})
+	case lock.NotServing:
+		return Opened{}, errors.New("another deck holds this forward but its port does not answer; it may be starting, try again")
+	}
+	start, want, busy := s.localPortFor(e)
+	port, err := s.startForward(ctx, c, e, key, start)
+	if err != nil {
+		return Opened{}, err
+	}
+	out := Opened{Held: true}
+	if busy {
+		out.PortNote = fmt.Sprintf("the usual local port %d was busy, so port %d is used", want, port)
+	}
+	return s.openLink(ctx, c, e, forwardURL(e, port), out)
+}
+
+func forwardKey(identity string, e entry.Entry) lock.Key {
+	return lock.Key{Cluster: identity, Namespace: e.Namespace, Target: e.Target, RemotePort: string(e.RemotePort), LocalPort: e.LocalPort}
+}
+
+func (s *Session) runningFor(key lock.Key) *started {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running[key.Name()]
+}
+
+// startForward takes the lock, starts the forward and waits until it is up or lost.
+func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry, key lock.Key, port int) (int, error) {
+	held, err := s.Locks.Acquire(key, lock.Info{
+		RemotePort: string(e.RemotePort), Namespace: e.Namespace, Target: e.Target, Started: time.Now(), LocalPort: e.LocalPort,
+	})
+	if err != nil {
+		return 0, err
+	}
+	h, err := c.Forwarder.Start(context.WithoutCancel(ctx), forward.Spec{
+		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port,
+	})
+	if err != nil {
+		held.Release()
+		return 0, err
+	}
+	up, err := awaitUp(ctx, h)
+	if err != nil {
+		h.Stop()
+		held.Release()
+		return 0, err
+	}
+	_ = held.Update(lock.Info{
+		LocalPort: up, RemotePort: string(e.RemotePort), Namespace: e.Namespace, Target: e.Target, Started: time.Now(),
+	})
+	s.mu.Lock()
+	if s.running == nil {
+		s.running = map[string]*started{}
+	}
+	s.running[key.Name()] = &started{handle: h, held: held, cluster: key.Cluster}
+	s.mu.Unlock()
+	safego.Go(func() { s.pump(h) })
+	return up, nil
+}
+
+// awaitUp waits for the forward's state: up returns the port, lost returns its reason. Waiting for a
+// Ready pod is the normal path and goes on until the safety timeout.
+func awaitUp(ctx context.Context, h forward.Handle) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, OpenTimeout)
+	defer cancel()
+	if st := h.Status(); st.State == forward.Up {
+		return st.LocalPort, nil
+	}
+	for {
+		select {
+		case st := <-h.Updates():
+			switch st.State {
+			case forward.Up:
+				return st.LocalPort, nil
+			case forward.Lost:
+				return 0, fmt.Errorf("cannot forward: %s", st.Reason)
+			}
+		case <-ctx.Done():
+			return 0, fmt.Errorf("the forward did not come up: %w", ctx.Err())
+		}
+	}
+}
+
+// openLink prepares the login, then opens the address. A login that fails does not stop the open.
+func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, link string, out Opened) (Opened, error) {
+	out.URL = link
+	res, err := c.Auth(e).Prepare(ctx, e)
+	if err != nil {
+		out.Warning = "the credential was not copied: " + err.Error()
+	}
+	out.Hint = res.Hint
+	if out.Hint == "" && err == nil && !hasCredential(e) {
+		out.Hint = "no login is configured, so nothing was copied"
+		out.NoLogin = true
+		if cmd := entry.LoginCommand(e.LoginHint); cmd != "" {
+			out.Hint += ". To sign in, run: " + cmd
+		}
+	}
+	if err := s.Browser.Open(ctx, link); err != nil {
+		return out, fmt.Errorf("opening the browser: %w", err)
+	}
+	if e.Kind == entry.KindForward && !out.Reused && s.Pages != nil {
+		// One request, once the forward is up: no retries, so a slow application is not mistaken for a wrong path.
+		// A forward another terminal started is not checked: the person did not just open it, and its page is theirs.
+		out.PageNote = s.Pages.Note(ctx, link)
+	}
+	return out, nil
+}
+
+// forwardURL is the address of a forwarded entry on the loopback port.
+func forwardURL(e entry.Entry, port int) string {
+	u := url.URL{Scheme: e.RemotePort.Scheme(), Host: loopback.URLHost(port)}
+	if e.Path != "" {
+		u.Path = e.Path
+	}
+	return u.String()
+}
+
+// Status returns the state of the entry's forward in this deck, or the zero value.
+func (s *Session) Status(e entry.Entry) forward.Status {
+	if e.Kind != entry.KindForward {
+		return forward.Status{}
+	}
+	if st := s.runningFor(forwardKey(s.Current().Identity, e)); st != nil {
+		return st.handle.Status()
+	}
+	return forward.Status{}
+}
+
+// Close stops every forward this deck started and releases its locks.
+func (s *Session) Close() {
+	s.mu.Lock()
+	all := s.running
+	s.running = nil
+	s.mu.Unlock()
+	for _, st := range all {
+		st.handle.Stop()
+		st.held.Release()
+	}
+}
+
+// Hide hides or shows an entry, saved in the settings file.
+func (s *Session) Hide(e entry.Entry, hide bool) error {
+	return s.Store.Update(func(f *config.File) error {
+		f.SetHidden(e, hide)
+		return nil
+	})
+}
+
+// Delete removes an entry of the settings file. A discovered entry is not in the file; hide it.
+func (s *Session) Delete(e entry.Entry) error {
+	return s.Store.Update(func(f *config.File) error { return f.DeleteEntry(e.Name) })
+}
+
+// Move moves an entry up (negative) or down inside its group and saves the order of the group.
+func (s *Session) Move(entries []entry.Entry, name string, delta int) error {
+	return s.Store.Update(func(f *config.File) error {
+		f.MoveInGroup(entries, name, delta)
+		return nil
+	})
+}
+
+// MoveToGroup puts an entry in another group, last, and saves it.
+func (s *Session) MoveToGroup(e entry.Entry, group string) error {
+	return s.Store.Update(func(f *config.File) error {
+		f.SetGroup(e, group)
+		return nil
+	})
+}
+
+// Changes delivers a signal when the state of any forward this deck runs changes; the text UI redraws on it.
+func (s *Session) Changes() <-chan struct{} { return s.changeChan() }
+
+func (s *Session) changeChan() chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.changes == nil {
+		s.changes = make(chan struct{}, 1)
+	}
+	return s.changes
+}
+
+// pump turns the updates of a forward into change signals until the forward ends.
+func (s *Session) pump(h forward.Handle) {
+	ch := s.changeChan()
+	for {
+		select {
+		case <-h.Updates():
+		case <-h.Done():
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+			return
+		}
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// groupsOf lists the groups the entries have.
+func groupsOf(es []entry.Entry) []string {
+	var out []string
+	for _, e := range es {
+		if e.Group != "" {
+			out = append(out, e.Group)
+		}
+	}
+	return out
+}
+
+// hasCredential says whether the entry names a place to read a login from.
+func hasCredential(e entry.Entry) bool {
+	return e.Credential != nil && e.Credential.Source != "" && e.Credential.Source != entry.CredNone
+}
+
+// The range of the local ports deck picks for an entry that names none: high enough to stay clear of the well-known
+// services, and far from the ephemeral range.
+const (
+	portRangeStart = 20000
+	portRangeSize  = 10000
+)
+
+// PreferredPort is the local port deck tries first for an entry with no localPort: a number in 20000 to 29999 derived
+// from the cluster, namespace, target and remote port, so the same dashboard has the same address every day and the
+// bookmark in the browser keeps working.
+func PreferredPort(identity string, e entry.Entry) int {
+	sum := sha256.Sum256([]byte(strings.Join([]string{identity, e.Namespace, e.Target, string(e.RemotePort)}, "\x00")))
+	return portRangeStart + int(binary.BigEndian.Uint32(sum[:4])%portRangeSize)
+}
+
+// localPortFor is the port to start the forward on: the entry's own, else the preferred one when it is free, else 0 (any
+// free port, which the forward chooses). busy says the preferred port was taken.
+func (s *Session) localPortFor(e entry.Entry) (start, preferred int, busy bool) {
+	if e.LocalPort != 0 {
+		return e.LocalPort, e.LocalPort, false
+	}
+	free := s.PortFree
+	if free == nil {
+		free = loopback.Available
+	}
+	want := PreferredPort(s.Current().Identity, e)
+	if free(want) {
+		return want, want, false
+	}
+	return 0, want, true
+}

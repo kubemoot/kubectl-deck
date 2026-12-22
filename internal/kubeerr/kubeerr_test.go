@@ -1,0 +1,63 @@
+package kubeerr
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+)
+
+func TestTheCommonCausesGetPlainWords(t *testing.T) {
+	gr := schema.GroupResource{Resource: "services"}
+	cases := []struct {
+		name string
+		err  error
+		kind Kind
+		want string
+	}{
+		{"unauthorized", apierrors.NewUnauthorized("no"), Credentials, "the cluster refused your credentials (Unauthorized)"},
+		{"unauthorized behind a wrap", fmt.Errorf("its API server did not answer: %w", apierrors.NewUnauthorized("x")), Credentials, "(Unauthorized)"},
+		{"forbidden", apierrors.NewForbidden(gr, "s", errors.New("no")), Forbidden, "not allowed"},
+		{"refused", errors.New(`Get "https://h:6443/version": dial tcp 10.0.0.1:6443: connect: connection refused`), Unreachable, "connection refused"},
+		{"timeout", errors.New("dial tcp 10.0.0.1:6443: i/o timeout"), Unreachable, "timed out"},
+		{"deadline", fmt.Errorf("slow: %w", context.DeadlineExceeded), Unreachable, "timed out"},
+		{"no host", errors.New("dial tcp: lookup nope: no such host"), Unreachable, "no such host"},
+		{"x509", errors.New("tls: failed to verify certificate: x509: certificate signed by unknown authority"), Certificate, "certificate signed by unknown authority"},
+		{"plugin", errors.New(`getting credentials: exec: executable kubelogin not found`), Plugin, "the credential plugin kubelogin is not installed"},
+		{"plugin lookup", errors.New(`exec: "aws": executable file not found in $PATH`), Plugin, "the credential plugin aws "},
+		{"other", errors.New("something odd"), Other, "something odd"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			kind, words := Explain(c.err)
+			if kind != c.kind || !strings.Contains(words, c.want) {
+				t.Fatalf("%v %q", kind, words)
+			}
+		})
+	}
+	if k, w := Explain(nil); k != Other || w != "" {
+		t.Fatal("no error, no words")
+	}
+}
+
+func TestAdviceExistsForEveryNamedCauseAndNotForOther(t *testing.T) {
+	for _, k := range []Kind{Credentials, Unreachable, Certificate, Plugin} {
+		if Advice(k) == "" {
+			t.Errorf("%v has no advice", k)
+		}
+	}
+	if Advice(Other) != "" {
+		t.Fatal("deck gives no advice for what it cannot name")
+	}
+}
+
+func TestAForbiddenCallGetsRBACAdviceNotRenewCredentials(t *testing.T) {
+	adv := Advice(Forbidden)
+	if !strings.Contains(adv, "get and list rights") || strings.Contains(adv, "renew") {
+		t.Fatalf("%q", adv)
+	}
+}

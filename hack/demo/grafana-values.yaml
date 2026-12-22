@@ -1,0 +1,25 @@
+# The demo cluster's Grafana only: anonymous viewer access, so the capture shows a dashboard and not the login page, and
+# one provisioned dashboard (hack/demo/dashboard.json, passed with --set-file) on the bundled TestData data source.
+grafana.ini:
+  auth.anonymous:
+    enabled: true
+    org_role: Viewer
+  users:
+    default_theme: dark
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: TestData
+        uid: demo-testdata
+        type: grafana-testdata-datasource
+        isDefault: true
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: demo
+        folder: ""
+        type: file
+        options:
+          path: /var/lib/grafana/dashboards/demo

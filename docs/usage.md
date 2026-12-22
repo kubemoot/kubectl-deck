@@ -1,0 +1,377 @@
+---
+title: Usage
+---
+
+# Usage
+
+Where the entries come from is on its own page: [How deck finds dashboards](discovery.md).
+
+## The text UI
+
+`kubectl deck` with no command opens the text UI. The header shows the context and cluster deck pinned when it
+started. Under it is the menu, one line per entry: name, group, kind, where it goes, and its state.
+
+| Key | Action |
+|-----|--------|
+| up, down, `j`, `k` | move |
+| Enter | open the entry |
+| Ctrl+Enter, Shift+Enter, `o` | open the page's favorite entry, whatever is selected. Ctrl+Enter and Shift+Enter work where the terminal tells them from Enter (a terminal with the kitty keyboard protocol); `o` works in every terminal. A terminal without that protocol that sends Ctrl+Enter as Ctrl+J still works |
+| `M` | move the selected entry to another group: a picker of the groups, type to filter, Enter chooses, Esc cancels; a name no group has makes a new group |
+| `x` | switch the context: a picker of the kubeconfig's contexts with cluster, user and namespace, the current one marked; type to filter, Enter switches, Esc cancels. Clicking the Context line in the header opens it too. Only deck's session changes: the kubeconfig and its current-context are never written |
+| `*` | make the selected entry the favorite of this page, or clear it when it already is; the row shows a star and the detail pane says "favorite on this page" |
+| `J`, `K`, Shift+Up, Shift+Down | move the entry down or up inside its group; the order is saved to the settings file |
+| `g`, `G`, Home, End, PgUp, PgDn | the first row, the last row, a screenful up or down |
+| `h` | hide the entry, or unhide it when hidden rows are shown; saved to the settings file |
+| `a` | show or hide the hidden entries |
+| `/` | filter the page by name, group or description (fuzzy); Enter keeps the filter, Esc clears it |
+| a hotkey | the letter or digit an entry's `key` names opens that entry |
+| `r` | check the links again |
+| `c` | set the login of the selected entry, in the settings page |
+| `s` | open the [settings page](#the-settings-page) in your browser; the menu keeps running |
+| Tab, Shift+Tab, `1` to `9` | next page, previous page, or that page (see [Pages](#pages)) |
+| `d` | delete a settings entry; press `y` to confirm |
+| `D` | duplicate the selected entry into a new one in the settings page |
+| `y` | copy the selected entry's address (never its credential) |
+| `m` | turn mouse capture off or on, so the terminal can select text |
+| Shift+Left, Shift+Right | move the current page left or right in the tab bar; the order is saved |
+| `?` | list every key, the hotkeys and the repository; any key closes it, and `o` opens the repository in the browser |
+| `q` | quit, and stop every forward this deck started |
+
+`d` deletes only entries that live in your settings file. A discovered entry cannot be deleted from here,
+because the cluster would bring it back; hide it instead.
+
+### Layout
+
+On a terminal 100 columns wide or more, the list is on the left and a detail pane is on the right, with one thin
+vertical divider and no borders. The pane shows the selected entry's kind and target, its local and remote port, the
+address it opens, the login (the user, and where the credential is read from, for example "admin, password from
+sonarqube/sonarqube-admin"; the secret itself is never shown), where it came from (`catalog`, `annotation` with the object it sits on, such as "annotation on HTTPRoute grafana", `settings` or `override`),
+its state and its last result. Under 100 columns the pane is gone and the details are the two dim lines under the list.
+
+Each row starts with a dot for its state:
+
+| Dot | Meaning |
+|-----|---------|
+| `●` | answering: a forward is up, or a link answered |
+| `○` | not checked, or idle, or disabled |
+| `◌` | a forward is starting (the dot turns while it starts) |
+| `◍` | no answer: a forward is lost, or a link did not answer |
+| `◐` | the link answers, but its certificate is not trusted on this machine (a self-signed or private certificate) |
+| `▲` | the link answered with a 4xx or 5xx status |
+
+Every dot is one cell wide. The detail pane's state line shows the same dot and its words, and `?` lists them all. When a link fails only on its certificate, deck sends one more HEAD with verification off, purely to tell this state from no answer; it opens the address in your browser as usual, and the browser does its own verification.
+
+When deck loads, and when you press `r`, it checks the links of your own entries and loopback addresses once (links from annotations and the catalog get no dot unless `"settings": {"checkLinks": "all"}`; `"off"` checks none): one HEAD request (a 405 or 501 answer counts as
+reachable), with a 3 second limit, no credentials and no redirects followed. A failed check only changes a dot;
+it never blocks the menu. There is no polling.
+
+### Hotkeys
+
+Give an entry or an override a `key` (one letter or digit) and pressing it opens that entry from anywhere in the menu.
+A key must be unique and may not be one the menu reserves (the list is in [the settings reference](settings.md#entries)); the
+settings file is refused otherwise. `?` lists the hotkeys.
+
+### The screen
+
+Everything that is not the list lives in one fixed header at the top, and the list and its detail pane fill the rest.
+At 132 columns and wider it reads like this (from 121 columns the banner is the narrow one):
+
+```text
+Context prod                                   enter Open            d Delete              w Wiki                  ╥──┐┐┐ ╥──┐┐┐ ╓──┐┐┐ ╥╥┌┌┌
+Cluster api.prod.example:6443                 / Filter              m Mouse on/off                              ║║║│││ ╟───   ║║║    ╟─┴┐┐┐
+User    admin                                 tab Page              s Settings                                  ╨──┘┘┘ ╨──┘┘┘ ╙──┘┘┘ ╨╨╨┴┴┴
+                                              h Hide                ? Help                                      v0.1.0
+K8s     v1.35.1                               a Hidden              q Quit
+Page    Kubernetes                            J/K Move              n SonarQube
+─ Kubernetes [3]  Lab  ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+Quality                                                      │ SonarQube
+> ● SonarQube                    forward  up (n)             │ code quality
+Network                                                      │ kind    forward sonarqube/svc/sonarqube
+  ▲ Router                       url                         │ ports   local 3000, remote 9000
+  ◍ Wiki                         url       (w)               │ opens   localhost:3000/
+                                                             │ state   ● answering
+
+opened http://localhost:3000/
+```
+
+The left column has the context (with "(from --context)" when the flag chose it, "(switched in deck)" after an `x` switch,
+and in amber "kubeconfig moved" when the kubeconfig's current context has moved to another one; deck never follows it), the API server, the kubeconfig user, the deck version, the Kubernetes
+version (asked once at start, and left empty when the server does not answer) and the open page. The middle holds the
+key hints, with the hotkeys of your entries after them; the right is the banner. Under the header, one rule line holds
+the page tabs: the open page with the number of rows it shows, the others dimmed. The status line is at the bottom.
+
+The header changes with the terminal. Under 121 columns the banner leaves it, and under 90 the key hints shrink to
+`? help`. Under 24 rows the header is one line (context, page, `? help`). `?` always shows every key.
+
+### Mouse
+
+The mouse is on by default. `--no-mouse` or `"mouse": false` turns it off for good, and `m` toggles it for the session
+(with it off, clicks do nothing and the terminal selects text as usual). Click a tab in the rule line to open its page.
+Click the banner to open its link in the browser (deck's README unless `bannerLink` names another address), or the
+version under it to open the releases page, which `bannerLink` never changes (the help shows the same links: `o` opens
+the repository, `v` the releases). Click a row to select it, and click the selected row again to open it. The wheel
+moves the selection, and clicking a key hint in the header presses its key. The keyboard works as before.
+
+By default deck asks the terminal for clicks and the wheel only. With `"mouse": "hover"` it also highlights the row
+under the pointer, which makes the terminal report every movement of the pointer.
+
+## Local ports
+
+A forward with no `localPort` listens on a port derived from a hash of the cluster, namespace, target and remote port, in 20000 to 29999, so the same dashboard has the same address every day. When that port is busy deck takes a free one and says so in the status line. Set `localPort` on an entry to choose one yourself.
+
+## No terminal
+
+`kubectl deck` with no terminal on standard input or output prints "kubectl deck needs a terminal for its menu; use kubectl deck list or kubectl deck open <name>" and exits with status 2.
+
+## Accessibility
+
+The text UI is a full-screen program, which a screen reader reads poorly. These ways of working are supported and tested.
+
+- **Linear mode.** `kubectl deck list` prints a table with one line per entry and `kubectl deck open <name>` opens one, with no screen drawing at all. `kubectl deck list -o json` prints the same data for a script or a reader that parses it. Use these when the menu is in your way.
+- **Keyboard only.** Every action has a key; the mouse is optional. `--no-mouse`, or `"mouse": false` in the settings file, turns it off. By default deck asks the terminal for clicks and the wheel only. The row under the pointer is highlighted only with `"mouse": "hover"`, because that makes the terminal report every movement of the pointer, which floods a screen reader.
+- **Plain output.** `NO_COLOR` set to anything, `TERM=dumb` or `--no-color` turns color off. With `NO_COLOR` or `TERM=dumb` deck also draws no banner and no box-drawing characters: the rule under the header is hyphens and the divider is a bar. Every state has a word as well as a dot: the detail pane says "answering", "no answer" or "certificate not trusted", and the legend in the help lists the dots.
+- **Reduced motion.** `--no-motion`, `REDUCE_MOTION=1` or `"motion": false` shows a still dot for a forward that is starting instead of the turning one. `NO_COLOR` and `TERM=dumb` turn motion off by themselves.
+- **Where you are.** The terminal cursor sits on the selected row, so a reader that follows the cursor follows the selection. A list longer than the screen scrolls around the selection, and the tab rule shows "5 of 40". `g` and `G`, `Home` and `End`, `PgUp` and `PgDn` move through it.
+- **What changed.** The status line says in words when a forward comes up or is lost ("Grafana is up", "Grafana forward lost") and after a link check ("link check: 3 answering, 1 no answer"). Each message starts with "note:", "warning:" or "error:", so its kind does not depend on color.
+- **Selecting and copying text.** While the mouse is captured the terminal cannot select text. Press `m` to turn mouse capture off (the header and the help show `m Mouse on/off`) and the terminal selects as usual, and `m` again turns it on. Or use the terminal's own bypass: Shift+drag in Windows Terminal, GNOME Terminal and most Linux terminals, Option+drag in iTerm2 and Terminal.app. `y` copies the selected entry's address (never its credential) and says so in the status line. Every address in the detail pane and the status line is a link: ctrl+click opens it.
+- **Narrow terminals.** Under 60 columns the header becomes one line and every row is cut to the width of the terminal.
+
+The settings page (`kubectl deck settings`) has a "Skip to content" link, landmarks, a title that follows the page, fields tied to their error messages, and focus that moves to the new heading after each change. It reflows down to 320 pixels wide.
+
+## Choosing the browser
+
+deck opens a link with the program in `$BROWSER` first. The variable is read the way xdg-utils reads it: a list separated by colons, each item a program and its arguments, with `%s` replaced by the address (the address is added at the end when there is no `%s`). A program deck cannot find is skipped, and when none works deck uses the platform's own opener: `xdg-open`, `open`, `rundll32`, or on WSL the Windows browser. The same list opens the settings page.
+
+With `--no-browser`, the menu, `kubectl deck open` and `kubectl deck settings` start no browser. They print the address as a link you can ctrl+click (an OSC 8 hyperlink; plain text when the terminal is not a terminal, or with `NO_COLOR` or `TERM=dumb`), and the menu shows it in its status line. deck never copies the address. When the entry has a credential, that is what goes on the clipboard, cleared after `clipboardClear`. A clipboard that keeps a history may keep the credential too: switch the history off for the apps you copy credentials into (see [security](security.md)).
+
+### Banner and colors
+
+The right of the header shows a banner with the version dimmed under it. It is left out under 121 columns, on a
+terminal under 24 rows, with `--no-banner`, and with `"banner": "off"` in the settings file.
+
+`"banner"` is `"default"` (the built-in art: the three-line Neon banner when the terminal is at least 132 columns wide and tall enough to leave the list ten rows, the narrow three-line one from 121 columns, none under that), `"off"`, or the path of your own art file, as TAAG's copy gives
+it, plain or with ANSI color codes. Only color codes are kept: every other escape sequence and control character is
+dropped. The art may be at most 8 lines and 64 columns after that; a file that is too big or cannot be read falls back
+to the default, with a note in the status line. `"bannerColor"` colors plain art: a name (`red`, `bright-cyan`) or a
+256-color number. Art that has its own colors keeps them.
+
+The text UI uses color: a theme of teal, cyan and yellow that adapts to light and dark terminals, with colors for the
+header, group titles, the selected row, the kind (forward, url, command) and state badges, status messages
+(information, warning, error) and the key hints. Color is off with `--no-color`, with `NO_COLOR` set to a non-empty
+value, with `TERM=dumb`, and when standard output is not a terminal. Off, the screen is plain text and the banner is
+the art's plain text. `kubectl deck list` is always plain.
+
+The deck banner was made with the Text to ASCII Art Generator (TAAG) at https://patorjk.com/software/taag/, using TheDraw's Neon font. The narrow banner uses TheDraw's Serpent Cyan font.
+
+### Pages
+
+Pages are your own menus, shown as tabs in the rule line under the header. Define them in the settings file (see
+[Pages, Groups and Entries in the settings reference](settings.md#pages-groups-and-entries)); a page is an ordered list of groups, and a group an ordered list of entries. With none, there is one page, All. Tab and Shift+Tab
+step through the pages, `1` to `9` jump to one, and deck opens the page you left in this context. Hiding, deleting, moving to another group (`M`) and
+reordering (`J`, `K`, inside the entry's group) act on the entry whatever page it is shown on. `kubectl deck list --page <name>` and
+`kubectl deck open <name> --page <name>` use the same pages.
+
+```text
+Context homelab                                enter Open            d Delete
+Cluster 10.0.0.5:6443                         / Filter              m Mouse on/off
+User    admin                                 tab Page              s Settings
+deck    0.0.0                                 h Hide                ? Help
+K8s     v1.35.1                               a Hidden              q Quit
+Page    Homelab                               J/K Move
+─ Homelab [2]  Kubernetes  All  ─────────────────────────────────────────────────────
+Observability
+> Grafana                      forward  up
+  Prometheus                   forward  up
+```
+
+### Hiding and unhiding
+
+A hidden entry leaves the menu, so the screen tells you how to bring it back. After `h`, the status line says
+"alpha hidden: press a to show hidden rows, then h to unhide". The rule line counts them: "3 hidden, a to show". Press
+`a` and the hidden rows come back, dimmed and marked "(hidden)"; the hint reads "h Unhide" on a hidden row and
+"h Hide" on a visible one. Press `h` on a hidden row to unhide it.
+
+### Report a bug or request a feature
+
+On the help screen (`?`), `b` reports a bug and `f` requests a feature; both lines are clickable. deck first shows a question with exactly what it will fill in,
+and opens the form in your browser only when you answer `y`:
+
+```text
+deck-version: v0.1.0 (commit abc1234, built <date>)
+os-arch: linux/amd64
+install-method: krew
+kubernetes: v1.35.1
+terminal: TERM=xterm-256color, WSL no
+where: Text UI menu
+```
+
+The fields are the deck version, commit and build date, the operating system and architecture, the install method when
+deck can tell, the terminal (`TERM` and whether it is WSL), and the Kubernetes server version. They are never your
+context, cluster address, user, namespaces, entry names or settings. deck sends nothing itself: the form is on
+GitHub and you read it and submit it. The same text goes to the clipboard and is cleared on the usual timer, so it
+survives if the form drops a parameter. Everything is URL-encoded, and the address is kept under 6000 characters. The
+address is built from the repository the release was stamped with. The `b` and `f` keys work on the help screen only, so
+they take no key of the menu.
+
+### Editing the settings
+
+Use the [settings page](#the-settings-page) (`s`). To edit the file in your own editor, run `kubectl deck settings edit` in
+another terminal: it opens a private copy in `$VISUAL`, then `$EDITOR`, then `vi` (`notepad` on Windows), validates the
+copy against the [schema](settings.schema.json) when the editor exits, and puts it in place only if it is valid. The text
+UI has no key for it.
+
+### The settings page
+
+`kubectl deck settings`, or `s` in the text UI, starts a settings page and opens it in your browser. It edits the same
+file as `settings edit`, with forms. The page has a list of categories on the left and the chosen category on the right:
+
+- **Pages**: the name, the favorite, and the page's groups with Add group, Remove, and Move up and down.
+- **Groups**: each group with its entry count and an ordered list of its entries, with Add entries from a filterable checklist, Remove to Other, and Rename.
+- **Entries**: your own entries, including the hotkey `key`. The Group is a list of the groups that exist and "New group...". `+ New` opens the form for your own entry, with a link above it, "or add a discovered dashboard to a group". The form has a Cluster select, the context the entry forwards into, and Show in, the contexts that list it.
+- **Discovered**: what the cluster and the catalog gave, each with an override form.
+- **Appearance**: the banner (default, off, or art you paste, with a live preview that keeps only color codes), `bannerColor`, `bannerLink` (the address a click on the banner art opens) and `mouse`.
+- **Discovery**: the catalog switch.
+- **Edit as JSON**: the whole file as text, last in the list.
+
+In Pages, Groups, Entries and Discovered the right side is a list, and choosing an item shows its form; `+ New` shows a
+blank one. Each category has its own address (`/entries`, `/entries?item=Grafana`), so a reload and the back button work.
+
+**How changes are saved.** Each section's (i) says which way it works.
+
+- Stand-alone toggles and selects (Mouse, check links, the catalog switch) and every button on a list row (move,
+  favorite, hide, duplicate, delete) apply at once, with a "Saved" note in the live status and no Save button. There is
+  no undo, and delete still asks first.
+- A form (an entry, an override, a page, a group, the banner, the JSON editor) applies when you press **Save changes**. A
+  problem is shown in an error summary and beside its field only after you submit, and keeps what you typed. **Discard
+  changes** puts the saved values back in place and says so. Every form ends in a bar that stays in view while the form
+  scrolls, with the two buttons together (and Remove override where there is something to remove).
+- Leaving a form that has edits, by a link or a row button, asks in the page: Save changes, Discard changes, or Stay.
+- In Pages and Groups, the list of groups or entries sits in its own card, headed "Changes here apply at once", above
+  the form's Save bar.
+- A save that needs your answer in the terminal (a command, or a credential read from a command or the environment) is
+  two steps: the page says "Waiting for your answer in the terminal where deck runs", keeps what you typed, lists the
+  entry as waiting, and updates by itself once you answer. The top message becomes "Allowed in the terminal and saved" or
+  "Refused in the terminal; nothing was saved", and the waiting notice leaves every page. A refused change never says Saved.
+
+The status is one live region: an outcome such as "Settings saved" shows as a short toast, and arriving on a page is
+announced to a screen reader without one. The page is server-rendered with a vendored htmx, a plain stylesheet with the
+system font, the deck cyan as the accent, and a light and a dark theme that follow the browser. It never shows a secret;
+it shows where each credential is read from.
+
+**The entry form** puts the kind first and shows only the fields that kind uses (a link: the address; a forward: namespace, target, remote port, local port and path; a command: the command). A `*` marks the fields the chosen kind requires. Switching kind keeps what you typed, and the save leaves out the fields of the other kinds. An address typed without a scheme gets `https://` (and `http://` for localhost and IP addresses), and the page says "Saved as ..." with the stored value. The settings file itself stays strict: deck never rewrites addresses when it reads the file. Errors are written in plain words beside their field. `kubectl deck settings validate` keeps the schema detail and also says in words when an entry mixes the fields of two kinds ("A url entry cannot also have a Service target; remove one.").
+
+Each entry in the list has a star button for every page that shows it (pressed when it is that page's favorite, with the label "Make Grafana the favorite of Kubernetes") and four icon buttons: Duplicate, Move up, Move down (within the entry's group, as the menu shows it, saved at once) and Delete (it asks first). The form has none of them. A discovered entry has Edit (a pencil: the override form, with name, group, local port, path, credential and hotkey; the row says "edited" once an override exists), Duplicate (a separate copy for a variant such as another path; use Edit to change the original itself), and Hide (Unhide when hidden), in place of Delete. `D` in the text UI does the same: the copy is named "<name> copy" (made unique), sits after the original, has no hotkey, and its credential is only a reference. Saving it goes through the same checks, and a command or credential still needs your answer in the terminal.
+
+- The page listens on `127.0.0.1` on a random port, and only while it is in use. It stops 10 seconds after the last
+  tab closes (a reload reconnects in time), a minute after launch when no page opens, and when deck
+  exits; a two-hour idle limit is the safety net. Each page holds one event stream open to `/events` through a small
+  static script, so deck knows whether a page is there. The status line says "opening settings..." from launch to the first
+  connection, "settings open" while a page is connected, and "settings page was not opened; press s to try again" when none
+  connected. One page runs per deck process.
+- The address deck opens ends in a random one-time code. The first request trades it for a session cookie and sends you
+  to the page; the code does not work a second time. Without the cookie every address answers 403.
+- Each save is checked the way `settings validate` checks, a problem is shown beside its field, and an invalid change
+  leaves the file as it was. A valid one is written atomically with the file's private mode, and the text UI reloads
+  it.
+- The browser is given a launcher file, not the address: the file (mode 0600, in the private runtime folder) holds a
+  link to the one-time address and is deleted once the address is redeemed or the server stops, so the code is never on a
+  command line another user can read.
+- **A command is never saved from the browser alone.** Adding or changing a command entry, a command in an override, or
+  a credential read from a command or an environment variable puts the change in a waiting list on the page. So does
+  anything that would send an existing credential somewhere new: a new `url`, `target`, `namespace`, `path`, `context`, `remotePort` or `localPort` on an
+  entry or override that has a credential, a changed credential source, namespace, name or key, and a credential added
+  to an entry. The terminal that runs deck asks, with each argument of a command in quotes and the old and the new value
+  of a change, for example `Allow command for Run: "echo" "hi"? [y/N]`. In the text UI the question is a full-screen
+  modal that wraps all of its text: `y` allows, `n` or Esc refuses, and every other key, a held key, a key pressed
+  in the 300 ms after the modal was first drawn, and the mouse do nothing. With `kubectl deck settings` alone it is a prompt on that
+  terminal, and Ctrl+C or the idle stop leaves the change unwritten. Only `y` writes it.
+
+**Edit as JSON** shows the whole settings file as text, with colors for names, text, numbers and `true`, `false` and
+`null`, and line numbers. It is checked as you type and again on Save: first the JSON syntax ("line 12, column 5:
+missing comma"), then the schema and deck's own rules in the words the forms use, each with its line ("line 30: A url
+entry cannot also have a Service target; remove one."). The problems are a list in which each one moves the cursor to
+its line and are read out by a screen reader; Save is off while there are problems. Format indents the text with two
+spaces and keeps the order of the keys. The file holds only references to secrets, never their values, so nothing is
+hidden. Save goes the way the forms do: a command or a credential read by a command or the environment waits for your
+answer in the terminal, and a save is refused ("the file changed on disk since this page was drawn; reload it") when the
+file is not the one the page showed. A file that cannot be read shows here with its problems, so it can be repaired.
+In the editor Tab inserts two spaces; to leave it with the keyboard press Escape, then Tab (Shift+Tab always leaves).
+
+The [security page](security.md#the-settings-page) holds the threat model and what each protection stops.
+
+## What opening does
+
+- **forward** entry: deck resolves the Service to a ready pod through EndpointSlices, forwards a local port on
+  loopback (`127.0.0.1` and, when the machine has it, `::1`, as `kubectl port-forward` does), keeps the same local
+  port when the pod is replaced, copies the credential if there is one, and opens `http://localhost:<port><path>`.
+  The address says `localhost`, not `127.0.0.1`, because an application that pins its origin to
+  `http://localhost:<port>` (the Kubemoot dashboard does) refuses a sign-in from `http://127.0.0.1:<port>` as a
+  cross-origin request. The scheme is `https` for remote ports 443 and 8443 or a port name that contains
+  `https`.
+- After a forwarded page opens, deck sends it one request (HEAD, or GET when the server refuses HEAD) through the
+  forward, once, with no retry. If the page answers 404, the status line says "opened, but the page answered 404:
+  check the path", because a wrong `path` is the usual cause. Pages on `https` ports are not requested, because their
+  certificate names another host.
+- **link** entry (a `url`): deck opens the address, after copying the credential if there is one.
+- **command** entry: deck runs the program you wrote, with no shell, in your terminal.
+
+If another terminal already runs the same forward, deck uses it and says so, and does not start a second one. The
+forwards are tracked by lock files in `$XDG_RUNTIME_DIR/kubectl-deck/` (on systems without it, a private folder under
+the temporary directory).
+
+If the credential cannot be read or the clipboard is not available, deck says so and still opens the browser.
+
+### Logins and the first open
+
+When an entry has no login set, deck copies nothing and says so in a warning that stays until your next key: the clipboard may still hold a credential for something else. For a catalog app it names the command that makes the login, with `--context` filled in (for Headlamp, `kubectl create token headlamp -n headlamp --context <context>`). The first time you open a catalog app that has no login and whose service account deck can name (Headlamp, for example), the text UI asks in the terminal: use that service account for it from now on? `y` saves a token login for this entry in the current context only, in your settings, and opens with a token minted for you; `n` opens with nothing copied and is remembered in deck's state for that entry and context, so it asks once. `kubectl deck open` never asks: it prints the hint with the command. Press `c` to set the login: for an app that signs in with a service account token, the form starts with the chart's account and shows the entry only in the context you are in. When you switch context, deck clears a credential it copied if the clipboard still holds it, so a token of the old cluster cannot be pasted into the new one.
+
+## Contexts
+
+deck starts in the `--context` you pass, else the kubeconfig's current context, and identifies the cluster by its API
+address plus the UID of the `kube-system` namespace. It does not remember a later switch: the next start is the
+same as the first.
+
+Press `x`, or click the Context line in the header, to switch. The picker lists every context with its cluster, user
+and namespace, marks the current one, filters as you type, and switches on Enter. deck connects to the other cluster
+first. When its API server does not answer, the status line says so in plain words, nothing changes, and the picker
+opens again. When it does answer, discovery runs again, the pages and the list are rebuilt, and the status says
+"Switched to homelab (lab-k8s-1)". A switch changes deck's session only: it never writes the kubeconfig or its
+current-context, so `kubectl` in other terminals is unaffected, and `kubectl config use-context` in another terminal
+does not move this deck (a notice under the header says so).
+
+Forwards you started stay running when you switch, and keep running until you quit. The header shows "Forwards N on
+other contexts" while there are any. Switching back finds them still up. Quit stops all of them.
+
+Which entries and pages a context lists is the `showIn` field of the entry or page: a list of context names, and an
+entry that names none shows in every context. The settings page has a "Show in" control for it on each entry, page
+and override, and a "Viewing" picker at the top that sets which context the lists and previews are drawn for (it
+starts as the context deck is in and changes only what you see). `kubectl deck list` lists what shows in the current
+context; `--all-contexts` lists every entry, and `-o wide` adds a SHOW IN column. `showIn` says where an entry is
+listed; the entry's `context` field says which cluster it forwards into.
+
+## When you cannot list everything
+
+deck lists Services, HTTPRoutes and Ingresses across all namespaces, and asks the API server first whether you
+may (a SelfSubjectAccessReview). When you may not, it reads only the namespaces it can name: the ones you pass with
+`-n`, the namespace of your kubeconfig context, and the namespaces of your settings entries. It then tells you why the
+menu is short, in the header area of the text UI and on standard error of `kubectl deck list`.
+
+```sh
+kubectl deck -n monitoring -n delivery
+```
+
+## Scripts
+
+```sh
+kubectl deck list                  # name, group, kind, target; one line each
+kubectl deck list -o json          # the same as JSON, for jq
+kubectl deck list --all-contexts -o wide   # entries of every context, with where each shows
+kubectl deck open grafana          # open one entry; exits when you press Ctrl-C if deck owns the forward
+```
+
+`list` and `open` print the context and the notes about a short menu on standard error, and the data on standard
+output.
+
+## Global flags
+
+Every flag that applies to all commands is in the [commands reference](commands.md#global-flags).

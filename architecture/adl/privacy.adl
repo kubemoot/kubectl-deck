@@ -1,0 +1,59 @@
+# What deck sends to an address the person did not choose, and what an address may carry.
+DEFINE COMPONENT link-check-privacy
+DESCRIPTION The link check sends a request to an address, so it asks only about addresses the person chose
+# A catalog or annotation address is chosen by whoever configured the cluster, and a probe tells them the person's machine reached it.
+DEFINE PATH controller-package AS internal/cmd
+DEFINE PATH pagecheck-package AS internal/pagecheck
+DEFINE PATH forward-checker AS internal/session
+DEFINE NAME probe-functions AS Reach Status Note
+DEFINE NAME loopback-only-probes AS Status Note
+DEFINE NAME loopback-test AS loopbackHTTP
+DEFINE NAME ownership-evidence AS SourceFile Loopback CheckLinksAll CheckLinksOff
+ASSERT [links-probed-only-when-owned] the link check sends a request only to entries from the person's own settings file or to loopback addresses, unless checkLinks is all: every caller of the probe function asks the controller's probes first, and probes reads the checkLinks setting, the entry's file source and the loopback test
+NEVER [links-probed-only-when-owned/probe-outside-the-controller] a source outside the controller and pagecheck packages refers to a probe function: the probe functions are Reach, Status and Note, and any other exported pagecheck function that sends a request, itself or through a function that does; Status and Note count as a call that passes arguments, so a Status method of another type does not
+ASSERT [links-probed-only-when-owned/loopback-only-probes-may-be-asked-by-the-forward-checker] the forward checker may call Status and Note outside the controller, because they send only to a loopback http address; it may never call Reach
+NEVER [links-probed-only-when-owned/loopback-probe-skips-the-loopback-test] Status in the pagecheck package sends without calling the loopback test, which the forward checker relies on
+NEVER [links-probed-only-when-owned/probe-without-asking] a controller function refers to the probe function, or calls the probe it holds, without calling probes first
+NEVER [links-probed-only-when-owned/probes-skips-the-ownership-check] the probes function no longer uses one of the ownership evidence names
+
+DEFINE COMPONENT address-safety
+DESCRIPTION An address with a user name or password in it reads as one host to a person and another to a program, and would sit on a command line
+# http://evil.example@127.0.0.1/ looks like the loopback and is evil.example, and a login in an address would be in the opener's arguments.
+DEFINE PATH weburl-package AS internal/weburl
+DEFINE PATH browser-package AS internal/browser
+DEFINE PATH settings-store-package AS internal/config
+DEFINE PATH discovery-sources AS internal/discovery
+DEFINE NAME openers AS startFirst openFileOnWSL start
+DEFINE NAME validating-functions AS internal/browser Open, internal/pagecheck webAddress, internal/pagecheck loopbackURL, internal/config singleEntryProblems, internal/config overrideFieldProblems, internal/config applyLinkFields
+NEVER [urls-without-userinfo] an address with user info reaches the opener, the probe or the settings: weburl Validate refuses user info, and each place an address enters deck takes it only through Validate
+NEVER [urls-without-userinfo/validate-accepts-userinfo] the Validate function of weburl does not look at the user part of the address: it reads the parsed User field, and a test of the host text for an at sign does not count
+NEVER [urls-without-userinfo/entry-point-skips-validate] one of the validating functions does not call Validate
+NEVER [urls-without-userinfo/discovery-skips-validate] no discovery function calls Validate on an address it finds
+NEVER [urls-without-userinfo/opener-starts-unvalidated] an exported browser package function reaches the opener with an address, directly or through an unexported helper, and calls neither Validate nor the file address builder: the openers are the functions named openers, and a helper that calls start itself reaches the opener as much as one that calls startFirst
+ASSERT [urls-without-userinfo/opener-callee-is-not-judged] only the exported opener functions must validate: an unexported helper that is one of the openers, or that calls one, may take an unvalidated address when every exported function that reaches it validates
+
+DEFINE COMPONENT catalog-integrity
+DESCRIPTION The catalog is data shipped to every user: it names no credential and says where each row was confirmed
+# A catalog row with a credential would ship a secret to everyone, and a row with no source cannot be re-checked when its chart changes.
+DEFINE PATH catalog-file AS internal/discovery/catalog.go
+DEFINE PATH sources-file AS internal/discovery/sources.go
+DEFINE NAME credential-words AS cred secret pass token apikey
+DEFINE PATH discovery-code AS internal/discovery
+DEFINE NAME annotation-credential-reader AS credentialFrom
+NEVER [catalog-rows-carry-no-credential] a catalog row holds a credential reference, or names no source for the drift check: a row has a login hint at most, and a source is a chart (repository, chart and version), a manifest address, or a note where code makes the Service
+NEVER [catalog-rows-carry-no-credential/row-sets-a-credential-field] a catalog row literal sets a field whose name holds one of the credential words
+NEVER [catalog-rows-carry-no-credential/row-type-has-a-credential-field] the catalog row type has a field whose name holds one of the credential words
+NEVER [catalog-rows-carry-no-credential/credential-without-a-yes] a function of the discovery code assigns the Credential of an entry from anything but the annotation credential reader: a credential reaches a catalog entry only through the person's yes (the question in the text UI, or the c key), written to their settings, and never from discovery or from a catalog row
+NEVER [catalog-rows-carry-no-credential/row-without-a-source] a catalog row has no entry in the source table, or its entry has no note, no manifest, and no chart with a repository, a chart and a version
+
+DEFINE COMPONENT browser-choice
+DESCRIPTION The person's browser choice wins over what deck would guess
+# A person who set BROWSER or chose a default web browser expects links, and the settings launcher page, to open there.
+DEFINE PATH opener-file AS internal/browser/browser.go
+DEFINE NAME default-browser-lookups AS defaultBrowserCommand
+ASSERT [browser-honors-user-choice] the opener resolves the BROWSER variable first, then the platform's default web browser for https, and reaches the file-type association only when neither resolves: Open tries the variable before the platform command, and OpenFile tries the variable and the default browser command before the association
+NEVER [browser-honors-user-choice/opener-skips-the-browser-variable] startFirst does not read the BROWSER variable, or reads it after the platform command
+NEVER [browser-honors-user-choice/launcher-skips-the-browser-variable] OpenFile does not read the BROWSER variable before it starts any opener
+NEVER [browser-honors-user-choice/launcher-skips-the-default-browser] OpenFile does not look up the default browser command at all, the lookup being one of the default browser lookups, so a call under another name does not count, whether or not it reaches the WSL association, or looks it up after it starts the opener; a lookup that comes after the WSL association belongs to association-before-the-handler
+NEVER [browser-honors-user-choice/association-before-the-handler] OpenFile reaches the WSL file association before it looks up the default browser command, which includes a lookup that comes after the association; with no lookup at all there is nothing for the association to come before, so launcher-skips-the-default-browser alone judges it
+ASSERT [browser-honors-user-choice/variable-reader-may-have-any-name] the function that reads the BROWSER variable may have any name: the check finds it as the function that holds the variable name and follows the calls to it

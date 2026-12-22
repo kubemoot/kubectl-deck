@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kubemoot.github.io/kubectl-deck/settings.schema.json",
+  "title": "kubectl-deck settings",
+  "description": "The file kubectl deck reads for entries that cannot be annotated in the cluster and for overrides of discovered entries. It never holds a secret: a credential names where it is read.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The address of this schema, so an editor completes and checks the file."
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "clipboardClear": {
+          "type": "string",
+          "pattern": "^[0-9]+(ms|s|m|h)$",
+          "description": "How long a credential stays on the clipboard before deck clears it, if the clipboard still holds it. A Go duration such as 45s. Default 45s. 0s keeps it."
+        },
+        "checkLinks": {
+          "enum": ["own", "all", "off"],
+          "description": "Which links the menu probes to colour their dot. own (the default) probes the entries in this file and loopback addresses; all also probes links from annotations and the catalog, which sends a request to an address someone else chose; off probes none."
+        },
+        "catalog": {
+          "type": "boolean",
+          "description": "Whether deck finds well-known dashboards (Grafana, Argo CD, Prometheus and others) by their standard labels, with no annotation. Default true. false leaves only annotated objects and this file."
+        }
+      }
+    },
+    "banner": {
+      "description": "The banner at the top of the text UI: \"default\" (the built-in art), \"off\", or the path of an art file, plain or with ANSI color codes, of at most 8 lines and 64 columns. A file that is too big or cannot be read falls back to the default. The booleans true and false are read as default and off. The banner is also hidden on a terminal under 24 rows, and with --no-banner.",
+      "oneOf": [ { "type": "boolean" }, { "$ref": "#/$defs/text" } ]
+    },
+    "bannerLink": {
+      "type": "string",
+      "description": "The address a click on the banner art opens: an http or https address. Default is deck's README. The version line under the banner always opens the releases page.",
+      "pattern": "^https?://[^\\x00-\\x20\\x7f-\\x9f]+$"
+    },
+    "bannerColor": {
+      "type": "string",
+      "description": "The color of plain art: a name (black, red, green, yellow, blue, magenta, cyan, white, or bright-<name>) or a 256-color number from 0 to 255. Art that has its own colors keeps them.",
+      "pattern": "^(black|red|green|yellow|blue|magenta|cyan|white|bright-(black|red|green|yellow|blue|magenta|cyan|white)|[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])$"
+    },
+    "mouse": {
+      "oneOf": [{ "type": "boolean" }, { "const": "hover" }],
+      "description": "Whether the text UI uses the mouse (click a tab, a row or a footer key; the wheel scrolls). Default true. \"hover\" also highlights the row under the pointer, which makes the terminal report every movement. --no-mouse turns it off for one run."
+    },
+    "motion": {
+      "type": "boolean",
+      "description": "Whether the text UI animates the starting dot. Default true. false shows a still dot; REDUCE_MOTION=1 and --no-motion do the same for one run, and NO_COLOR or TERM=dumb turn motion off by themselves."
+    },
+    "pages": {
+      "type": "array",
+      "description": "Custom menus, shown as tabs in this order. A page is an ordered list of groups. With no pages there is one page, All.",
+      "items": { "$ref": "#/$defs/page" }
+    },
+    "favorite": {
+      "$ref": "#/$defs/text",
+      "description": "The favorite entry of the All tab: the entry Shift+Enter or o opens there. A name as the menu shows it; a page keeps its own."
+    },
+    "groups": {
+      "type": "array",
+      "description": "The groups of entries, in the order the All tab shows them. Each holds the order of its entries. Every entry belongs to exactly one group: the group it sets, else its catalog category, else Other. A group listed here with no entries is kept.",
+      "items": { "$ref": "#/$defs/group" }
+    },
+    "showAll": {
+      "type": "boolean",
+      "description": "When pages exist, whether an All tab is added last. Default true."
+    },
+    "entries": {
+      "type": "array",
+      "description": "Entries of the menu that are not discovered from the cluster.",
+      "items": { "$ref": "#/$defs/entry" }
+    },
+    "overrides": {
+      "type": "array",
+      "description": "Changes to discovered entries, matched by the name they were discovered under.",
+      "items": { "$ref": "#/$defs/override" }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]+$"
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+    },
+    "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "remotePort": {
+      "description": "A port number, or the name of a Service port or container port.",
+      "oneOf": [
+        { "type": "integer", "minimum": 1, "maximum": 65535 },
+        { "type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }
+      ]
+    },
+    "argv": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string" },
+      "description": "A program and its arguments. Run with no shell and no variable expansion: each element is one argument as written."
+    },
+    "entry": {
+      "type": "object",
+      "required": ["name", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/text" },
+        "kind": { "enum": ["forward", "url", "command"] },
+        "group": { "$ref": "#/$defs/label" },
+        "description": { "$ref": "#/$defs/label" },
+        "context": { "$ref": "#/$defs/text", "description": "The kubeconfig context this entry belongs to. When it differs from the context deck is running in, the entry shows disabled." },
+        "hide": { "type": "boolean" },
+        "namespace": { "$ref": "#/$defs/text" },
+        "target": { "$ref": "#/$defs/text", "description": "svc/<name>, pod/<name>, or a label selector such as app=grafana." },
+        "remotePort": { "$ref": "#/$defs/remotePort" },
+        "localPort": { "$ref": "#/$defs/port" },
+        "path": { "type": "string", "pattern": "^/[^\\x00-\\x20\\x7f-\\x9f]*$" },
+        "url": { "type": "string", "pattern": "^https?://[^\\x00-\\x20\\x7f-\\x9f]+$" },
+        "command": { "$ref": "#/$defs/argv" },
+        "user": { "$ref": "#/$defs/label" },
+        "key": { "type": "string", "pattern": "^[A-Za-z0-9]$", "description": "One letter or digit that opens the entry from the text UI. Unique, and not a key the text UI uses itself (the message names the key and its action)." },
+        "showIn": { "$ref": "#/$defs/names", "description": "The kubeconfig contexts this entry is listed in. Absent means every context. Where the entry forwards to is context, not this." },
+        "credential": { "$ref": "#/$defs/credential" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "forward" } }, "required": ["kind"] },
+          "then": { "required": ["namespace", "target", "remotePort"], "not": { "anyOf": [{ "required": ["url"] }, { "required": ["command"] }] } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "url" } }, "required": ["kind"] },
+          "then": { "required": ["url"], "not": { "anyOf": [{ "required": ["target"] }, { "required": ["command"] }] } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "command" } }, "required": ["kind"] },
+          "then": { "required": ["command"], "not": { "anyOf": [{ "required": ["target"] }, { "required": ["url"] }] } }
+        }
+      ]
+    },
+    "names": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/text" }
+    },
+    "group": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/text", "description": "The group's name; unique without regard to case." },
+        "entries": { "$ref": "#/$defs/names", "description": "The entries of the group in this order, by the name the menu shows. An entry not listed sorts after the listed ones." }
+      }
+    },
+    "page": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/text", "description": "The tab's name; unique, and not All, which deck adds itself." },
+        "groups": { "$ref": "#/$defs/names", "description": "The groups this page shows, in this order. A page shows each group with its entries in the group's order." },
+        "favorite": { "$ref": "#/$defs/text", "description": "The favorite entry of this page: the entry Shift+Enter or o opens. A name as the menu shows it. It stays when the entry is not on the page right now." },
+        "showIn": { "$ref": "#/$defs/names", "description": "The kubeconfig contexts whose tab bar has this page. Absent means every context. A context the kubeconfig does not have stays in the list." }
+      }
+    },
+    "override": {
+      "description": "Changes to one discovered entry, matched by the name it was discovered under. Every field an entry has can be overridden; the file wins over annotations, which win over the built-in catalog.",
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "$ref": "#/$defs/text" },
+        "rename": { "$ref": "#/$defs/text" },
+        "kind": { "enum": ["forward", "url", "command"], "description": "Turns a discovered forward into a link (with url) or the reverse (with namespace, target and remotePort); the fields of the old kind are dropped." },
+        "group": { "$ref": "#/$defs/label" },
+        "description": { "$ref": "#/$defs/label" },
+        "context": { "$ref": "#/$defs/text" },
+        "hide": { "type": "boolean" },
+        "namespace": { "$ref": "#/$defs/text" },
+        "target": { "$ref": "#/$defs/text", "description": "svc/<name>, pod/<name>, or a label selector such as app=grafana." },
+        "remotePort": { "$ref": "#/$defs/remotePort" },
+        "localPort": { "$ref": "#/$defs/port" },
+        "path": { "type": "string", "pattern": "^/[^\\x00-\\x20\\x7f-\\x9f]*$" },
+        "url": { "type": "string", "pattern": "^https?://[^\\x00-\\x20\\x7f-\\x9f]+$" },
+        "command": { "$ref": "#/$defs/argv" },
+        "user": { "$ref": "#/$defs/label" },
+        "key": { "type": "string", "pattern": "^[A-Za-z0-9]$", "description": "One letter or digit that opens the entry from the text UI. Unique, and not a key the text UI uses itself (the message names the key and its action)." },
+        "showIn": { "$ref": "#/$defs/names", "description": "The kubeconfig contexts this override applies in. Absent means every context." },
+        "credential": { "$ref": "#/$defs/credential" }
+      }
+    },
+    "credential": {
+      "description": "Where a credential is read. The file never holds the credential.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["source", "name", "key"],
+          "additionalProperties": false,
+          "properties": {
+            "source": { "const": "secret" },
+            "namespace": { "$ref": "#/$defs/text" },
+            "name": { "$ref": "#/$defs/text" },
+            "key": { "$ref": "#/$defs/text" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["source", "serviceAccount"],
+          "additionalProperties": false,
+          "properties": {
+            "source": { "const": "token" },
+            "namespace": { "$ref": "#/$defs/text" },
+            "serviceAccount": { "$ref": "#/$defs/text" },
+            "ttl": { "type": "string", "pattern": "^[0-9]+(s|m|h)$", "description": "Token lifetime from 10m to 24h, default 1h; the API server may shorten it. A minted token cannot be revoked before it expires." }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["source", "command"],
+          "additionalProperties": false,
+          "properties": {
+            "source": { "const": "command" },
+            "command": { "$ref": "#/$defs/argv", "description": "Its standard output is the credential. For a password manager or cloud CLI the person already has." }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["source", "variable"],
+          "additionalProperties": false,
+          "properties": {
+            "source": { "const": "env" },
+            "variable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["source"],
+          "additionalProperties": false,
+          "properties": { "source": { "const": "none" } }
+        }
+      ]
+    }
+  }
+}

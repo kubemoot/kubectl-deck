@@ -1,0 +1,14 @@
+# Dependabot patch updates for code this repository's checks build and test merge on their own,
+# after the required checks pass. The rules live in kubemoot/release-actions.
+name: Dependabot Auto-merge
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+permissions:
+  contents: read
+jobs:
+  auto-merge:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: kubemoot/release-actions/.github/workflows/dependabot-auto-merge.yaml@bf36286d46676f0b3e05ff8b0571e6c48b2624d9 # release-actions main (kubemoot/release-actions#34)

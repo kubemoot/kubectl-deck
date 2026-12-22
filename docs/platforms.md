@@ -1,0 +1,62 @@
+---
+title: Platform notes
+---
+
+# Platform notes
+
+deck runs on Linux, macOS and Windows, on amd64 and arm64. The short test tier runs on all three operating systems on
+every change.
+
+## The clipboard
+
+deck has its own clipboard code with no cgo, and one backend per platform. It copies the credential, and after the
+clear time (45 seconds by default) a detached helper clears the clipboard only if it still holds the same content.
+
+| Platform | Backend | Marked as concealed |
+|----------|---------|---------------------|
+| Windows | the Win32 clipboard | yes: the formats that ask Clipboard history and cloud sync to skip the entry |
+| macOS | `pbcopy` and `pbpaste` | no |
+| Linux, Wayland | `wl-copy` and `wl-paste` (package `wl-clipboard`) | no |
+| Linux, X11 | `xclip`, else `xsel` | no |
+| WSL | PowerShell `Set-Clipboard` to write and `Get-Clipboard` to read, both through UTF-8 on standard input and output | no |
+
+"Concealed" is a request that other software skip the entry. Only Windows has a standard way to ask. Elsewhere any
+program that reads the clipboard, and any clipboard manager you run, can see the credential until it is cleared.
+See [security](security.md#remaining-risks).
+
+When no backend is found, deck says so and opens the browser without copying anything.
+
+## Opening the browser
+
+| Platform | Opener |
+|----------|--------|
+| Linux | `xdg-open` |
+| macOS | `open` |
+| Windows | `rundll32 url.dll,FileProtocolHandler` |
+| WSL | `wslview` when installed, else PowerShell `Start-Process` |
+
+deck opens only `http` and `https` addresses, with no shell. On WSL the address goes into PowerShell as an encoded
+command inside a single-quoted string, after deck has refused every address that holds a character PowerShell could
+read as syntax.
+
+## Forwarding
+
+Port-forwarding uses client-go over WebSocket, with SPDY as the fallback, so it works through the proxies and
+API servers that handle only one of them. The listener binds loopback only, on every platform: `127.0.0.1` and, when the machine has it, `::1`. Pages open as `http://localhost:<port>`, which resolves to either.
+
+## Lock files
+
+A forward is recorded in `$XDG_RUNTIME_DIR/kubectl-deck/` when that is set, and otherwise in a private folder under
+the temporary directory, `kubectl-deck-<uid>`, mode `0700`. The record is protected by an operating system file
+lock, so a record whose deck is gone is recognised as stale and removed.
+
+## WSL
+
+Run kubectl and deck inside WSL. The browser and clipboard open on Windows through `wslview` or PowerShell and
+PowerShell. The credential goes to `Set-Clipboard` on standard input, never in an argument, so non-ASCII characters survive and the clear helper's fingerprint matches. The forward listens on WSL's loopback, which Windows reaches through localhost forwarding; if your
+WSL has that turned off, the page does not load on the Windows side.
+
+## Windows
+
+`kubectl-deck.exe` is in the zip archive. Edit the settings with `kubectl deck settings edit` (`notepad` unless you set
+`EDITOR`). File permission bits are not enforced on Windows, so the refusal of a writable settings file does not apply there.

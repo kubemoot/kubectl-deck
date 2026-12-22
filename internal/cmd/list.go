@@ -1,0 +1,126 @@
+package cmd
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kubemoot/kubectl-deck/internal/menu"
+	"github.com/kubemoot/kubectl-deck/internal/session"
+)
+
+const (
+	outputText = "text"
+	outputWide = "wide"
+	outputName = "name"
+	outputJSON = "json"
+)
+
+func (a *app) listCmd() *cobra.Command {
+	var output string
+	var all, noHeaders, allContexts bool
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List the entries of the menu",
+		Long: `Print the menu without the text UI, as an aligned table like kubectl get: NAME, GROUP, KIND and TARGET.
+-o wide adds PAGE, STATE, LOCAL, SOURCE, LOGIN (who logs in, never the credential) and SHOW IN
+(the contexts that list the entry, All when none is named), -o name prints the names one to a line,
+and -o json prints every field. The context and the reasons the menu may be short (a namespace you
+cannot list) go to standard error, so a pipe gets only the table. Hidden entries are left out unless
+you pass --all.`,
+		Example: `  kubectl deck list
+  kubectl deck list -o wide
+  kubectl deck list -o name
+  kubectl deck list --no-headers
+  kubectl deck list --all
+  kubectl deck list --page Homelab
+  kubectl deck list -o json | jq -r '.[].name'
+  kubectl deck list --context staging -n monitoring`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !validOutput(output) {
+				return fmt.Errorf("--output must be %s, %s, %s or %s", outputText, outputWide, outputName, outputJSON)
+			}
+			s, err := a.newSession(cmd.Context(), cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+			m, err := s.Load(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if allContexts {
+				// every entry the file and the cluster give, whichever contexts it names
+				m.Entries = m.File.Merge(m.Discovered, s.Current().Context)
+			}
+			entries, err := onPage(s, m, a.page)
+			if err != nil {
+				return err
+			}
+			printHeader(cmd.ErrOrStderr(), s, m)
+			rows := listRows(menu.Rows(entries, s.Status), pageNames(m, s.Current().Context), all)
+			return a.printRows(cmd.OutOrStdout(), rows, output, !noHeaders)
+		},
+	}
+	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text, wide, name or json")
+	cmd.Flags().BoolVar(&noHeaders, "no-headers", false, "do not print the column headers of the table")
+	cmd.Flags().BoolVar(&all, "all", false, "include hidden entries")
+	cmd.Flags().BoolVar(&allContexts, "all-contexts", false, "include entries that show only in other contexts (see SHOW IN with -o wide)")
+	cmd.Flags().StringVar(&a.page, "page", "", "list only the entries on this page of the settings file")
+	return cmd
+}
+
+func printHeader(w io.Writer, s *session.Session, m *session.Menu) {
+	_, _ = fmt.Fprintf(w, "context %s, cluster %s\n", s.Current().Context, s.Current().ClusterLabel())
+	for _, n := range m.Notes {
+		_, _ = fmt.Fprintf(w, "note: %s\n", n)
+	}
+}
+
+func validOutput(format string) bool {
+	switch format {
+	case outputText, outputWide, outputName, outputJSON:
+		return true
+	}
+	return false
+}
+
+// listRows pairs each row to show with the pages it is on; hidden ones are dropped unless all is set.
+func listRows(rows []menu.Row, pages func(menu.Row) []string, all bool) []listRow {
+	shown := make([]listRow, 0, len(rows))
+	for _, r := range rows {
+		if all || !r.Hidden {
+			shown = append(shown, listRow{Row: r, Pages: pages(r)})
+		}
+	}
+	return shown
+}
+
+// printRows writes the rows in the format asked for.
+func (a *app) printRows(w io.Writer, rows []listRow, format string, headers bool) error {
+	switch format {
+	case outputJSON:
+		plain := make([]menu.Row, len(rows))
+		for i, r := range rows {
+			plain[i] = r.Row
+		}
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(plain)
+	case outputName:
+		return printNames(w, rows)
+	default:
+		return printTable(w, rows, format == outputWide, headers, a.listGlyphs(w))
+	}
+}
+
+// listGlyphs reports whether the state column gets a dot: only on a terminal that takes color, so a pipe, NO_COLOR,
+// TERM=dumb and --no-color get the words alone.
+func (a *app) listGlyphs(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && isTerminal(f) && !a.noColor && a.getenv("NO_COLOR") == "" && a.getenv("TERM") != "dumb"
+}

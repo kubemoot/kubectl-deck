@@ -1,0 +1,7 @@
+Context prod[2J                               enter Open                 h Hide
+Cluster k.example                             ^↵ o Favorite              d Delete
+User    admin                                 / Filter                   s Settings
+deck    v0.1.0                                tab Page                   m Mouse on/off
+K8s     v1.35.1                               ↑↓ j/k Select              ? Help
+Page    Kubernetes                            J/K ⇧↑↓ Reorder            q Quit
+─ Kubernetes [3]  Lab  ─────────────────────────────────────────────────────────────────────────────

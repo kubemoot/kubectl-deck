@@ -1,0 +1,101 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>kubemoot/.github"
+  ],
+  "packageRules": [
+    {
+      "description": "Kubernetes libraries (k8s.io/*, sigs.k8s.io/*, controller-runtime among them) get their own pull request so their API migrations do not hold back low-risk bumps",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "k8s.io/**",
+        "sigs.k8s.io/**"
+      ],
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "groupName": "kubernetes minor updates"
+    },
+    {
+      "description": "Kubernetes libraries, patch updates",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "k8s.io/**",
+        "sigs.k8s.io/**"
+      ],
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "groupName": "kubernetes patch updates"
+    },
+    {
+      "description": "ttyd is pinned with a SHA-256 beside its version in the demo script; Renovate cannot compute it, so the update waits for approval in the dashboard issue",
+      "matchFileNames": [
+        "hack/demo/make-demo.sh"
+      ],
+      "matchPackageNames": [
+        "tsl0922/ttyd"
+      ],
+      "dependencyDashboardApproval": true,
+      "prBodyNotes": [
+        "Update TTYD_SHA256 beside this version in the same pull request: Renovate cannot compute it."
+      ]
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The GoReleaser version in Publish Release and the Staging krew job, which install it the same way",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/(publish-release|release|staging)\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n\\s+version: (?<currentValue>v[^\\s]+)"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "The tool versions the Makefile pins (golangci-lint, govulncheck), each under a renovate comment",
+      "managerFilePatterns": [
+        "/^Makefile$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z_]+ \\?= (?<currentValue>v[^\\s]+)"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "The kind node image of the end-to-end test, pinned as tag@digest under a renovate comment",
+      "managerFilePatterns": [
+        "/^scripts/e2e-kind\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z_]+=\"\\$\\{[A-Z_]+:-[^:\\s]+:(?<currentValue>v[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "The tool and chart versions the demo script pins (vhs, ttyd, Playwright, the Headlamp and Grafana charts, the kind node), each under a renovate comment; the ttyd sha256 next to its version is updated by hand",
+      "managerFilePatterns": [
+        "/^hack/demo/make-demo\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)(?: registryUrl=(?<registryUrl>[^\\s]+))?\\n[A-Z_]+=(?<currentValue>[^\\s]+)"
+      ]
+    }
+  ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "architecture/fixtures/**",
+    "architecture/healthy/**"
+  ]
+}

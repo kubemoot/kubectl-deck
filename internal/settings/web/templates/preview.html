@@ -1,0 +1,2 @@
+{{if .Empty}}{{else if .Error}}<p class="err">{{.Error}}</p>{{else}}<pre class="banner">{{range .Lines}}{{range .}}<span class="{{.Class}}">{{.Text}}</span>{{end}}
+{{end}}</pre>{{end}}

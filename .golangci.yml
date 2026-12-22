@@ -1,0 +1,92 @@
+# golangci-lint v2 config. The ecosystem quality gate: cyclomatic complexity must not exceed 10,
+# cognitive complexity 15, and divergent or duplicate code is flagged. The pre-commit hook and CI run
+# `golangci-lint run` against this config.
+#
+# forbidigo and depguard enforce the architecture rules of architecture/adl/ at the point of
+# writing code; each message names its rule, and architecture/fitness/ checks the rule again with
+# tests.
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  enable:
+    - gocyclo
+    - dupl
+    - revive
+    - misspell
+    - unconvert
+    - unparam
+    - goconst
+    - gocognit
+    - forbidigo
+    - depguard
+  settings:
+    gocyclo:
+      min-complexity: 10
+    dupl:
+      threshold: 100
+    goconst:
+      # Mirrors SonarQube go:S1192: it ignores literals shorter than 5 characters and flags 3 or
+      # more duplicates.
+      min-len: 5
+      min-occurrences: 3
+    gocognit:
+      # Match SonarQube go:S3776 (cognitive complexity): more than 15 is reported.
+      min-complexity: 15
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^exec\.(Command|CommandContext)$'
+          msg: "[commands-never-run-through-a-shell] start programs through internal/execx, which takes an argument array and never a shell"
+        - pattern: '^net\.(Listen|ListenTCP|ListenUDP|ListenPacket|ListenConfig)$'
+          msg: "[listeners-bind-loopback-only] open local ports through internal/loopback, which binds 127.0.0.1 only"
+        - pattern: '^(fmt\.Print|fmt\.Printf|fmt\.Println|log\.Print|log\.Printf|log\.Println|log\.Fatal|log\.Fatalf|log\.Panic|log\.Panicf)$'
+          msg: "[terminal-strings-pass-sanitize] write to the command's output streams (sanitized) rather than the process's"
+        - pattern: '^os\.(WriteFile|Create|OpenFile|Rename)$'
+          msg: "[settings-store-only-writer] only internal/config writes the settings file; other files are written through their own package"
+    depguard:
+      rules:
+        exec-only-in-execx:
+          files:
+            - $all
+            - "!**/internal/execx/*.go"
+            - "!$test"
+          deny:
+            - pkg: os/exec
+              desc: "[commands-never-run-through-a-shell] use internal/execx"
+        tui-sees-only-sanitized-rows:
+          files:
+            - "**/internal/tui/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/kubemoot/kubectl-deck/internal/entry
+              desc: "[terminal-strings-pass-sanitize] the text UI renders menu.Row, whose fields are sanitized when built"
+            - pkg: k8s.io
+              desc: "[terminal-strings-pass-sanitize] the text UI does not read the cluster; it renders sanitized rows"
+  exclusions:
+    rules:
+      # SonarQube's go:S1192 does not count test files, and a test reads best with its expected
+      # text inline.
+      - linters:
+          - goconst
+        path: _test\.go$
+      # Tests write their own fixtures and run helper programs.
+      - linters:
+          - forbidigo
+        path: _test\.go$
+      # The packages that own the thing a rule protects may use it.
+      - linters:
+          - forbidigo
+        text: "settings-store-only-writer"
+        path: internal/(config|lock|clipboard)/
+      # Build-time release tools never ship in the binary; the rules cover the shipped code.
+      - linters:
+          - forbidigo
+        path: (hack|internal/krewtmpl)/
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

@@ -1,0 +1,37 @@
+{{define "entryFields"}}
+<p class="note">* required</p>
+{{if .After}}<input type="hidden" name="after" value="{{.After}}">{{end}}
+<div class="labelrow"><label for="f-kind">Kind <span class="req"><span aria-hidden="true">*</span><span class="sr-only"> (required)</span></span></label>{{template "info" (infoArgs "kind" "About Kind" "A forward opens a Kubernetes Service on a port deck forwards to this computer. A link opens an address as it is. A command runs a program on this computer, and deck asks you in the terminal first.")}}</div>
+<select name="kind" id="f-kind" required>{{range .Kinds}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+<label>Name <span class="req"><span aria-hidden="true">*</span><span class="sr-only"> (required)</span></span> <input type="text" name="name" id="f-name" {{inv .Errors "name"}} required value="{{.Name}}"></label>{{with index .Errors "name"}}<span class="err" id="err-name">{{.}}</span>{{end}}
+<div class="kindfield" data-field="url" {{.Off "url"}}><label>Address {{.Star "url"}} <input type="text" name="url" id="f-url" {{inv .Errors "url"}} {{.Required "url"}} {{.Disabled "url"}} value="{{.URL}}" placeholder="https://example.com"></label>{{with index .Errors "url"}}<span class="err" id="err-url">{{.}}</span>{{end}}</div>
+<div class="kindfield" data-field="namespace" {{.Off "namespace"}}><label>Namespace {{.Star "namespace"}} <input type="text" name="namespace" id="f-namespace" {{inv .Errors "namespace"}} {{.Required "namespace"}} {{.Disabled "namespace"}} value="{{.Namespace}}"></label>{{with index .Errors "namespace"}}<span class="err" id="err-namespace">{{.}}</span>{{end}}</div>
+<div class="kindfield" data-field="target" {{.Off "target"}}><label>Target (for example svc/grafana) {{.Star "target"}} <input type="text" name="target" id="f-target" {{desc .Errors "target" "hint-target"}} {{.Required "target"}} {{.Disabled "target"}} value="{{.Target}}"></label>{{with index .Errors "target"}}<span class="err" id="err-target">{{.}}</span>{{end}}<small class="hint" id="hint-target">The Service to forward to, like grafana or svc/grafana</small></div>
+<div class="kindfield" data-field="remotePort" {{.Off "remotePort"}}><label>Remote port {{.Star "remotePort"}} <input type="text" name="remotePort" id="f-remotePort" {{desc .Errors "remotePort" "hint-remotePort"}} {{.Required "remotePort"}} {{.Disabled "remotePort"}} value="{{.RemotePort}}"></label>{{with index .Errors "remotePort"}}<span class="err" id="err-remotePort">{{.}}</span>{{end}}<small class="hint" id="hint-remotePort">The Service port, by number or name, like 80 or http</small></div>
+<div class="kindfield" data-field="localPort" {{.Off "localPort"}}><label>Local port <input type="number" name="localPort" id="f-localPort" aria-describedby="hint-localPort" {{.Disabled "localPort"}}{{if .LocalPort}} value="{{.LocalPort}}"{{end}}></label><small class="hint" id="hint-localPort">Leave empty for a stable port deck picks</small></div>
+<div class="kindfield" data-field="path" {{.Off "path"}}><label>Path <input type="text" name="path" id="f-path" aria-describedby="hint-path" {{.Disabled "path"}} value="{{.Path}}"></label><small class="hint" id="hint-path">Added to the address, like /dashboard/</small></div>
+<div class="kindfield" data-field="command" {{.Off "command"}}><label>Command, one argument per line (needs your answer in the terminal) {{.Star "command"}}
+<textarea name="command" id="f-command" {{inv .Errors "command"}} {{.Required "command"}} {{.Disabled "command"}} rows="3" spellcheck="false">{{.Command}}</textarea></label>{{with index .Errors "command"}}<span class="err" id="err-command">{{.}}</span>{{end}}</div>
+<label>Group <select name="group" id="f-group" aria-describedby="hint-group">{{range .GroupChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label><small class="hint" id="hint-group">The group this entry sits in</small>
+<label>Name of the new group, when you chose New group <input type="text" name="groupNew" id="f-groupNew"></label>
+<label>Description <input type="text" name="description" id="f-description" value="{{.Description}}"></label>
+<label>Hotkey (one letter or digit) <input type="text" name="key" id="f-key" {{desc .Errors "key" "hint-key"}} value="{{.Hotkey}}" maxlength="1"></label>{{with index .Errors "key"}}<span class="err" id="err-key">{{.}}</span>{{end}}<small class="hint" id="hint-key">One key that opens this entry from the menu</small>
+<label>User <input type="text" name="user" id="f-user" value="{{.User}}"></label>
+{{template "showInFields" .ShowIn}}
+<label for="f-context">Cluster</label><select name="context" id="f-context" aria-describedby="hint-context">{{range .ContextChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+<small class="hint" id="hint-context">Which cluster this entry forwards into. Show in decides where it is listed.</small>
+{{template "credFields" .Cred}}
+{{range .Other}}<p class="err">{{.}}</p>{{end}}
+{{end}}
+{{define "credFields"}}<fieldset class="group"{{if .Error}} aria-describedby="err-credential"{{end}}><legend>Credential {{template "info" (infoArgs "credential" "About Credential" "A credential says where deck reads a password or token when you open this entry. deck copies it to your clipboard for you to paste, and clears it after a while. The value is never stored in this file.")}}</legend>
+<small class="hint" id="hint-credential">Where the password or token is read from; the value is never stored here</small>
+<label>Credential is read from
+<select name="credSource" id="f-credSource" aria-describedby="hint-credential{{if .Error}} err-credential{{end}}">{{range .Sources}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+<label>Secret or service account namespace <input type="text" name="credNamespace" id="f-credNamespace" value="{{.Namespace}}"></label>
+<label>Secret or service account name <input type="text" name="credName" id="f-credName" value="{{.Name}}"></label>
+<label>Secret key <input type="text" name="credKey" id="f-credKey" value="{{.Key}}"></label>
+<label>Environment variable name <input type="text" name="credVariable" id="f-credVariable" value="{{.Variable}}"></label>
+<label>Credential command, one argument per line (needs your answer in the terminal)
+<textarea name="credCommand" id="f-credCommand" rows="2" spellcheck="false">{{.Command}}</textarea></label>
+{{if .Error}}<span class="err" id="err-credential">{{.Error}}</span>{{end}}
+</fieldset>{{end}}

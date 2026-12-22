@@ -1,0 +1,52 @@
+---
+title: kubectl deck
+---
+
+# kubectl deck
+
+[![Latest release](https://img.shields.io/github/v/release/kubemoot/kubectl-deck?sort=semver)](https://github.com/kubemoot/kubectl-deck/releases/latest) [![Build status](https://github.com/kubemoot/kubectl-deck/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/kubemoot/kubectl-deck/actions/workflows/ci.yaml?query=branch%3Amain) [![License: Apache 2.0](https://img.shields.io/github/license/kubemoot/kubectl-deck)](https://github.com/kubemoot/kubectl-deck/blob/main/LICENSE) [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/kubemoot/kubectl-deck?label=openssf%20scorecard)](https://scorecard.dev/viewer/?uri=github.com/kubemoot/kubectl-deck)
+<!-- OpenSSF Best Practices badge: add after registration at the public flip -->
+<!-- krew badge: add after the krew listing, if a badge that reads krew-index exists -->
+
+**Why deck.** A deck of dashboards: one menu for every web UI on your cluster, and short to type: kubectl deck.
+
+![A terminal runs kubectl deck. The menu lists Grafana and Headlamp in groups. The cursor moves to Headlamp and Enter opens it, and then the Headlamp interface appears in a browser. Back in the terminal, Enter on Grafana opens a Grafana dashboard in the browser.](assets/deck-demo.gif)
+
+## Quickstart
+
+```sh
+kubectl krew install deck
+kubectl deck
+```
+
+Pick an entry with the arrows and Enter, and the dashboard opens in your browser, signed in through the copied token
+when deck knows the login. You annotate and configure nothing: discovery works with zero setup through the
+built-in catalog, using only the access kubectl already has. A fresh install on an existing cluster writes no files.
+
+You can also install from the signed release binaries or from source: see [Install](install.md).
+
+## How the menu is organized
+
+Pages are tabs, pages hold groups, and groups hold entries. With no settings there is one page, All, and the groups
+come from the catalog.
+
+- **Favorites.** `*` marks the page's favorite. Ctrl+Enter or `o` opens it, whatever is selected.
+- **Settings.** `s` opens the settings page in your browser.
+- **Contexts.** `x` switches deck's own session to another kubeconfig context.
+
+More in [Usage](usage.md) and the [Settings reference](settings.md). The banner was made with the Text to ASCII Art
+Generator (TAAG) at <https://patorjk.com/software/taag/>, using TheDraw's Neon and Serpent Cyan fonts.
+
+## Documentation
+
+- [Install](install.md)
+- [Usage](usage.md)
+- [How deck finds dashboards](discovery.md): the catalog, annotations and your own entries
+- [Commands](commands.md)
+- [Settings reference](settings.md), with the [JSON Schema](settings.schema.json)
+- [Annotations reference](annotations.md)
+- [Platform notes](platforms.md)
+- [The direnv pattern](direnv.md)
+- [Troubleshooting](troubleshooting.md)
+- [Security](security.md)
+- [Roadmap](roadmap.md)

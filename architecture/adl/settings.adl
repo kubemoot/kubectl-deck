@@ -1,0 +1,36 @@
+# The settings page edits a file that can name commands deck runs, so nothing but the person, in the browser deck opened for them, may drive it.
+DEFINE COMPONENT settings-page
+DESCRIPTION The settings page is reachable only by the person who opened it
+# A page that can add a command to the settings file is a way to run code, so it needs the guard on every route.
+DEFINE PATH settings-package AS internal/settings
+DEFINE NAME guard-checks AS hostGuard sessionFor postProblem
+DEFINE ROUTE entry-route AS GET /s/{token}
+NEVER [settings-server-guarded] the settings page is reachable by anything but the person who opened it: it listens only through the loopback package, every route is registered through the guard that checks the Host, the session cookie, the Origin and the CSRF token, and only the one-time address skips the cookie
+NEVER [settings-server-guarded/listens-on-its-own] a settings source calls a listen function, or sets a server address
+NEVER [settings-server-guarded/registers-a-route-around-the-guard] a settings function other than the two registrars registers a route with Handle or HandleFunc
+NEVER [settings-server-guarded/second-entry-route] the route function registers a route that skips the session cookie other than the one-time address, or registers the one-time address a number of times other than once
+NEVER [settings-server-guarded/guard-skips-a-check] the guard, or a function it relies on, no longer calls one of its checks: the registrars call the guard and the Host check, the guard calls the Host check, the cookie lookup and the Origin and CSRF check, and the Host check calls the Host test
+NEVER [settings-server-guarded/server-skips-the-secure-handler] the settings package has other than one http server, that server's handler is not the secure wrapper, or the listener no longer comes from the loopback free-port function
+
+DEFINE COMPONENT settings-host
+DESCRIPTION The settings page shares no cookie host with a forwarded application
+# Cookies are shared across ports on one host, so a page on localhost and a forward on localhost would share a session.
+DEFINE PATH settings-host-sources AS internal/settings
+DEFINE NAME forward-host-functions AS loopback.URLHost loopback.Display
+NEVER [settings-host-not-forwards] the settings page shares a cookie host with a forwarded application: its address and Host allowlist are 127.0.0.1 only, never localhost, which is the host of the forwards
+NEVER [settings-host-not-forwards/names-localhost] a settings source has a string that names localhost
+NEVER [settings-host-not-forwards/builds-an-address-with-the-forward-host] a settings source calls one of the forward host functions
+NEVER [settings-host-not-forwards/never-uses-the-settings-host] no settings source calls the settings host function of the loopback package
+
+DEFINE COMPONENT settings-session-scope
+DESCRIPTION The settings session cookie is scoped to the settings server's random path, so no other page on 127.0.0.1 receives it
+# Any other program on the machine can listen on another port of 127.0.0.1, and a cookie sent to every path of the host would reach it.
+DEFINE PATH settings-cookie-sources AS internal/settings
+DEFINE NAME prefix-functions AS HasPrefix StripPrefix NotFound
+NEVER [settings-cookie-path-scoped] the settings session cookie is set outside the server's random path prefix or without HttpOnly and SameSite Strict: every cookie is a cookie literal whose path is the prefix, and the server serves only paths under that prefix
+NEVER [settings-cookie-path-scoped/cookie-path-is-not-the-prefix] a settings cookie literal sets no path, or a path that does not use the server's prefix
+NEVER [settings-cookie-path-scoped/cookie-not-http-only] a settings cookie literal does not set HttpOnly to true
+NEVER [settings-cookie-path-scoped/cookie-not-same-site-strict] a settings cookie literal does not set the SameSite strict mode
+NEVER [settings-cookie-path-scoped/cookie-set-from-a-variable] a settings source sets a cookie with something other than a cookie literal, so its fields cannot be read
+NEVER [settings-cookie-path-scoped/route-outside-the-prefix] the server's handler does not pass through the function that serves only the prefix
+NEVER [settings-cookie-path-scoped/prefix-not-enforced] the function that serves only the prefix does not call each of the prefix functions, so a path outside it would reach a route

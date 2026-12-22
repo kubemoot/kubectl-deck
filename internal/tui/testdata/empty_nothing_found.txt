@@ -1,0 +1,12 @@
+Context docker-desktop                        enter Open                 d Delete
+Cluster k.example                             ^↵ o Favorite              s Settings
+User                                          / Filter                   m Mouse on/off
+deck                                          ↑↓ j/k Select              ? Help
+K8s                                           J/K ⇧↑↓ Reorder            q Quit
+Page    Entries                               h Hide
+─ Entries [0]  ─────────────────────────────────────────────────────────────────────────────────────
+  No dashboards found on docker-desktop. Add an entry in settings (s), or install an app from the
+  catalog list in the README.
+
+
+

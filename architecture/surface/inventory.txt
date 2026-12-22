@@ -1,0 +1,28 @@
+command	deck
+command	deck clipboard-clear
+command	deck list
+command	deck open
+command	deck settings
+command	deck settings edit
+command	deck settings path
+command	deck settings validate
+command	deck version
+flag	deck	--context	
+flag	deck	--insecure-settings	
+flag	deck	--kubeconfig	
+flag	deck	--namespace	-n
+flag	deck	--no-banner	
+flag	deck	--no-browser	
+flag	deck	--no-color	
+flag	deck	--no-motion	
+flag	deck	--no-mouse	
+flag	deck	--settings	
+flag	deck clipboard-clear	--after	
+flag	deck clipboard-clear	--sha256	
+flag	deck list	--all	
+flag	deck list	--all-contexts	
+flag	deck list	--no-headers	
+flag	deck list	--output	-o
+flag	deck list	--page	
+flag	deck open	--favorite	
+flag	deck open	--page	

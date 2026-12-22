@@ -1,0 +1,13 @@
+Context docker-desktop                        enter Open                 d Delete
+Cluster k.example                             ^↵ o Favorite              s Settings
+User                                          / Filter                   m Mouse on/off
+deck                                          ↑↓ j/k Select              ? Help
+K8s                                           J/K ⇧↑↓ Reorder            q Quit
+Page    Entries                               h Hide
+─ Entries [0]  3 hidden, a to show  ────────────────────────────────────────────────────────────────
+  Nothing to show on docker-desktop.               │
+  - A, B and C are hidden; press a to show         │
+    hidden entries.                                │
+
+
+

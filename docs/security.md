@@ -1,0 +1,183 @@
+---
+title: Security
+---
+
+# Security
+
+kubectl deck handles three things that attackers want: your cluster access, the logins to your dashboards, and
+text that other people can write into your cluster. This page says what it defends, what it assumes, and what it
+cannot do. To report a problem, see [SECURITY.md](../SECURITY.md).
+
+## What deck is
+
+A local program that runs as you. It has the access your kubeconfig gives kubectl, and adds none. It has no server,
+no account, no telemetry and no network traffic of its own beyond two things, both named below: it talks to your Kubernetes API
+server, and your browser talks to the loopback address deck forwards. The link check, which colors a row's dot, sends
+one request to a link; by default (`settings.checkLinks` `own`) only to the entries in your settings file and to loopback
+addresses, and only when you set it to `all` to an address an annotation or the catalog named, which is a
+host someone else chose. `off` sends none. A page you open in your browser goes wherever that address
+points; deck makes no request to it after it hands the address over.
+
+## Assets
+
+- the credentials of your dashboards (passwords, tokens);
+- your kubeconfig and the cluster access it holds;
+- the commands deck can run for you, listed in your settings file;
+- the integrity of what you see in the menu and what the browser opens.
+
+## Threats
+
+| Threat | Example |
+|--------|---------|
+| Hostile cluster text | someone who can annotate an object puts a terminal escape sequence in a name, a link that is not a web address, or a credential reference to another team's Secret |
+| A malicious or mistaken annotation | an annotation names a Secret in another namespace to read it through you |
+| Another user on this machine | reads a lock file, a clipboard, or a listening port |
+| Another machine on your network | connects to a forwarded port |
+| Another program on this machine | reads the clipboard, or the process list |
+| Log and screen capture | a credential in a log, an error, a status line or a screenshot |
+| A tampered settings file | a command entry changed to run something else |
+| A tampered release | a modified binary |
+| A web page you visit, or another program on this machine, driving the settings page | a page that posts to deck's local settings server to add a command entry |
+| Another user on this machine reading a command line | the process list shows the arguments of the browser opener, so a one-time settings address passed to it is readable |
+| A hostile annotation aimed at an internal address, or used as a beacon | an annotation supplies a link to a cluster-internal or cloud metadata address, or to a server its author watches, and deck's link check requests it. By default (`settings.checkLinks` `"own"`) deck probes only the entries in your own file and loopback addresses; links from annotations and the catalog are probed only with `"all"`, and none with `"off"` |
+
+## Assumptions
+
+- The machine and your account are not compromised. A program running as you can already read your kubeconfig and
+  your clipboard, and deck cannot defend against it.
+- Your RBAC is meant to be what it says. deck neither widens nor checks it, and a failed read is shown as a failed read.
+- You trust the people who write your settings file. Anyone who can edit it can add a command that runs as you.
+
+## The settings file is trusted
+
+deck treats the settings file as code you wrote. It checks the file's mode and owner (a file others can write or
+another user owns is refused unless you pass `--insecure-settings`), and after that it does what the file says. A
+credential `source` in it, a `command` credential and an `env` credential can name anything you can read or run: a
+Secret in any namespace, a program, an environment variable of the deck process. An entry of kind `command` runs a
+program you list, with no shell. An override can set `kind`, `command`, `url`, `namespace`, `target` and `credential`
+on a discovered entry, so anyone who can edit the file can turn a dashboard in the menu into a different address or a
+different program. The built-in catalog and the annotations the cluster holds never supply a credential source other than
+a Secret or token in the object's own namespace, and the catalog supplies none at all. An annotation credential stays in its
+object's namespace even when an override changes the entry's namespace or target.
+
+## Protections
+
+- **Least privilege.** deck uses your kubeconfig as kubectl does. It lists object metadata first and fetches
+  only the annotated objects. It asks the API server whether you may list cluster-wide before it tries, and falls
+  back to the namespaces you can name.
+- **Untrusted cluster text.** Every string from the cluster or the file passes one sanitizer before it is drawn or
+  printed: control characters, terminal escape sequences, bidirectional overrides and zero-width characters are removed. The text
+  UI cannot even import the types that hold raw values; it draws cleaned rows only. Both output streams are
+  wrapped in the same filter.
+- **Annotation credentials stay in their namespace.** A credential in an annotation can name `secret:<name>/<key>`,
+  `token:<serviceaccount>` or `none`, always in the annotated object's own namespace. There is no syntax for another
+  namespace, a command or an environment variable.
+- **Credentials are handled in memory only.** A credential is a value that cannot be printed by accident: it prints
+  as `[redacted]` through every formatting, JSON and logging path. It is revealed in exactly one place, to copy it.
+  It is never logged, never in an error, a status line or a panic, never written to a file, and never put in the
+  environment. deck has no logging.
+- **Clipboard hygiene.** deck clears the clipboard after the configured time, but only if the clipboard still holds
+  what deck put there, compared by SHA-256, so it never erases something you copied since. The helper process gets
+  the fingerprint on standard input, not in its argument list. On Windows the entry is marked so Clipboard history
+  and cloud sync skip it.
+- **Loopback only.** A forward binds `127.0.0.1` and `::1` and nothing else. The single function that opens a listener lives in one
+  package, and a test fails the build if another package opens one, names a wildcard address, or lets the loopback
+  package name any address but those two. Pages open as `http://localhost:<port>`.
+- **No shell.** Programs start from an argument array. A `command` entry is not expanded, split or interpreted.
+  The only PowerShell calls are on WSL and run a fixed script, or an encoded command around an address deck has validated.
+- **Browser.** Only `http` and `https` addresses with a host open, with no shell.
+- **One context.** deck resolves your context once and identifies the cluster by API address and the `kube-system`
+  UID, so a `kubectl config use-context` in another terminal cannot make an entry open against another cluster
+  while you are looking at the first. deck shows a notice under its header when the current context moves away; the notice reads the kubeconfig for display only and never changes the pinned cluster.
+- **The settings file.** One package writes it, atomically, with mode `0600`, in a folder of mode `0700`. deck warns
+  when it is writable by others or owned by another user (`--insecure-settings` overrides, with a warning), serializes
+  writers with a lock file in the folder so two decks cannot lose each other's change, and validates the file against the schema before and after you edit it. The file
+  never holds a secret.
+- **Lock files.** They hold ports and names, no secrets, in a private folder, guarded by an OS file lock.
+- **Files deck writes.** Three kinds, in three folders, each with one writer: the settings file in
+  `$XDG_CONFIG_HOME/kubectl-deck`, the state file `state.json` (the page open last in each context, no secrets) in
+  `$XDG_STATE_HOME/kubectl-deck` (default `~/.local/state/kubectl-deck`), and the lock records in
+  `$XDG_RUNTIME_DIR/kubectl-deck`. A check fails the build if the writing packages name any other file.
+- **Releases.** Versions come from git tags. Each release has a keyless Sigstore signature on its checksum file and
+  SLSA build provenance. Dependencies and actions are pinned by digest and kept current by Renovate.
+
+The rules are in `architecture/adl/`, and each has a check that fails the build when code breaks it.
+
+## The settings page
+
+`kubectl deck settings` (and `s` in the text UI) runs a local web server that edits the settings file. The file
+can name commands deck runs, so a page that writes it is a path to code execution if anything but you can drive it.
+The protections, each with a test:
+
+| Threat | Protection |
+|--------|------------|
+| Another machine reaches the server | it listens on `127.0.0.1` only, on a random port, through the one loopback package; an architecture rule fails the build if the settings package opens a listener any other way |
+| A program or user on this machine opens the address | the address ends in a random 256-bit code that works once, then the server issues an HttpOnly, SameSite=Strict, Path=/ session cookie on a small 200 page that moves on to `/` by a meta refresh (a redirect would not carry the cookie: the address is opened from a `file://` launcher page, a cross-site initiator, and browsers withhold SameSite=Strict cookies from a navigation that starts there and from its redirects; the refresh starts a same-site navigation); with no valid cookie every route except that one answers 403 |
+| DNS rebinding: a hostile site resolves its name to `127.0.0.1` and reads the page | every request's `Host` must be exactly `127.0.0.1:<port>`, including the one-time address |
+| A cross-site request: a page you visit posts a form to the server | every POST needs an `Origin` equal to the page's own origin and a CSRF token tied to the session; SameSite=Strict keeps the cookie off cross-site requests; no CORS header is ever sent |
+| Script injection and framing | `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` on every response; the page has no inline script or style; templates escape every value; htmx is one pinned file inside the binary (its SHA-256 is checked by a test) and nothing loads from a network |
+| A command added through the page | adding or changing a command entry, a command in an override, or a credential read from a command or an environment variable is held as pending; the terminal that runs deck asks `Allow command for <name>: <argv>? [y/N]` and only `y` writes it; a POST alone never changes a command |
+| An invalid or partial write | each change is validated by the same code as `settings validate` and written atomically through the settings store, which keeps the mode and owner checks and the folder lock |
+| The JSON editor replaces the whole file | its Save checks the text with the same code as `settings validate`, sends a command or credential change through the same terminal answer as a form, and refuses when the file no longer has the fingerprint the page was drawn from (checked under the folder's lock, so a change made after the page is never overwritten); a file that cannot be read is shown as text and replaced only the same way |
+| Secrets on the page | the page shows only where a credential is read from; no value is read, logged or sent |
+| The one-time address on a command line | the browser is given a launcher file (`settings-*.html`, mode 0600, in `$XDG_RUNTIME_DIR/kubectl-deck`, or a private per-user temp folder where there is none), which holds a meta refresh and a link to the address; only `file://<path>` is an argument of the opener. The file is deleted when the address is redeemed, when it cannot be opened, and when the server stops. On WSL a Windows browser cannot read the Linux runtime folder, so the file goes in `kubectl-deck` under the Windows user's `%LOCALAPPDATA%` (reached through `/mnt/c`, whose Windows ACL admits only that user, SYSTEM and the administrators) and is opened through its Windows path with PowerShell; when that folder cannot be found (the Windows folder must already exist; deck makes only its own `kubectl-deck` folder in it, never a Linux folder under `/mnt/c`), deck prints the address in the terminal and starts no browser. A launcher file left behind, for example after a crash, is harmless: its address works once, and only until the server stops |
+| A save that sends an existing credential somewhere new | a change of `url`, `target`, `namespace` or `path` on an entry or override that has a credential, a change of a credential's source, namespace, name or key, and adding a credential to an entry, are held as pending like commands; the terminal's question shows the old and the new value |
+| The link check set to `all` | changing `checkLinks` to `all` is saved from the page without a question in the terminal. It sends a body-less HEAD to links a cluster annotation or the catalog named, never a credential, never a redirect followed, never a literal link-local or metadata address; it can make no change anywhere and reveals only that this machine can reach a host. A command or a credential move can run code or send a secret, which is why those wait for your answer; this setting does neither, and it is a setting you can turn off the same way |
+| A change allowed after the file moved | each pending change records the settings file's fingerprint, and allowing it refuses with "the settings changed since; review it again" when the file is different, checked under the file lock |
+| A save that drops fields | a browser save lays the posted fields over the existing entry, so context, order and every field the form does not post stay, and a credential cannot move to another cluster by omission |
+| A prompt that is cut off, or answered by accident | the terminal question is a modal that wraps all its text, ignores every key for 300 ms after it is first drawn and held keys, accepts only `y`, `n` and Esc, and ignores the mouse; every argument of a command is shown in quotes, so `sh -c "a b"` and `sh -c a b` read differently |
+| The settings cookie reaches a forwarded dashboard | a browser scopes a cookie by host and not by port, and SameSite does not separate ports, so a cookie set on `http://localhost:<p1>` would be sent to every forwarded application on `http://localhost:<p2>` and reach its backend. The settings page is therefore served on `http://127.0.0.1:<port>` only (the launcher, the redirect, the Host allowlist and the Origin check all use it), while forwards open on `localhost`; different hosts have separate cookie jars. The Host allowlist refuses `localhost:<port>` for the settings server, the cookie holds only URL-safe token characters, and the architecture rule `settings-host-not-forwards` fails the build if the settings package names localhost |
+| Another program on 127.0.0.1 receives the settings cookie | cookies ignore ports, so any other local web server on `127.0.0.1` would get a cookie scoped to `/`. The whole settings app, the redeem page, the pages, the static files and `/events`, is served under a random path prefix `/s-<128 random bits>/`, set fresh for each server. The cookie is `HttpOnly`, `SameSite=Strict`, named with a random suffix, and set with `Path=/s-<random>/`, which a browser sends only for requests under that path; every other path answers 404. The limit: a program you run on this machine can still read the port, guess nothing, but see your browser history or process list and reach the page, and it holds your account anyway. The guard (Host, cookie, Origin, CSRF) and the terminal confirmation for commands and credential moves are the defence there |
+| A forgotten server | it stops 10 seconds after the last page disconnects, a minute after launch when no page connects, when deck exits, and after two hours with no request as a safety net; the `/events` stream (at most 8 at a time, a ninth is answered 429) goes through the same guard (Host, session cookie) as every route |
+
+The architecture rule `settings-server-guarded` checks that every route is registered through the guard (Host, cookie,
+Origin, CSRF) and that only the one-time address skips the cookie. An attacker who already runs code as you can edit the
+settings file directly and is out of scope, as above.
+
+## The link check
+
+When the menu opens, and when you press `r`, deck checks each link entry once, so its dot can show whether it answers.
+By default the check covers only the entries in your own file and loopback addresses (`settings.checkLinks` is `"own"`). A link from an annotation or the catalog is an address someone else chose, and probing it tells that someone your machine is up and where it is, so those are probed only when you set `"checkLinks": "all"`; `"off"` probes nothing. Private ranges stay allowed for your own entries. The address of a link can come from a cluster annotation, so the check is deliberately small: one HEAD request (a 405 or
+501 answer counts as reachable), no body is fetched, no credential or cookie is sent, no redirect is followed, and it
+gives up after 3 seconds. It runs only for `http` and `https` addresses with no login in them, and it refuses a literal link-local address
+(`169.254.0.0/16`, `fe80::/10`) and the cloud metadata addresses (`169.254.169.254`, `fd00:ec2::254`). Only literal IPs are
+checked: no name is resolved for this, so a name that points at such an address is not caught. It cannot be turned into a
+read of an internal service, because it never returns more than the status code, but a hostile annotation can still make
+your machine send one HEAD request to an address it names; read an entry you do not recognize before you trust its dot.
+
+When the HEAD fails only because the certificate cannot be verified (a self-signed or private certificate), deck sends one more HEAD with verification off, purely to tell "answers, certificate not trusted here" from "no answer". That request carries nothing, its response is closed unread, and it is never used to open a page: opening hands the address to your browser, which verifies the certificate itself. It follows the same address rules as the first request.
+
+## Remaining risks
+
+These are not fixed by deck. You can reduce them.
+
+| Risk | Where | What you can do |
+|------|-------|-----------------|
+| Other programs read the clipboard while the credential is on it | Linux, macOS, WSL (no concealed marker exists on these; only Windows has one) | keep the clear time short; do not run clipboard managers that keep history; use a `command` credential and a password manager's own autofill |
+| Clipboard history keeps the credential | any clipboard manager you install | exclude your browser and terminal from it, or turn it off |
+| Any local program running as you can read the clipboard | all | the same as above; deck cannot stop a program you run |
+| Another local user can connect to a forwarded port | multi-user machines | deck binds loopback, which every local user can reach. On a shared machine, do not forward a dashboard that you would not leave open |
+| The dashboard itself is plain HTTP on loopback | all | the traffic does not leave your machine; use the dashboard's own login |
+| A password in the process list | `command` credentials | deck passes no credential as an argument; your own command may |
+| The first moment of a pasted credential in your browser | all | the browser holds it as any password field does |
+| An attacker who can edit your settings file | all | keep it mode `0600`; keep it out of shared folders; review it after `settings edit` |
+| A cluster admin who sets an annotation | all | deck shows exactly what it will forward and open, and refuses forms it does not allow; read a name you do not recognize before you open it |
+| An annotation href entry opens any web site | all | an entry made from an annotation can point at any `http` or `https` address a cluster admin chose, not only your cluster. Check the entry's name and its link before you open it: the menu's detail line shows the full address, and a path that would change the host is refused. A credential annotation reaches only a Secret in the object's own namespace |
+| A minted ServiceAccount token cannot be revoked before it expires | `token` credentials | deck caps the lifetime at 24 hours (default 1 hour); use the shortest that works |
+| RBAC lets you read a Secret you did not mean to expose to your clipboard | all | tighten RBAC; deck reads only what you point it at |
+
+## What deck does not do
+
+It does not store credentials, ask the cluster for more access than you have, keep a daemon running, contact any
+service other than your API server, the links the link check is set to probe (see What deck is) and the browser you
+choose, or follow a context change while it runs.
+
+## Operator actions
+
+- Install from a signed release archive, and verify `checksums.txt` with cosign before you trust a binary.
+- Set RBAC so people can read only the Secrets of dashboards they may open. Annotate only objects you mean to list.
+- Keep `$XDG_RUNTIME_DIR` private (the default on systemd systems), and your settings folder mode `0700`.
+- On Linux and macOS, switch off clipboard history for the apps you copy credentials into, and keep
+  `clipboardClear` short.
+- Review the `command` entries of any settings file you receive before you use it.
+- Update when a release lists a security fix.

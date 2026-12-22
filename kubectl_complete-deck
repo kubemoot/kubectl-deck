@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# kubectl runs kubectl_complete-<plugin> to complete "kubectl deck <Tab>". It asks the plugin
+# for the words with Cobra's hidden __complete command and passes the answer through.
+exec kubectl-deck __complete "$@"

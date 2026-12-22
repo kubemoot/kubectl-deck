@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{.Title}} - kubectl deck settings</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyCacheSize":0,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true,"error":false},{"code":"[45]..","swap":false,"error":true},{"code":"...","swap":true}]}'>
+<link rel="stylesheet" href="/static/deck.css">
+<script src="/static/htmx.min.js"></script>
+<script src="/static/deck.js" defer></script>
+<script src="/static/events.js" defer></script>
+</head>
+<body data-csrf="{{.CSRF}}">
+<a class="skip" href="#content">Skip to content</a>
+<div id="app" hx-target="#content" hx-select="#content" hx-select-oob="#nav" hx-swap="outerHTML">
+<header id="masthead"><p class="brand">kubectl deck settings</p></header>
+<nav id="nav" aria-label="Settings">
+<ul>
+{{range .Nav}}<li><a href="{{.Href}}" hx-get="{{.Href}}" hx-push-url="true"{{if .Current}} class="current" aria-current="page"{{end}}>{{.Label}}</a></li>
+{{end}}</ul>
+</nav>
+<main id="content">
+<h2 id="page-title" tabindex="-1">{{.Title}}</h2>
+<p class="note">This page edits {{.Path}}. Secrets are never shown here, only where they are read from. {{template "info" (infoArgs "saving" "About saving" .SaveText)}}</p>
+{{if .View}}{{template "viewPicker" .}}{{end}}
+{{if .Message}}<p class="ok" id="message">{{.Message}}</p>{{end}}
+{{if .ErrorList}}<div id="error-summary" class="err-summary" role="alert" tabindex="-1"><h3>Please fix these before saving</h3><ul>{{range .ErrorList}}<li><a href="#{{.ID}}">{{.Label}}: {{.Message}}</a></li>{{end}}</ul></div>{{end}}
+{{range .General}}<p class="err" role="alert">{{.}}</p>{{end}}
+{{if .PendingWaiting}}<div class="warn" id="pending-note"><strong id="pending-title">Waiting for the terminal</strong>
+<p>These changes run a command or read a credential from a command or the environment. They take effect when you allow them in the terminal where deck runs.</p>
+<ul id="pending-list">{{range .Pending}}{{if .Waiting}}<li data-name="{{.Name}}">{{.Name}}: {{.Command}} ({{.State}})</li>{{end}}{{end}}</ul></div>{{end}}
+{{if eq .Cat "pages"}}{{template "list" .}}
+<div class="detail">{{with .Page}}
+{{template "formStart" (formArgs $ "/pages/save" "" "" $.Was)}}
+{{template "pageFields" .}}
+{{template "formClose"}}
+{{template "pageGroups" .}}
+{{template "linkedBar" (formArgs $ "" "" "" $.Was)}}
+{{else}}<p class="note">Select a page, or add one.</p>{{end}}</div>
+{{else if eq .Cat "groups"}}{{template "list" .}}
+<div class="detail">{{with .Group}}
+{{template "formStart" (formArgs $ "/groups/save" "" "" $.Was)}}
+{{template "groupFields" .}}
+{{template "formClose"}}
+{{template "groupEntries" .}}
+{{template "linkedBar" (formArgs $ "" "" "" $.Was)}}
+{{else}}<p class="note">Select a group, or add one.</p>{{end}}</div>
+{{else if eq .Cat "entries"}}{{template "list" .}}
+<div class="detail">{{if .AddDisc}}{{template "addDiscovered" .}}{{else}}{{with .Entry}}
+{{if and $.IsNew (not .After)}}<p class="alt"><a href="/entries?add=discovered" hx-get="/entries?add=discovered" hx-push-url="true">or add a discovered dashboard to a group</a></p>{{end}}
+{{template "formStart" (formArgs $ "/entries/save" "" "" $.Was)}}
+{{template "entryFields" .}}
+{{template "formEnd" (formArgs $ "" "" "" $.Was)}}
+{{else}}<p class="note">Select an entry, or add one.</p>{{end}}{{end}}</div>
+{{else if eq .Cat "json"}}{{template "jsonPage" .}}
+{{else if eq .Cat "discovered"}}<p class="note">These came from the cluster and the catalog. An override changes how one looks and opens, in this file, without touching the original.</p>
+{{template "list" .}}
+<div class="detail">{{with .Override}}
+{{template "formStart" (formArgs $ "/overrides/save" "/overrides/delete" "Remove override" (was .))}}
+<input type="hidden" name="name" value="{{.Name}}">
+<h3>Override of {{.Name}}</h3>
+{{with .Note}}<p class="card-note">{{.}}</p>{{end}}
+<label>Rename <input type="text" id="f-rename" name="rename" value="{{.Rename}}"></label>
+<label>Description <input type="text" name="description" value="{{.Description}}"></label>
+<label>Group <select name="group" id="f-group">{{range .GroupChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+<label>Name of the new group, when you chose New group <input type="text" name="groupNew" id="f-groupNew"></label>
+<label>Local port <input type="number" name="localPort" id="f-localPort"{{if .LocalPort}} value="{{.LocalPort}}"{{end}}></label>
+<label>Path <input type="text" name="path" id="f-path" value="{{.Path}}"></label>
+<label>Hotkey (one letter or digit) <input type="text" name="key" value="{{.Hotkey}}" maxlength="1"></label>
+{{template "showInFields" .ShowIn}}
+{{template "credFields" .Cred}}
+{{range .Errors}}<p class="err">{{.}}</p>{{end}}
+{{template "formEnd" (formArgs $ "" "/overrides/delete" "Remove override" (was .))}}
+{{else}}<p class="note">Nothing was discovered.</p>{{end}}</div>
+{{else if eq .Cat "appearance"}}
+<form class="edit auto" method="post" action="/settings" hx-post="/settings" hx-trigger="change" hx-swap="outerHTML" hx-target="#content" hx-select="#content">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="cat" value="appearance">
+<div class="fields"><fieldset class="group"><legend>Text UI</legend>
+<input type="hidden" name="mouse" value="off"><label class="check"><input type="checkbox" id="mouse" name="mouse" value="on"{{if .Mouse}} checked{{end}}> Mouse in the text UI</label>
+<p class="note">Applies at once.</p>
+<noscript><button type="submit">Save</button></noscript>
+</fieldset></div></form>
+<form class="edit" method="post" action="/settings" hx-post="/settings" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="cat" value="appearance">
+<div class="fields">
+<fieldset class="group"><legend>Banner {{template "info" (infoArgs "banner" "About the banner" "The banner is the picture at the top of the text menu. Choose deck for the built-in one, paste your own art, or choose None. A terminal under 24 rows hides it anyway. Save changes to apply the banner.")}}</legend>
+<label for="bannerMode">Banner</label>
+<select id="bannerMode" name="bannerMode" {{inv .Errors "banner"}}>
+{{range .BannerModes}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+</select>
+{{with index .Errors "banner"}}<span class="err" id="err-banner">{{.}}</span>{{end}}
+<label for="art">Pasted art (used when the banner is set to "pasted art")</label>
+<textarea id="art" name="art" aria-describedby="hint-art" rows="6" spellcheck="false" hx-post="/banner/preview" hx-trigger="input changed delay:300ms, load" hx-target="#preview" hx-select="unset" hx-select-oob="unset" hx-swap="innerHTML" hx-include="[name=bannerColor]">{{.Art}}</textarea>
+<label for="bannerColor">Banner color for plain art (a name such as red or bright-cyan, or 0 to 255)</label>
+<input type="text" id="bannerColor" name="bannerColor" value="{{.BannerColor}}" {{inv .Errors "bannerColor"}}>
+{{with index .Errors "bannerColor"}}<span class="err" id="err-bannerColor">{{.}}</span>{{end}}
+<label for="bannerLink">Banner link</label>
+<input type="text" id="bannerLink" name="bannerLink" value="{{.BannerLink}}" aria-describedby="hint-link" placeholder="https://github.com/kubemoot/kubectl-deck#readme" {{inv .Errors "bannerLink"}}>
+{{with index .Errors "bannerLink"}}<span class="err" id="err-bannerLink">{{.}}</span>{{end}}
+<small class="hint" id="hint-link">The address a click on the banner art opens. Empty opens deck's README. The version line always opens the releases page.</small>
+<p class="hint" id="hint-art">Make one at the Text to ASCII Art Generator (TAAG), <a href="https://patorjk.com/software/taag/" target="_blank" rel="noopener noreferrer">https://patorjk.com/software/taag/</a> : type deck, pick a font, then paste the result here. deck never contacts the site.</p>
+<div id="preview"></div>
+</fieldset>
+{{template "formEnd" (formArgs $ "" "" "" "")}}
+{{else}}
+<form class="edit auto" method="post" action="/settings" hx-post="/settings" hx-trigger="change" hx-swap="outerHTML" hx-target="#content" hx-select="#content">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="cat" value="discovery">
+<div class="fields">
+<fieldset class="group"><legend>Discovery</legend>
+<input type="hidden" name="catalog" value="off"><label class="check"><input type="checkbox" id="catalog" name="catalog" value="on"{{if .Catalog}} checked{{end}}> Search the catalog of well-known dashboards</label>
+<p class="note">With this off, deck lists only what the cluster's annotations and this file give. Applies at once.</p>
+<label for="checkLinks">Check links for the dot</label>
+<select id="checkLinks" name="checkLinks">
+<option value="own"{{if eq .CheckLinks "own"}} selected{{end}}>Only my own entries and loopback addresses</option>
+<option value="all"{{if eq .CheckLinks "all"}} selected{{end}}>Every link, including those from annotations and the catalog</option>
+<option value="off"{{if eq .CheckLinks "off"}} selected{{end}}>None</option>
+</select>
+<p class="note">A link from a cluster is an address someone else chose; checking it sends that address one request from this machine. Applies at once.</p>
+<noscript><button type="submit">Save</button></noscript>
+</fieldset>
+</div>
+</form>
+{{end}}
+</main>
+</div>
+<output id="live" class="sr-only" aria-live="polite" aria-atomic="true"></output>
+</body>
+</html>
+{{define "list"}}<div class="items">
+{{if .NewHref}}<a class="new" href="{{.NewHref}}" hx-get="{{.NewHref}}" hx-push-url="true">+ New</a>{{end}}
+<ul>{{range .Items}}{{if .Waiting}}<li class="waiting"><span>{{.Label}}</span><small>{{.Sub}}</small></li>{{else}}<li{{if .Current}} class="cur"{{end}}><a href="{{.Href}}" hx-get="{{.Href}}" hx-push-url="true"{{if .Current}} class="current" aria-current="true"{{end}}><span>{{.Label}}</span>{{if .Sub}}<small>{{.Sub}}</small>{{end}}</a>{{if .Acts}}{{template "pageActs" .Acts}}{{else if .DupHref}} <a class="dup" href="{{.DupHref}}" hx-get="{{.DupHref}}" hx-push-url="true" aria-label="Duplicate {{.Label}}">Duplicate</a>{{end}}</li>{{end}}
+{{else}}<li class="note">Nothing here yet.</li>{{end}}</ul>
+</div>{{end}}
+{{define "pageActs"}}<fieldset class="acts" aria-label="Actions for {{.Label}}">
+{{range .Stars}}<button type="button" class="act star" aria-pressed="{{if .On}}true{{else}}false{{end}}" aria-label="Make {{$.Label}} the favorite of {{.Page}}" title="Favorite of {{.Page}}" hx-post="/favorite/toggle" hx-vals="{{.Vals}}"{{if .Focus}} data-refocus{{end}}><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" fill="{{if .On}}currentColor{{else}}none{{end}}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>{{end}}
+{{if .EditHref}}<button type="button" class="act" aria-label="Edit {{.Label}}" title="Edit" hx-get="{{.EditHref}}" hx-push-url="true"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>{{end}}
+{{if .RenameHref}}<button type="button" class="act" aria-label="Rename {{.Label}}" title="Rename" hx-get="{{.RenameHref}}" hx-push-url="true"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>{{end}}
+<button type="button" class="act" aria-label="Duplicate {{.Label}}" title="{{if .DupTitle}}{{.DupTitle}}{{else}}Duplicate{{end}}" hx-get="{{.DupHref}}" hx-push-url="true"{{if eq .Focus "dup"}} data-refocus{{end}}><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+{{if not .NoMove}}<button type="button" class="act" aria-label="Move {{.Label}} up" title="Move up"{{if .First}} aria-disabled="true"{{else}} hx-post="{{.MoveURL}}" hx-vals="{{.VUp}}"{{end}} data-dir="up"{{if eq .Focus "up"}} data-refocus{{end}}><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+<button type="button" class="act" aria-label="Move {{.Label}} down" title="Move down"{{if .Last}} aria-disabled="true"{{else}} hx-post="{{.MoveURL}}" hx-vals="{{.VDown}}"{{end}} data-dir="down"{{if eq .Focus "down"}} data-refocus{{end}}><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>{{end}}
+{{if not .NoDelete}}<button type="button" class="act danger" aria-label="Delete {{.Label}}" title="Delete" hx-post="{{.DelURL}}" hx-vals="{{.Vals}}" hx-confirm="{{if .DelConfirm}}{{.DelConfirm}}{{else}}Delete {{.Noun}}: {{.Label}}?{{end}}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>{{end}}
+{{if .HideURL}}<button type="button" class="act" aria-label="{{.HideWord}} {{.Label}}" title="{{.HideWord}}" hx-post="{{.HideURL}}" hx-vals="{{.Vals}}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>{{if eq .HideWord "Hide"}}<path d="M4 4l16 16" stroke="currentColor" stroke-width="2"/>{{end}}</svg></button>{{end}}
+</fieldset>{{end}}
+{{define "formStart"}}<form id="editform" class="edit" method="post" action="{{.Save}}" hx-post="{{.Save}}" novalidate>
+<input type="hidden" name="csrf" value="{{.View.CSRF}}"><input type="hidden" name="was" value="{{.Was}}">
+<div class="fields">{{end}}
+{{define "formEnd"}}</div>
+<div class="bar">
+<button type="submit" class="primary">Save changes</button>
+<button type="button" data-discard-form>Discard changes</button>
+{{if and .Was .Delete}}<button type="submit" class="danger" formaction="{{.Delete}}" hx-post="{{.Delete}}" hx-confirm="{{.DeleteLabel}}: {{.Was}}?">{{.DeleteLabel}}</button>{{end}}
+</div>
+</form>{{end}}
+{{define "formClose"}}</div>
+</form>{{end}}
+{{define "linkedBar"}}<div class="bar">
+<button type="submit" class="primary" form="editform">Save changes</button>
+<button type="button" form="editform" data-discard-form>Discard changes</button>
+</div>{{end}}
+{{define "pageFields"}}
+{{if .After}}<input type="hidden" name="after" value="{{.After}}">{{end}}
+<label>Name <input type="text" name="name" id="f-name" value="{{.Name}}"></label>
+{{template "showInFields" .ShowIn}}
+<label>Favorite <select name="favorite" id="f-favorite" aria-describedby="hint-favorite" hx-post="/pages/preview" hx-trigger="change" hx-target="#page-preview" hx-select="unset" hx-select-oob="unset" hx-swap="innerHTML" hx-include="closest form">{{range .FavoriteChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+<p class="hint" id="hint-favorite">The entry Ctrl+Enter, Shift+Enter or o opens on this page, whatever is selected. It is the entry as the menu names it, and it stays set when the entry is not on the page right now.</p>
+<p id="page-preview" class="note" hx-post="/pages/preview" hx-trigger="load" hx-target="#page-preview" hx-select="unset" hx-select-oob="unset" hx-swap="innerHTML" hx-include="closest form">No groups yet, so this page shows nothing</p>
+{{range .Errors}}<p class="err">{{.}}</p>{{end}}
+{{end}}
+{{define "pageGroups"}}{{if .Saved}}<section class="card" aria-labelledby="pg-h"><p class="card-note">Changes here apply at once</p><h3 id="pg-h">Groups on this page {{template "info" (infoArgs "pagegroups" "About the groups of a page" "A page shows its groups in this order, each with its entries in the group's own order. Adding a group here changes the page at once; the group and its entries are the same everywhere it is listed.")}}</h3>
+<ol class="rows" id="pg-rows">{{range .Groups}}<li><span>{{.Name}} <small>{{.Sub}}</small></span> <fieldset class="acts" aria-label="Actions for the group {{.Name}}">
+<button type="button" class="act" aria-label="Move {{.Name}} up" title="Move up"{{if .First}} aria-disabled="true"{{else}} hx-post="/pages/groups/move" hx-vals="{{.VUp}}"{{end}} data-dir="up"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+<button type="button" class="act" aria-label="Move {{.Name}} down" title="Move down"{{if .Last}} aria-disabled="true"{{else}} hx-post="/pages/groups/move" hx-vals="{{.VDown}}"{{end}} data-dir="down"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+<button type="button" class="act danger" aria-label="Remove {{.Name}} from this page" title="Remove from this page" hx-post="/pages/groups/remove" hx-vals="{{.VRemove}}" hx-confirm="Remove the group {{.Name}} from this page? The group and its entries stay."><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></fieldset></li>
+{{else}}<li class="note">This page lists no groups yet.</li>{{end}}</ol>
+<form class="inline" hx-post="/pages/groups/add" method="post" action="/pages/groups/add"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="page" value="{{.Name}}">
+<label for="pg-add-group">Add group</label><select name="group" id="pg-add-group">{{range .AddChoices}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
+<label for="pg-add-new">Name of the new group</label><input type="text" name="groupNew" id="pg-add-new">
+<button type="submit" id="pg-add">Add group</button></form></section>{{else}}<p class="note">Save the page, then add its groups.</p>{{end}}{{end}}
+{{define "groupFields"}}
+{{if .After}}<input type="hidden" name="after" value="{{.After}}">{{end}}
+<label>Name <input type="text" name="name" id="f-gname" value="{{.Name}}" aria-describedby="hint-gname"></label>
+<small class="hint" id="hint-gname">Renaming updates the pages that list the group and every entry in it, in one save.</small>
+{{if .Saved}}<p class="note">On pages: {{if .Pages}}{{range $i, $p := .Pages}}{{if $i}}, {{end}}{{$p}}{{end}}{{else}}none{{end}}</p>{{end}}
+{{range .Errors}}<p class="err">{{.}}</p>{{end}}
+{{end}}
+{{define "groupEntries"}}{{if .Saved}}<section class="card" aria-labelledby="ge-h"><p class="card-note">Changes here apply at once</p><h3 id="ge-h">Entries in this group</h3>
+<ol class="rows" id="ge-rows">{{range .Rows}}<li><span>{{.Name}}</span> <fieldset class="acts" aria-label="Actions for {{.Name}}">
+<button type="button" class="act" aria-label="Move {{.Name}} up" title="Move up"{{if .First}} aria-disabled="true"{{else}} hx-post="/groups/entries/move" hx-vals="{{.VUp}}"{{end}} data-dir="up"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+<button type="button" class="act" aria-label="Move {{.Name}} down" title="Move down"{{if .Last}} aria-disabled="true"{{else}} hx-post="/groups/entries/move" hx-vals="{{.VDown}}"{{end}} data-dir="down"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+<button type="button" class="act danger" aria-label="Remove {{.Name}} from this group" title="Remove (the entry goes to Other)" hx-post="/groups/entries/remove" hx-vals="{{.VRemove}}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></fieldset></li>
+{{else}}<li class="note">This group has no entries.</li>{{end}}</ol>
+<form class="inline" hx-post="/groups/entries/add" method="post" action="/groups/entries/add" hx-confirm="Add the ticked entries to {{.Name}}? Each one leaves the group named beside it."><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="group" value="{{.Name}}">
+<fieldset class="sub"><legend>Add entries</legend>
+<label for="gadd-find">Filter the entries</label><input type="search" id="gadd-find" data-filter-list="gadd-list">
+<div class="checks" id="gadd-list">{{range .Add}}<label class="check"><input type="checkbox" name="entries" value="{{.Value}}"> {{.Label}}</label>{{else}}<span class="note">No other entries.</span>{{end}}</div>
+<button type="submit" id="ge-add">Add entries</button></fieldset></form></section>{{end}}{{end}}
+{{define "addDiscovered"}}<form class="edit" method="post" action="/entries/add-discovered" hx-post="/entries/add-discovered"><input type="hidden" name="csrf" value="{{$.CSRF}}"><fieldset class="group"><legend>Add discovered dashboards to a group</legend>
+{{with .AddDisc}}<label>Group <select name="group">{{range .Groups}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}<option value="{{.NewValue}}">New group...</option></select></label>
+<label>Name of the new group <input type="text" name="groupNew"></label>
+<label for="disc-find">Filter the dashboards</label><input type="search" id="disc-find" data-filter-list="disc-list">
+<div class="checks" id="disc-list">{{range .Dashboards}}<label class="check"><input type="checkbox" name="entries" value="{{.Value}}"> {{.Label}}</label>{{else}}<span class="note">Nothing was discovered.</span>{{end}}</div>{{end}}
+<button type="submit" class="primary">Add to the group</button> <a class="button" href="/entries" hx-get="/entries" hx-push-url="true">Cancel</a></fieldset></form>{{end}}
+{{define "showInFields"}}{{$only := .Only}}<fieldset class="group sub showin" id="f-showIn" tabindex="-1"><legend>Show in {{template "info" (infoArgs "showin" "About Show in" "Show in: which clusters list this entry. All contexts lists it everywhere; Only these contexts lists it only while deck is in one of them. This is not the cluster the entry forwards into: the Cluster field of an entry names that.")}}</legend>
+<label class="check"><input type="radio" name="showMode" value="all"{{if not $only}} checked{{end}}> All contexts</label>
+<label class="check"><input type="radio" name="showMode" value="only"{{if $only}} checked{{end}}> Only these contexts</label>
+<div class="checks">{{range .Choices}}<label class="check"><input type="checkbox" name="showIn" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if not $only}} disabled{{end}}> {{.Name}}{{if .Missing}} (not in your kubeconfig){{end}}</label>
+{{end}}</div>
+</fieldset>{{end}}
+{{define "viewPicker"}}<form class="edit auto" method="post" action="/view" hx-post="/view" hx-trigger="change" hx-swap="outerHTML" hx-target="#content" hx-select="#content">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="cat" value="{{.Cat}}"><input type="hidden" name="item" value="{{.ItemName}}">
+<label class="check" for="view">Viewing <select id="view" name="view">{{range .View.Contexts}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+<span class="note">Lists and previews are for this context; items marked "not shown here" are hidden in it. This changes only what you see.</span>
+<noscript><button type="submit">View</button></noscript>
+</form>{{end}}
+{{define "info"}}<button type="button" class="info" aria-expanded="false" aria-controls="info-{{.ID}}" aria-label="{{.Label}}"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.75" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="4.9" r="1" fill="currentColor"/><path d="M8 7.4v4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button><span class="infotext" id="info-{{.ID}}" hidden>{{.Text}}</span>{{end}}
+{{define "jsonPage"}}<div class="detail json-page">
+<p class="note" id="json-help">This is the whole settings file. It holds only references to secrets, never their values, so nothing is hidden here. It is checked as you type; Save changes is off while there are problems. A command or a credential read by a command or the environment still needs your answer in the terminal.
+Tab inserts two spaces. To leave the editor with the keyboard press Escape, then Tab (Shift+Tab always leaves).</p>
+<form class="edit" method="post" action="/json/save" hx-post="/json/save">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="fingerprint" value="{{.JSON.Fingerprint}}">
+{{template "jsonBody" (jsonData .JSON .CSRF)}}
+</form></div>{{end}}
+{{define "jsonBody"}}<div id="json-body">
+<div id="json-editor" class="jsoned"><div class="gutter" aria-hidden="true"></div><div class="stack"><pre class="hl" aria-hidden="true"><code></code></pre><textarea id="json-text" name="text" rows="26" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="settings.json" aria-describedby="json-help" hx-post="/json/check" hx-trigger="input delay:400ms" hx-target="#json-status" hx-swap="outerHTML" hx-select="unset" hx-select-oob="unset" hx-include="closest form">
+{{.J.Text}}</textarea></div></div>
+{{template "jsonStatus" .}}
+</div>{{end}}
+{{define "jsonStatus"}}<div id="json-status" data-summary="{{.J.Summary}}">
+{{if .J.Problems}}<div class="err-summary" id="json-errors"><h3>{{len .J.Problems}} to fix before saving</h3><ul>{{range .J.Problems}}<li><a href="#json-text"{{if .Line}} data-line="{{.Line}}"{{end}}>{{.Label}}</a></li>{{end}}</ul></div>{{else}}<p class="ok">No problems found.</p>{{end}}
+<div class="bar">
+<button type="submit" class="primary"{{if .J.Problems}} disabled{{end}}>Save changes</button>
+<button type="button" hx-post="/json/format" hx-target="#json-body" hx-swap="outerHTML" hx-select="unset" hx-select-oob="unset" hx-include="closest form" data-format>Format</button>
+<button type="button" data-discard-form>Discard changes</button>
+</div>
+</div>{{end}}

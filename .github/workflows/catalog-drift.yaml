@@ -1,0 +1,67 @@
+# Weekly check that every catalog row still finds its Service in what its chart or manifest renders today. A row that
+# drifted fails the run and opens (or updates) one issue. The same check runs locally with `make catalog-drift`.
+name: Catalog drift
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: catalog-drift
+    timeout-minutes: 30
+    runs-on: homelab-runners
+    permissions:
+      contents: read
+      issues: write
+    env:
+      HELM_VERSION: v4.3.3
+      # The checksum of helm-v4.3.3-linux-amd64.tar.gz, published at https://get.helm.sh/.
+      HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      # helm is pinned by version and by checksum: the download is refused when the bytes differ.
+      - name: Install helm
+        run: |
+          set -euo pipefail
+          curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tar.gz" | sha256sum -c -
+          tar -xzf helm.tar.gz --strip-components=1 linux-amd64/helm
+          install -m 0755 helm "$RUNNER_TEMP/helm"
+          rm -f helm helm.tar.gz
+          echo "HELM=$RUNNER_TEMP/helm" >> "$GITHUB_ENV"
+
+      - name: Check every row against its chart
+        id: drift
+        continue-on-error: true
+        run: make catalog-drift HELM="$HELM" REPORT="$RUNNER_TEMP/catalog-drift.md"
+
+      - name: Open or update the issue
+        if: steps.drift.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/catalog-drift-issue.sh "$RUNNER_TEMP/catalog-drift.md"
+
+      - name: Comment on and close the open issue when no row drifted
+        if: steps.drift.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/catalog-drift-issue.sh --no-drift
+
+      - name: Fail when a row drifted
+        if: steps.drift.outcome == 'failure'
+        run: exit 1

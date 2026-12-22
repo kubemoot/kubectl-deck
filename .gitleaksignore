@@ -1,0 +1,2 @@
+# gitleaks findings reviewed as test fixtures and constants, none a credential (public-safety, Staging).
+# One fingerprint per line: COMMIT:FILE:RULE:LINE.

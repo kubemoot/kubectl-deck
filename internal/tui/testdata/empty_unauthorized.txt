@@ -1,0 +1,14 @@
+Context docker-desktop                        enter Open                 d Delete
+Cluster k.example                             ^↵ o Favorite              s Settings
+User                                          / Filter                   m Mouse on/off
+deck                                          ↑↓ j/k Select              ? Help
+K8s                                           J/K ⇧↑↓ Reorder            q Quit
+Page    Entries                               h Hide
+─ Entries [0]  ─────────────────────────────────────────────────────────────────────────────────────
+  note: the cluster refused your credentials (Unauthorized), so discovery found nothing. kubectl fai
+  Nothing to show on docker-desktop.
+  - The cluster refused your credentials (Unauthorized), so discovery found nothing. kubectl fails
+    the same way; renew this context's credentials
+
+
+

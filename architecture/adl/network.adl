@@ -1,0 +1,31 @@
+# Where deck listens, and what it writes to disk.
+DEFINE COMPONENT network-exposure
+DESCRIPTION A forwarded dashboard is reachable from this machine only
+# A port bound to every interface would put a cluster dashboard on the office network.
+DEFINE PATH loopback-package AS internal/loopback
+DEFINE PATH forward-file AS internal/forward/spdy.go
+DEFINE NAME wildcard-addresses AS 0.0.0.0 :: [::]
+DEFINE NAME loopback-addresses AS 127.0.0.1 ::1
+NEVER [listeners-bind-loopback-only] a listener binds a non-loopback address: only the loopback package opens one, no source names a wildcard address, and the forwarder listens on the loopback hosts
+NEVER [listeners-bind-loopback-only/listens-outside-the-loopback-package] a source outside the loopback package opens a listener or uses a listen settings
+NEVER [listeners-bind-loopback-only/listens-through-an-aliased-import] a source outside the loopback package imports net, tls or http under another name and opens a listener through that name
+NEVER [listeners-bind-loopback-only/names-a-wildcard-address] a source outside the loopback package names a wildcard address as a string: the loopback package is judged only by loopback-names-another-address, never by this case
+NEVER [listeners-bind-loopback-only/forwarder-skips-the-loopback-hosts] the forward call itself does not pass the loopback hosts: naming them elsewhere in the forward file does not count
+NEVER [listeners-bind-loopback-only/loopback-names-another-address] the loopback package names an address that is not one of the loopback addresses, a wildcard address included, or an empty host with a port such as :8080, which binds every address, or stops naming one of them
+
+DEFINE COMPONENT file-ownership
+DESCRIPTION Deck keeps three kinds of file in three folders, each with one writer
+# One writer per file means a save can be locked, validated and made atomic in one place.
+DEFINE PATH file-writers AS internal/config internal/lock
+DEFINE PATH lock-package AS internal/lock
+DEFINE NAME write-functions AS os.WriteFile os.Create os.OpenFile os.Rename os.CreateTemp ioutil.WriteFile os.Truncate
+DEFINE NAME kubeconfig-write-functions AS clientcmd.ModifyConfig clientcmd.WriteToFile clientcmd.Write
+DEFINE NAME own-file-names AS settings.json .settings.lock .settings-*.tmp kubectl-deck-edit-*.json state.json .state.lock .rec-*.tmp .lock .json
+NEVER [settings-store-only-writer] a file is written by a package other than the settings store and lock packages, or the lock package depends on the settings store package
+NEVER [settings-store-only-writer/writes-outside-the-writers] a source outside the file writers calls a file write function
+NEVER [settings-store-only-writer/lock-imports-the-settings-store] a lock package source imports the settings store package, which would tie the lock records to the settings path
+NEVER [deck-writes-only-its-own-files] the file writers name a file deck does not own: a new file, a history or a cache, is a decision recorded in the rule and not a side effect
+NEVER [deck-writes-only-its-own-files/names-another-file] a source of the file writers has a string that ends like a file name (json, lock, tmp, log, db, txt, yaml, toml, ini, cfg, bak, pid or sock) and is not one of the own file names
+NEVER [deck-writes-only-its-own-files/names-another-file-in-a-raw-string] a source of the file writers has a raw string literal, in back quotes, that ends like a file name and is not one of the own file names
+NEVER [deck-writes-only-its-own-files/writes-the-kubeconfig] a source of the shipped program calls a kubeconfig write function: switching context is deck's own session and never writes the kubeconfig or its current-context
+ASSERT [deck-writes-only-its-own-files/web-address-is-not-a-file-name] a string that is a web address and ends like a file name, such as a schema address ending in json, is not a file name

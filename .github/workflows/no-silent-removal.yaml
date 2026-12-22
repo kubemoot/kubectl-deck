@@ -1,0 +1,31 @@
+# A pull request removes no test and no command or flag (architecture/surface/inventory.txt)
+# without a recorded decision: a feat! commit, a BREAKING CHANGE line or a Removes: line. The check
+# lives in kubemoot/release-actions. This workflow needs the full history (ci.yaml fetches two
+# commits) and has no path filter, so every pull request is guarded.
+name: No Silent Removal
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Guard against silent removal
+        uses: kubemoot/release-actions/no-silent-removal@3ff5d288904f5c17d51fcd4f7283e2f0987731db # release-actions main (kubemoot/release-actions#52)
+        with:
+          inventory: architecture/surface/inventory.txt
+          inventory-command: go run ./hack/surface-inventory

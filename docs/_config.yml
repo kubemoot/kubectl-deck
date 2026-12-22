@@ -1,0 +1,6 @@
+title: kubectl deck
+description: A menu of the dashboards in your Kubernetes cluster
+theme: minima
+markdown: kramdown
+exclude:
+  - settings.schema.json

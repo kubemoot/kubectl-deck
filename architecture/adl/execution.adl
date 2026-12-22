@@ -1,0 +1,55 @@
+# What deck runs, what it prints, and what a panic or a log line could leak.
+DEFINE COMPONENT no-shell
+DESCRIPTION deck starts programs as an argument array and never gives a person's or the cluster's text to a shell; its function reads the tree once
+# A program started through a shell reads text from the cluster or the settings file as commands: an annotation or an entry name holding a semicolon would run.
+DEFINE PATH program-starter AS internal/execx
+DEFINE PATH powershell-files AS internal/browser/browser.go internal/browser/handler.go internal/clipboard/wsl.go internal/platform/windows.go
+DEFINE PATH completion-file AS internal/cmd/completion.go
+DEFINE NAME shell-programs AS sh bash zsh dash ksh fish cmd cmd.exe powershell powershell.exe pwsh /bin/sh /bin/bash /usr/bin/env
+DEFINE NAME powershell-programs AS powershell.exe
+DEFINE NAME completion-shells AS bash zsh fish powershell
+ASSERT [commands-never-through-shell] programs start only through the program starter as an argument array; no source starts one through a shell, and the only PowerShell calls run a fixed script
+NEVER [commands-never-through-shell/imports-os-exec] a source outside the program starter imports the os exec package, so a program starts some other way
+NEVER [commands-never-through-shell/names-a-shell] a source names one of the shell programs as a string: the whole string, its first word when an option follows it, or the last element of an absolute path, so sh -c and /usr/bin/zsh both name a shell, except where an allowance below says it may: the PowerShell files may name only the powershell programs, so pwsh does not count as allowed there, and cmd.exe is never allowed anywhere
+ASSERT [commands-never-through-shell/a-label-or-an-import-path-names-no-shell] a display label whose first word is a shell name but no option follows, such as PowerShell (WSL), and an import path that ends in a shell name without starting at the root, such as an internal/cmd package, do not name a shell
+ASSERT [commands-never-through-shell/powershell-runs-a-fixed-script] the PowerShell files may name the powershell programs, which is powershell.exe and no other, because they run a script that is a constant or is encoded as a whole, and never a command built from a value
+NEVER [commands-never-through-shell/builds-a-powershell-command] a PowerShell file builds its command text from a value: it joins a string to a Command argument, or formats a Start-Process line with the fmt package
+ASSERT [commands-never-through-shell/start-process-line-is-concatenated-then-encoded] a PowerShell file may join quoted values into a Start-Process script by concatenation, because the script is encoded as a whole and never parsed as a command argument; formatting it with fmt is not allowed
+ASSERT [commands-never-through-shell/completion-names-the-shells] the completion file may name the completion shells, because it prints a script for each and starts none
+
+DEFINE COMPONENT terminal-safety
+DESCRIPTION Text from the cluster or the settings file can hold terminal escape sequences, so it is cleaned before a terminal sees it
+# A Service name with an escape sequence could move the cursor, rewrite the screen or set the window title.
+DEFINE PATH tui-package AS internal/tui
+DEFINE PATH root-command AS internal/cmd/root.go
+DEFINE NAME cluster-client-libraries AS k8s.io sigs.k8s.io internal/cluster
+DEFINE PATH stream-files AS internal/safego/safego.go main.go internal/cmd/root.go internal/cmd/tuicmd.go internal/cmd/app.go internal/platform/platform.go
+NEVER [terminal-strings-sanitized] a string deck draws or prints skips the sanitizer: the text UI draws only menu rows, and no source writes to the process streams except through the sanitizing writer
+NEVER [terminal-strings-sanitized/tui-reads-entries-or-the-cluster] a text UI source imports the entry package or one of the cluster client libraries, so it could draw a field nobody cleaned
+NEVER [terminal-strings-sanitized/prints-to-a-stream-directly] a source outside the stream files uses the process standard output or error, or the fmt functions Print, Printf and Println, which write unsanitized to the terminal
+ASSERT [terminal-strings-sanitized/fprint-to-a-writer-is-not-a-direct-print] the fmt functions Fprint, Fprintf and Fprintln write to the writer a caller passes, not to the process streams, so they are not direct prints
+NEVER [terminal-strings-sanitized/root-leaves-a-stream-unwrapped] the root command does not wrap both of its output streams in the sanitizing writer
+
+DEFINE COMPONENT credential-handling
+DESCRIPTION A credential lives in a Secret value only as long as it takes to copy it, and is never written anywhere else
+# A log line, a panic message or a status line that carries a credential outlives the clipboard clear.
+DEFINE PATH credential-readers AS internal/auth internal/credential
+DEFINE PATH slog-file AS internal/credential/secret.go
+DEFINE PATH safego-package AS internal/safego
+DEFINE PATH tui-commands AS internal/tui
+DEFINE NAME channel-waiters AS waitForChange waitForSettings
+NEVER [credentials-never-logged] a credential is logged or printed: only the credential readers call Reveal, no source imports a logging package, and every goroutine and text UI command starts through the safego package so a panic value is never printed
+NEVER [credentials-never-logged/reveal-outside-the-readers] a source outside the credential readers calls Reveal
+NEVER [credentials-never-logged/imports-a-logger] a source imports the log package, or the slog package outside the slog file
+ASSERT [credentials-never-logged/slog-file-may-import-slog] the slog file may import slog, because it holds the secret type that hides its value from every logger
+NEVER [credentials-never-logged/bare-goroutine] a source outside the safego package has a go statement, whose panic would print its value
+NEVER [credentials-never-logged/bare-tea-command] a text UI function returns a command function that is not wrapped in the safego command wrapper, except the channel waiters that only read a channel
+ASSERT [credentials-never-logged/safego-command-spans-lines] a command wrapped in the safego command wrapper is not bare when its function literal starts on the line after the opening of the wrapper call
+
+DEFINE COMPONENT annotation-credentials
+DESCRIPTION A credential named by an annotation is read only from the annotated object's own namespace
+# An annotation on one Service must never make deck read a Secret in another namespace.
+DEFINE PATH discovery-package AS internal/discovery
+NEVER [annotation-credentials-in-namespace] a credential named by an annotation is read from another namespace: discovery builds it only through the annotation parser, which takes no namespace
+NEVER [annotation-credentials-in-namespace/builds-a-credential-by-hand] a discovery source builds a credential value itself, which could name any namespace
+NEVER [annotation-credentials-in-namespace/never-parses-an-annotation] discovery no longer calls the annotation parser, so annotation credentials are not read through it at all

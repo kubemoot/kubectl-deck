@@ -1,0 +1,145 @@
+<p align="center">
+  <a href="https://kubemoot.org"><img src="docs/assets/deck-icon-color.svg" alt="kubectl deck, from Kubemoot" width="120"></a>
+</p>
+
+# kubectl deck
+
+[![Latest release](https://img.shields.io/github/v/release/kubemoot/kubectl-deck?sort=semver)](https://github.com/kubemoot/kubectl-deck/releases/latest) [![Build status](https://github.com/kubemoot/kubectl-deck/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/kubemoot/kubectl-deck/actions/workflows/ci.yaml?query=branch%3Amain) [![License: Apache 2.0](https://img.shields.io/github/license/kubemoot/kubectl-deck)](https://github.com/kubemoot/kubectl-deck/blob/main/LICENSE) [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/kubemoot/kubectl-deck?label=openssf%20scorecard)](https://scorecard.dev/viewer/?uri=github.com/kubemoot/kubectl-deck)
+<!-- OpenSSF Best Practices badge: add after registration at the public flip -->
+<!-- krew badge: add after the krew listing, if a badge that reads krew-index exists -->
+
+**Why deck.** A deck of dashboards: one menu for every web UI on your cluster, and short to type: kubectl deck.
+
+![A terminal runs kubectl deck. The menu lists Grafana and Headlamp in groups. The cursor moves to Headlamp and Enter opens it, and then the Headlamp interface appears in a browser. Back in the terminal, Enter on Grafana opens a Grafana dashboard in the browser.](docs/assets/deck-demo.gif)
+
+## Quickstart
+
+```sh
+kubectl krew install deck
+kubectl deck
+```
+
+Pick an entry with the arrows and Enter, and the dashboard opens in your browser, signed in through the copied token
+when deck knows the login. You annotate and configure nothing: discovery works with zero setup through the
+built-in catalog, using only the access kubectl already has. A fresh install on an existing cluster writes no files.
+
+You can also install from the signed release binaries or from source: see [docs/install.md](docs/install.md).
+
+## How the menu is organized
+
+Pages are tabs, pages hold groups, and groups hold entries. With no settings there is one page, All, and the groups
+come from the catalog (Observability, Kubernetes, Delivery and so on).
+
+- **Favorites.** Press `*` to mark the selected entry as its page's favorite. Press Ctrl+Enter or `o` to open the favorite, whatever is selected.
+- **Groups.** Press `M` to move an entry to another group.
+- **Settings.** Press `s` for the settings page in your browser: rename, hide, reorder, add your own entries and
+  build pages.
+- **Contexts.** Press `x` to switch deck's own session to another kubeconfig context. The kubeconfig is never written.
+- **Copy and mouse.** Press `y` to copy the selected entry's address, and `m` to turn the mouse off or on. With the mouse off, or with Shift+drag, the terminal selects text.
+
+<!-- BEGIN sample -->
+```text
+Context prod-east                             enter Open           h Hide               q Quit                   ╥──┐┐┐ ╥──┐┐┐ ╓──┐┐┐ ╥╥┌┌┌
+Cluster k8s.example.org:6443                  ^↵ o Favorite        d Delete                                      ║║║│││ ╟───   ║║║    ╟─┴┐┐┐
+User    admin                                 / Filter             s Settings                                    ╨──┘┘┘ ╨──┘┘┘ ╙──┘┘┘ ╨╨╨┴┴┴
+K8s     v1.35.1                               ↑↓ j/k Select        m Mouse on/off                                v0.1.0
+Page    Entries                               J/K ⇧↑↓ Reorder      ? Help
+─ Entries [5]  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Observability                                                │ Grafana
+> ● Grafana                      forward  up                 │ Dashboards and alerts
+  ○ Prometheus                   forward                     │ kind    forward monitoring/svc/grafana
+  ○ Alertmanager                 forward                     │ ports   local 3000, remote service
+Platform                                                     │ opens   localhost:3000/
+  ○ Argo CD                      url                         │ login   admin, password from monitoring/grafana
+  ○ Headlamp                     forward                     │ from    annotation on Service Grafana
+                                                             │ state   ● answering
+```
+<!-- END sample -->
+
+The banner was made with the Text to ASCII Art Generator (TAAG) at <https://patorjk.com/software/taag/>, using
+TheDraw's Neon and Serpent Cyan fonts.
+
+More in [docs/usage.md](docs/usage.md) and [docs/settings.md](docs/settings.md).
+
+## How deck finds dashboards
+
+Three layers, each later one winning over the ones before. All are optional.
+
+1. **The built-in catalog.** deck recognizes these well-known dashboards by their standard chart labels:
+
+<!-- BEGIN catalog -->
+- **Observability**: Grafana, Prometheus, Alertmanager, Kibana, OpenSearch Dashboards, SigNoz, Thanos Query, Jaeger, Zipkin, Netdata
+- **Kubernetes**: Kubernetes Dashboard, Headlamp, YAKD, Portainer, Kubetail
+- **Delivery**: Argo CD, Flux Operator, Argo Workflows, Argo Rollouts, Tekton Dashboard, Jenkins, Backstage
+- **Platform**: Harbor, SonarQube, Rancher, Chaos Mesh, Kubemoot Dashboard
+- **Networking**: Kiali, Hubble UI, Linkerd Viz, Consul
+- **Cost**: OpenCost, Goldilocks
+- **Databases**: pgAdmin, phpMyAdmin, Mongo Express, InfluxDB
+- **Messaging**: RabbitMQ, Kafka UI, AKHQ
+- **Storage**: Longhorn, MinIO Console, Rook Ceph Dashboard, Kasten K10
+- **Security**: Keycloak, Vault, NeuVector, Falcosidekick UI, Policy Reporter
+- **AI and data**: Open WebUI, Langfuse, MLflow, Ray Dashboard, JupyterHub, Airflow, Kubeflow
+<!-- END catalog -->
+
+   The labels, ports and paths of each app are in [docs/discovery.md](docs/discovery.md).
+
+2. **Annotations on your Services**, for the whole team. deck reads the [Homepage](https://gethomepage.dev)
+   annotations and adds its own for the login:
+
+   ```sh
+   kubectl -n monitoring annotate service grafana \
+     gethomepage.dev/enabled=true \
+     gethomepage.dev/name=Grafana \
+     gethomepage.dev/group=Monitoring \
+     deck.kubemoot.org/credential=secret:grafana/admin-password \
+     deck.kubemoot.org/user=admin
+   ```
+
+3. **Your own entries in settings**, for just you: a link, a command, or an override of a discovered entry (order,
+   hidden, a rename). Press `s`, or run `kubectl deck settings`. The file never holds a secret, and its
+   [schema](docs/settings.schema.json) is published so your editor can check it.
+
+See [docs/annotations.md](docs/annotations.md) and [docs/settings.md](docs/settings.md).
+
+When you choose an entry, deck starts the port-forward, copies its login to the clipboard, and opens your browser. It
+keeps the forward up when a pod is replaced, and it stops when you do.
+
+Other commands: `kubectl deck list` (an aligned table, `-o wide` for more, `-o name` for scripts), `kubectl deck open grafana`,
+`kubectl deck settings edit`, `kubectl deck completion zsh`. Every command has `--help` with examples;
+[docs/commands.md](docs/commands.md) lists them all.
+
+## Report a bug
+
+Press `?` then `b` in the text UI (or `f` for a feature request).
+deck shows exactly what it will fill in (the version, platform, install method, terminal and Kubernetes version, never your
+cluster or settings), asks, and opens the issue form on GitHub for you to read and submit.
+
+## Roadmap
+
+What comes next, and what deck leaves out, is in [docs/roadmap.md](docs/roadmap.md).
+
+## Security in short
+
+- deck has the access your kubeconfig gives kubectl, and no more. It starts in one context and never follows a
+  later `kubectl config use-context`. Press `x` to switch deck's own session to another context; the kubeconfig is never
+  written.
+- Forwards bind to loopback only (`127.0.0.1` and `::1`), and pages open as `http://localhost:<port>`.
+- Text from the cluster is untrusted: it is cleaned of terminal escape sequences before it is shown, and a
+  credential annotation may name only a Secret or ServiceAccount in the annotated object's own namespace.
+- Credentials are held in memory only long enough to copy them, never logged or written to a file, and cleared
+  from the clipboard after a time if the clipboard still holds them.
+- Commands never run through a shell.
+
+The threat model, what the clipboard cannot protect, and what to do about it are in
+[docs/security.md](docs/security.md). Report a vulnerability as [SECURITY.md](SECURITY.md) describes.
+
+## Documentation
+
+[Install](docs/install.md), [usage](docs/usage.md), [how deck finds dashboards](docs/discovery.md), [commands](docs/commands.md),
+[settings](docs/settings.md), [annotations](docs/annotations.md), [platforms](docs/platforms.md),
+[direnv](docs/direnv.md), [troubleshooting](docs/troubleshooting.md), [security](docs/security.md).
+To work on deck: [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="deck: a round table with a menu on it and seven water drops gathered around it">
+  <title>deck</title>
+  <!-- No background: the mark sits on whatever is behind it. -->
+  <!-- Keyline: a light rim behind the table. Faint on white, it outlines the table on dark. -->
+  <circle cx="100" cy="100" r="43" fill="#e5e7eb"/>
+  <!-- The table: a round table, seen from above, holding the menu. -->
+  <circle cx="100" cy="100" r="40" fill="#1f2a37"/>
+  <!-- The deck: three bars on the table, a menu of cards. -->
+  <g fill="#5b8def">
+    <rect x="78" y="81" width="44" height="7" rx="3.5"/>
+    <rect x="78" y="96.5" width="44" height="7" rx="3.5"/>
+    <rect x="78" y="112" width="44" height="7" rx="3.5"/>
+  </g>
+  <!-- The moot: seven drops around the table, each pointed at its center. -->
+  <g fill="#3b82f6">
+    <path d="M0 0 C 11 -14, 11 -34, 0 -34 C -11 -34, -11 -14, 0 0 Z" transform="rotate(0.000 100 100) translate(100 54)"/>
+    <path d="M0 0 C 11 -14, 11 -34, 0 -34 C -11 -34, -11 -14, 0 0 Z" transform="rotate(51.429 100 100) translate(100 54)"/>
+    <path d="M0 0 C 11 -14, 11 -34, 0 -34 C -11 -34, -11 -14, 0 0 Z" transform="rotate(102.857 100 100) translate(100 54)"/>
+    <path d="M0 0 C 11 -14, 11 -34, 0 -34 C -11 -34, -11 -14, 0 0 Z" transform="rotate(154.286 100 100) translate(100 54)"/>
+    <path d="M0 0 C 11 -14, 11 -34, 0 -34 C -11 -34, -11 -14, 0 0 Z" transform="rotate(205.714 100 100) translate(100 54)"/>
+    <path d="M0 0 C 11 -14, 11 -34, 0 -34 C -11 -34, -11 -14, 0 0 Z" transform="rotate(257.143 100 100) translate(100 54)"/>
+    <path d="M0 0 C 11 -14, 11 -34, 0 -34 C -11 -34, -11 -14, 0 0 Z" transform="rotate(308.571 100 100) translate(100 54)"/>
+  </g>
+</svg>

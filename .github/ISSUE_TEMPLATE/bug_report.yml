@@ -1,0 +1,98 @@
+name: Bug report
+description: Something in kubectl deck misbehaves.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: "Something that worked or should work does not? Use this form. Something new or different belongs in a Feature request. This repository is kubectl deck, the kubectl plugin that lists, opens and port-forwards your cluster's dashboards."
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched existing issues and did not find this one
+          required: true
+  - type: input
+    id: deck-version
+    attributes:
+      label: kubectl deck version
+      placeholder: "The output of `kubectl deck version`"
+    validations:
+      required: true
+  - type: input
+    id: os-arch
+    attributes:
+      label: Operating system and architecture
+      placeholder: For example Linux, macOS, or Windows, and amd64 or arm64
+    validations:
+      required: true
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How you installed kubectl deck
+      options:
+        - Release archive
+        - krew
+        - go install
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: kubernetes
+    attributes:
+      label: Kubernetes version
+      placeholder: "The server version from `kubectl version`"
+    validations:
+      required: false
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happens
+      options:
+        - Text UI menu
+        - Settings page
+        - "A command (list, open, settings)"
+        - Port-forward or opening a dashboard
+        - Credential or clipboard
+        - "Discovery (catalog, annotations, settings)"
+        - Install or completion
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal
+      description: The terminal app, the value of TERM, and whether you run in WSL.
+      placeholder: "For example Windows Terminal, TERM=xterm-256color, WSL yes"
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Run kubectl deck\n2. Press s\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Paste the output or a screenshot. Remove secrets first, and context names and URLs if they are private.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Relevant settings
+      description: "The part of settings.json that matters, if any. Never paste a secret: deck's file holds only where a credential is read from, but check before you paste."
+      render: json
+    validations:
+      required: false
