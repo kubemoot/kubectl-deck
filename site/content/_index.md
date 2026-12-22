@@ -75,5 +75,5 @@ kubectl deck
 ```
 
 You can also install from the signed release binaries or from source. See the
-**[documentation](docs/)**, starting with **[Install](docs/install.md)**.
+[documentation](docs/), starting with [Install](docs/install.md).
 {{% /blocks/section %}}

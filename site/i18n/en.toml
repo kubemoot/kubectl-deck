@@ -1,0 +1,4 @@
+# Overrides for Docsy default strings. The footer's copyright line already names the license, so Docsy's
+# "All Rights Reserved" (which contradicts it) is empty and not rendered.
+[footer_all_rights_reserved]
+other = ""
