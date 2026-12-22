@@ -8,7 +8,13 @@ title: kubectl deck
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18503/badge)](https://www.bestpractices.dev/projects/18503)
 <!-- krew badge: add after the krew listing, if a badge that reads krew-index exists -->
 
-**Why deck.** A deck of dashboards: one menu for every web UI on your cluster, and short to type: kubectl deck.
+**Every dashboard on your cluster, one keystroke away.**
+
+kubectl deck is a kubectl plugin with a terminal UI. Run `kubectl deck` and it lists the web dashboards your cluster
+already runs (Grafana, Headlamp, Argo CD, Prometheus and more), grouped into a menu. The aim of the project is to make a
+cluster's web UIs as easy to reach as its resources. Pick one and deck opens it in your browser, through a port-forward
+or its public address, with the login token copied when deck knows the login. It uses only the access kubectl already
+has and installs nothing in the cluster.
 
 ![A terminal runs kubectl deck. The menu lists Grafana and Headlamp in groups. The cursor moves to Headlamp and Enter opens it, and then the Headlamp interface appears in a browser. Back in the terminal, Enter on Grafana opens a Grafana dashboard in the browser.](assets/deck-demo.gif)
 
