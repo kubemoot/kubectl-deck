@@ -2,6 +2,7 @@ package platform
 
 import (
 	"errors"
+	"os"
 	"testing"
 )
 
@@ -34,5 +35,30 @@ func TestCurrentDescribesThisMachine(t *testing.T) {
 	e := Current()
 	if e.GOOS == "" || e.Getenv == nil || e.LookPath == nil || e.Runner == nil {
 		t.Fatalf("%+v", e)
+	}
+}
+
+func TestTerminalNamesTheMultiplexerFirstThenTheDevice(t *testing.T) {
+	none := func(string) (string, error) { return "", os.ErrNotExist }
+	dev := func(string) (string, error) { return "/dev/pts/7", nil }
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	cases := []struct {
+		name string
+		env  map[string]string
+		link func(string) (string, error)
+		want string
+	}{
+		{"tmux beats the device", map[string]string{"TMUX_PANE": "%3", "WT_SESSION": "abc"}, dev, "tmux pane %3"},
+		{"a Windows Terminal tab", map[string]string{"WT_SESSION": "abc"}, none, "Windows Terminal tab abc"},
+		{"the device when nothing is set", nil, dev, "terminal /dev/pts/7"},
+		{"a link that is not a device", nil, func(string) (string, error) { return "pipe:[12]", nil }, ""},
+		{"nothing names it", nil, none, ""},
+		{"no readlink", nil, nil, ""},
+		{"a blank variable is not a name", map[string]string{"TMUX_PANE": "  "}, none, ""},
+	}
+	for _, c := range cases {
+		if got := Terminal(env(c.env), c.link); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }
