@@ -264,3 +264,17 @@ func TestAPanicWhileReadingTheForwardsIsAMessageNotACrash(t *testing.T) {
 		t.Errorf("\n%s", out)
 	}
 }
+
+func TestASecondSWhileAStopIsInFlightIsIgnored(t *testing.T) {
+	m, _ := forwardsModel(t)
+	m = pressAll(m, "f")
+	m, first := press(m, "s")
+	m, second := press(m, "s")
+	if first == nil || second != nil {
+		t.Fatalf("one stop command: first %v second %v", first != nil, second != nil)
+	}
+	next, _ := m.Update(first())
+	if next.(Model).forwards.stopping {
+		t.Error("once the list arrives a stop can be asked for again")
+	}
+}

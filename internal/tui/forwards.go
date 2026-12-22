@@ -56,6 +56,8 @@ type forwardsView struct {
 	notice string
 	// loading is true until the first list arrives.
 	loading bool
+	// stopping is true from the s that starts a stop until the list that follows it arrives: a second s is ignored.
+	stopping bool
 }
 
 // forwardsMsg delivers a list read in a command, with what to say about the stop that came before it.
@@ -112,7 +114,7 @@ func (m Model) gotForwards(msg forwardsMsg) Model {
 		return m
 	}
 	v := *m.forwards
-	v.list, v.loading = msg.list, false
+	v.list, v.loading, v.stopping = msg.list, false, false
 	if msg.notice != "" {
 		v.notice = msg.notice
 	}
@@ -146,7 +148,7 @@ func (m Model) forwardsKey(k string) (tea.Model, tea.Cmd) {
 func (m *Model) stopSelected() tea.Cmd {
 	v := m.forwards
 	l, ok := m.ctl.(ForwardLister)
-	if len(v.list.Up) == 0 || !ok {
+	if len(v.list.Up) == 0 || !ok || v.stopping {
 		return nil
 	}
 	line := v.list.Up[clampTo(v.cursor, len(v.list.Up))]
@@ -154,7 +156,7 @@ func (m *Model) stopSelected() tea.Cmd {
 		v.notice = notHeldHereText(line)
 		return nil
 	}
-	v.notice = "stopping..."
+	v.notice, v.stopping = "stopping...", true
 	return m.forwardsCmd(l, line.ID)
 }
 

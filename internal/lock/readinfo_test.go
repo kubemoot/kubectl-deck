@@ -64,7 +64,7 @@ func TestReadInfoCleansAndCapsTheTextFields(t *testing.T) {
 
 func TestListIgnoresARecordWhosePortIsOutOfRange(t *testing.T) {
 	s := Store{Dir: filepath.Join(t.TempDir(), "run")}
-	for i, port := range []string{"0", "-1", "65536", "99999999999"} {
+	for i, port := range []string{"-1", "65536", "99999999999"} {
 		stem := strings.Repeat(string(rune('a'+i)), 32)
 		writeRecord(t, s, stem, `{"pid":1,"localPort":`+port+`}`)
 		if err := os.WriteFile(filepath.Join(s.Dir, stem+lockExt), nil, 0o600); err != nil {
@@ -77,7 +77,7 @@ func TestListIgnoresARecordWhosePortIsOutOfRange(t *testing.T) {
 }
 
 func TestValidPortBounds(t *testing.T) {
-	for p, want := range map[int]bool{0: false, 1: true, 65535: true, 65536: false, -5: false} {
+	for p, want := range map[int]bool{0: true, 1: true, 65535: true, 65536: false, -5: false} {
 		if validPort(p) != want {
 			t.Errorf("%d", p)
 		}
@@ -89,5 +89,30 @@ func TestIsStemWantsLowercaseHexOfTheRightLength(t *testing.T) {
 		if isStem(name) != want {
 			t.Errorf("%q", name)
 		}
+	}
+}
+
+func TestARecordWithNoPortYetIsStartingWhenHeldAndStaleWhenNotAndIsNeverDialed(t *testing.T) {
+	s := Store{Dir: filepath.Join(t.TempDir(), "run")}
+	held, err := s.Acquire(key(), Info{LocalPort: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	if got := s.List(context.Background()); len(got) != 1 || got[0].State != Starting || got[0].LocalPort != 0 {
+		t.Fatalf("held: %+v", got)
+	}
+	other := key()
+	other.Target = "svc/dead"
+	writeRecord(t, s, other.Name(), `{"pid":1,"localPort":0}`)
+	if err := os.WriteFile(filepath.Join(s.Dir, other.Name()+lockExt), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	states := map[string]RecordState{}
+	for _, r := range s.List(context.Background()) {
+		states[r.Stem] = r.State
+	}
+	if states[other.Name()] != Stale || states[key().Name()] != Starting {
+		t.Errorf("%v", states)
 	}
 }

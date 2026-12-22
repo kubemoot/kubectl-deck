@@ -103,7 +103,7 @@ The columns are ENTRY, TARGET (`namespace/target`), LOCAL (the local port), HOLD
 
 The terminal is a display hint taken from environment variables (a tmux pane, a screen or Windows Terminal session) or the terminal device, not a security boundary, and the records are files any process running as you can write: deck validates them and ignores one that is not a small regular file with a usable port. deck stops only forwards it started itself, in its own process (`s` in the text UI), and never signals another process; a forward held by another deck is only listed.
 
-A record whose deck is gone, and a forward that is held but does not answer yet, are never listed as up. The count of stale records goes to standard error, as does `no forward is up` when the list is empty (the JSON is then `[]`).
+A record whose deck is gone, and a forward that is held but does not answer, are never listed as up. The count of stale records goes to standard error, as does `no forward is up` when the list is empty (the JSON is then `[]`).
 
 The JSON rows of the menu hold only cleaned text: `name`, `group`, `description`, `kind`, `where`, `credential`, `status`,
 `reason`, `disabled`, `refused`, `source`, `context`, `showIn`, `hidden`, `key`, `target`, `remotePort`, `localPort`, `opens`, `login`, `openable`, `editable`. A credential is shown as where it is read, never its value.
