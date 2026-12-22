@@ -52,7 +52,20 @@ API servers that handle only one of them. The listener binds loopback only, on e
 
 A forward is recorded in `$XDG_RUNTIME_DIR/kubectl-deck/` when that is set, and otherwise in a private folder under
 the temporary directory, `kubectl-deck-<uid>`, mode `0700`. The record is protected by an operating system file
-lock, so a record whose deck is gone is recognised as stale and removed.
+lock, so a record whose deck is gone is recognised as stale and removed. `kubectl deck list --forwards` and the `f` overlay read these records without changing them: a record whose lock nobody holds is shown as stale, never as a forward that is up. Each record holds the pid, the entry, the context and a name for the terminal (a tmux pane, a screen or Windows Terminal session, or the terminal device on Linux).
+
+## What deck can see of a busy port
+
+When the usual local port of a forward is taken, deck says what holds it. Another deck is always known from its lock record. For anything else deck asks the operating system only what an ordinary user may see, for the one port it is blocked on, and uses only the program's name and pid (never its command line, which can hold a secret):
+
+| System | How deck looks | What it sees |
+|--------|----------------|--------------|
+| Linux | `/proc/net/tcp` and `/proc/net/tcp6` for the listening socket, then the file descriptors under `/proc/<pid>/fd` | your own processes; a `kubectl port-forward` is named as such. Another user's process is not readable, so it is `a process deck cannot see` |
+| macOS | `lsof -nP -iTCP:<port> -sTCP:LISTEN`, when `lsof` is installed | your own processes, by name and pid; without `lsof` deck sees nothing |
+| Windows | `GetExtendedTcpTable` | the pid of the listener; the program's name only when you may open that process |
+| other systems | none | nothing; the answer is `a process deck cannot see` |
+
+Under WSL, deck reads the Linux side only. A program on Windows can hold the port without any Linux process showing it, so the sentence says that a Windows program may hold it and that deck cannot see Windows processes.
 
 ## WSL
 
