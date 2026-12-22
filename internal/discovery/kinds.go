@@ -82,8 +82,7 @@ func fromHTTPRoute(u *unstructured.Unstructured, _ *app) entry.Entry {
 	e := common(o, entry.SourceHTTPRoute, nil)
 	href := o.ann(annHref)
 	if href == "" {
-		hosts, _, _ := unstructured.NestedStringSlice(u.Object, "spec", "hostnames")
-		if len(hosts) > 0 {
+		if hosts := RouteHostnames(u); len(hosts) > 0 {
 			href = "https://" + hosts[0] + joinedPath(o, &e)
 		}
 	}
@@ -116,23 +115,23 @@ func joinedPath(o object, e *entry.Entry) string {
 }
 
 func ingressHost(u *unstructured.Unstructured, path string) string {
-	rules, _, _ := unstructured.NestedSlice(u.Object, "spec", "rules")
+	rules := IngressRules(u)
 	if len(rules) == 0 {
 		return ""
 	}
-	first, _ := rules[0].(map[string]any)
-	host, _ := first["host"].(string)
+	host := IngressRuleHost(rules[0])
 	if host == "" {
 		return ""
 	}
 	scheme := "http"
-	if tlsCovers(u, host) {
+	if IngressTLSCovers(u, host) {
 		scheme = "https"
 	}
 	return scheme + "://" + host + path
 }
 
-func tlsCovers(u *unstructured.Unstructured, host string) bool {
+// IngressTLSCovers says whether a tls block of the Ingress names the host.
+func IngressTLSCovers(u *unstructured.Unstructured, host string) bool {
 	tls, _, _ := unstructured.NestedSlice(u.Object, "spec", "tls")
 	for _, t := range tls {
 		m, _ := t.(map[string]any)
