@@ -1,0 +1,155 @@
+package routes
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/kubemoot/kubectl-deck/internal/portcheck"
+)
+
+func bookWith(t *testing.T, probe Probe, services ...string) (*Book, []Job) {
+	t.Helper()
+	var objs []*unstructured.Unstructured
+	var jobs []Job
+	for _, s := range services {
+		objs = append(objs, httpRoute(nsMon, s, hosts(s+".example.com"), "", s))
+		jobs = append(jobs, Job{Key: s, Query: Query{Namespace: nsMon, Service: s}})
+	}
+	dyn := dynamicOf()
+	for _, o := range objs {
+		if _, err := dyn.Resource(sources[0].gvr).Namespace(nsMon).Create(context.Background(), o, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return NewBook(dyn, nil, probe), jobs
+}
+
+func TestBookRunFindsAndChecksEveryJobAndTellsAsResultsCome(t *testing.T) {
+	probe := func(_ context.Context, address string) portcheck.Public {
+		return page(http.StatusOK, "HTTP 200 for "+address)
+	}
+	b, jobs := bookWith(t, probe, "a", "b", "c")
+	var notes atomic.Int32
+	b.Run(context.Background(), jobs, func() { notes.Add(1) })
+	for _, j := range jobs {
+		found, ok := b.Lookup(j.Key)
+		best, has := found.Best()
+		if !ok || !found.Done || !has || best.URL != "https://"+j.Key+".example.com" {
+			t.Errorf("%s: %+v", j.Key, found)
+		}
+	}
+	if got := notes.Load(); got != int32(2*len(jobs)) {
+		t.Errorf("one note when the routes are found and one per route checked: %d", got)
+	}
+}
+
+func TestBookShowsTheRoutesBeforeTheyAreChecked(t *testing.T) {
+	release, seen := make(chan struct{}), make(chan struct{})
+	probe := func(context.Context, string) portcheck.Public {
+		close(seen)
+		<-release
+		return page(http.StatusOK, "HTTP 200")
+	}
+	b, jobs := bookWith(t, probe, "a")
+	done := make(chan struct{})
+	go func() { b.Run(context.Background(), jobs, nil); close(done) }()
+	<-seen
+	found, ok := b.Lookup("a")
+	if !ok || found.Done || len(found.Results) != 1 || found.Results[0].State() != StateChecking {
+		t.Fatalf("while the look is out: %+v", found)
+	}
+	close(release)
+	<-done
+	if found, _ := b.Lookup("a"); !found.Done || found.Results[0].State() != StateWorking {
+		t.Fatalf("after: %+v", found)
+	}
+}
+
+func TestBookLooksAtNoMoreThanMaxChecksEntriesAtOnce(t *testing.T) {
+	var running, peak atomic.Int32
+	release := make(chan struct{})
+	probe := func(context.Context, string) portcheck.Public {
+		n := running.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		<-release
+		running.Add(-1)
+		return page(http.StatusOK, "HTTP 200")
+	}
+	var names []string
+	for i := 0; i < 3*MaxChecks; i++ {
+		names = append(names, fmt.Sprintf("svc%d", i))
+	}
+	b, jobs := bookWith(t, probe, names...)
+	done := make(chan struct{})
+	go func() { b.Run(context.Background(), jobs, nil); close(done) }()
+	for running.Load() < int32(MaxChecks) {
+		runtime.Gosched()
+	}
+	close(release)
+	<-done
+	if peak.Load() != int32(MaxChecks) {
+		t.Fatalf("peak %d, want %d", peak.Load(), MaxChecks)
+	}
+}
+
+func TestBookResetDropsWhatARunStillOutDelivers(t *testing.T) {
+	release, seen := make(chan struct{}), make(chan struct{})
+	probe := func(context.Context, string) portcheck.Public {
+		close(seen)
+		<-release
+		return page(http.StatusOK, "HTTP 200")
+	}
+	b, jobs := bookWith(t, probe, "a")
+	done := make(chan struct{})
+	go func() { b.Run(context.Background(), jobs, nil); close(done) }()
+	<-seen
+	b.Reset()
+	close(release)
+	<-done
+	if _, ok := b.Lookup("a"); ok {
+		t.Fatal("an answer of a run before the reset was kept")
+	}
+}
+
+func TestBookUnderConcurrentRunsLookupsAndResets(t *testing.T) {
+	probe := func(context.Context, string) portcheck.Public { return page(http.StatusOK, "HTTP 200") }
+	b, jobs := bookWith(t, probe, "a", "b", "c", "d")
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(3)
+		go func() { defer wg.Done(); b.Run(context.Background(), jobs, func() {}) }()
+		go func() {
+			defer wg.Done()
+			for _, j := range jobs {
+				b.Lookup(j.Key)
+			}
+		}()
+		go func() { defer wg.Done(); b.Reset() }()
+	}
+	wg.Wait()
+}
+
+func TestBookRunStopsWhenTheContextEnds(t *testing.T) {
+	var calls atomic.Int32
+	probe := func(context.Context, string) portcheck.Public { calls.Add(1); return page(http.StatusOK, "HTTP 200") }
+	b, jobs := bookWith(t, probe, "a", "b")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	b.Run(ctx, jobs, nil)
+	if calls.Load() != 0 {
+		t.Fatalf("%d looks after the context ended", calls.Load())
+	}
+}

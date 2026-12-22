@@ -27,11 +27,19 @@ func routeBackends(u *unstructured.Unstructured) []string {
 	rules, _, _ := unstructured.NestedSlice(u.Object, "spec", "rules")
 	for _, r := range rules {
 		rule, _ := r.(map[string]any)
-		refs, _ := rule["backendRefs"].([]any)
-		for _, ref := range refs {
-			if key := routeRef(u.GetNamespace(), ref); key != "" {
-				out = append(out, key)
-			}
+		out = append(out, RuleBackends(u.GetNamespace(), rule)...)
+	}
+	return out
+}
+
+// RuleBackends is the Services one rule of an HTTPRoute sends traffic to, as namespace/name keys; routeNamespace is the
+// namespace of the route, which a backendRef without one belongs to.
+func RuleBackends(routeNamespace string, rule map[string]any) []string {
+	var out []string
+	refs, _ := rule["backendRefs"].([]any)
+	for _, ref := range refs {
+		if key := routeRef(routeNamespace, ref); key != "" {
+			out = append(out, key)
 		}
 	}
 	return out
@@ -108,3 +116,15 @@ func dropCovered(es []entry.Entry, backends map[string]bool) []entry.Entry {
 	}
 	return out
 }
+
+// RouteBackends is the Services an HTTPRoute sends traffic to, as namespace/name keys.
+func RouteBackends(u *unstructured.Unstructured) []string { return routeBackends(u) }
+
+// IngressBackends is the Services an Ingress sends traffic to, as namespace/name keys.
+func IngressBackends(u *unstructured.Unstructured) []string { return ingressBackends(u) }
+
+// ServiceKey is the namespace/name key the backend lists use.
+func ServiceKey(namespace, name string) string { return serviceKey(namespace, name) }
+
+// IngressTLSCovers says whether a tls block of the Ingress names the host.
+func IngressTLSCovers(u *unstructured.Unstructured, host string) bool { return tlsCovers(u, host) }
