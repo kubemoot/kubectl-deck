@@ -20,6 +20,7 @@ const (
 	Context    = "x"
 	Credential = "c"
 	Copy       = "y"
+	PortFwd    = "p"
 	Duplicate  = "D"
 	Mouse      = "m"
 	Settings   = "s"
@@ -66,7 +67,8 @@ var Table = []Group{
 		{Filter, LabelFilter, "filter the page by name, group or description; enter keeps it, esc clears it", Filter, true, Filter},
 	}},
 	{"Act", []Def{
-		{Enter, "Open", "open the selected entry", Enter, true, ""},
+		{Enter, "Open", "open the selected entry; a public route to its Service that answers opens in place of the port-forward", Enter, true, ""},
+		{PortFwd, "Port-forward", "open the selected entry through its port-forward even when a public route to its Service answers; Enter opens the route", PortFwd, false, PortFwd},
 		{Credential, "Credential", "set the credential of the selected entry, in the settings page", Credential, false, Credential},
 		{"^↵ o", "Favorite", "open the page's favorite entry, whatever is selected; Ctrl+Enter and Shift+Enter work where the terminal tells them from Enter, and o always works", Favorite, true, Favorite},
 		{MarkFav, "Set favorite", "make the selected entry the favorite of this page, or clear it when it already is; the page keeps one", MarkFav, false, MarkFav},

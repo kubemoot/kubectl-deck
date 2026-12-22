@@ -28,7 +28,9 @@ func (a *app) listCmd() *cobra.Command {
 		Long: `Print the menu without the text UI, as an aligned table like kubectl get: NAME, GROUP, KIND and TARGET.
 -o wide adds PAGE, STATE, LOCAL, SOURCE, LOGIN (who logs in, never the credential) and SHOW IN
 (the contexts that list the entry, All when none is named), -o name prints the names one to a line,
-and -o json prints every field. The context and the reasons the menu may be short (a namespace you
+and -o json prints every field. -o wide and -o json also look for the public routes of each forwarded Service (an HTTPRoute,
+Ingress, LoadBalancer address or VirtualService), check that each answers as a web page, and show them with what an admin
+needs to know when one does not (ROUTES in the table, routes in JSON). The context and the reasons the menu may be short (a namespace you
 cannot list) go to standard error, so a pipe gets only the table. Hidden entries are left out unless
 you pass --all.
 
@@ -75,7 +77,9 @@ a stable array. A record whose deck ended is counted on standard error and never
 				return err
 			}
 			printHeader(cmd.ErrOrStderr(), s, m)
-			rows := listRows(menu.Rows(entries, s.Status), pageNames(m, s.Current().Context), all)
+			menuRows := menu.Rows(entries, s.Status)
+			a.listRoutes(cmd.Context(), s, m, entries, menuRows, output)
+			rows := listRows(menuRows, pageNames(m, s.Current().Context), all)
 			return a.printRows(cmd.OutOrStdout(), rows, output, !noHeaders)
 		},
 	}

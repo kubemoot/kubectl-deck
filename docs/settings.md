@@ -149,7 +149,7 @@ An entry has a `name` and a `kind`. Names are unique in the file.
 | `url` | url | an `http` or `https` address |
 | `command` | command | the program and its arguments as an array, run with no shell and no variable expansion |
 | `user` | all | the user name to show with the credential hint |
-| `key` | all | one letter or digit that opens the entry from the text UI; unique, and not a key the menu reserves: `j k J K g G h a d m M x c D y r o s v q f R` and `1` to `9` (the keys of the text UI's [key table](usage.md); the validation message names the key and what it does). `f` opens the list of live forwards and `R` chooses the pod of a forward. `R` is reserved: a settings file whose entry or override has the hotkey `f` or `R` is refused with a message naming the key, so pick another key for that entry; `e` is free |
+| `key` | all | one letter or digit that opens the entry from the text UI; unique, and not a key the menu reserves: `j k J K g G h a d m M x c D y p r o s v q f R` and `1` to `9` (the keys of the text UI's [key table](usage.md); the validation message names the key and what it does). `f` opens the list of live forwards and `R` chooses the pod of a forward. `p` opens the port-forward of an entry that has public routes. `R` is reserved: a settings file whose entry or override has the hotkey `f`, `p` or `R` is refused with a message naming the key, so pick another key for that entry; `e` is free |
 | `credential` | forward, url | where the credential is read, below |
 
 ```json

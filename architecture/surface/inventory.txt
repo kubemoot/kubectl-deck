@@ -28,6 +28,7 @@ flag	deck list	--no-headers
 flag	deck list	--output	-o
 flag	deck list	--page	
 flag	deck open	--favorite	
+flag	deck open	--forward	
 flag	deck open	--page	
 flag	deck open	--path	
 flag	deck open	--pick	
