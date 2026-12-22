@@ -13,6 +13,8 @@ func TestSilenceKlogWritesNothingToStandardError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Windows cannot remove an open file, and TempDir removes its directory after this cleanup runs.
+	t.Cleanup(func() { _ = f.Close() })
 	saved := os.Stderr
 	os.Stderr = f
 	t.Cleanup(func() { os.Stderr = saved })
