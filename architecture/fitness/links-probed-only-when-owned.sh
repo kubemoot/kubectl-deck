@@ -17,6 +17,10 @@ probe_names="$(arch_define probe-functions)"
 loopback_only="$(arch_define loopback-only-probes)"
 loopback_test="$(arch_define loopback-test)"
 ownership="$(arch_define ownership-evidence)"
+checker_re="$(arch_path_re route-checker)"
+book_re="$(arch_path_re route-book)"
+public_probe="$(arch_define public-probe)"
+probe_rule="$(arch_define route-probe-rule)"
 
 report() { # case, what: one failure per evidence line on stdin
   local line
@@ -90,4 +94,14 @@ for name in ${ownership}; do
     arch_fail probes-skips-the-ownership-check "probes does not use ${name}"
   fi
 done
+
+# public-probe-outside-the-route-checker, narrowed by the allowance route-checker-may-call-the-public-probe
+# (the route checker file may call it; a func line that declares it is not a reference)
+arch_out "${checker_re}" <<<"${code}" | grep -E "\\b${public_probe}\\b" | grep -vE ':[0-9]+:func ' |
+  report public-probe-outside-the-route-checker "refers to ${public_probe} outside the route checker file"
+
+# route-book-probes-without-the-rule
+book_calls="$(arch_in "${book_re}" <<<"${code}" | grep -E '\.Check\(' || true)"
+book_bad="$(grep -vE "\\b${probe_rule} != nil && [A-Za-z_.]*\\.?${probe_rule}\\(" <<<"${book_calls}" || true)"
+report route-book-probes-without-the-rule "calls the checker without testing the job's ${probe_rule} rule" <<<"${book_bad}"
 arch_done
