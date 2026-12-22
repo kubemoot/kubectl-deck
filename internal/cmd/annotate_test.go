@@ -15,6 +15,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/auth"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
+	"github.com/kubemoot/kubectl-deck/internal/resource"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 )
 
@@ -275,5 +276,29 @@ func TestPortOfRefReadsANumberAsANumber(t *testing.T) {
 		if p.Number != c.number || p.Name != c.name || p.Said() != c.said {
 			t.Errorf("%s: %+v says %q", c.ref, p, p.Said())
 		}
+	}
+}
+
+func TestBuildResourceSaysWhetherTheServiceIsListed(t *testing.T) {
+	listed := entry.Entry{Name: "Web", Kind: entry.KindForward, Namespace: "foo", Target: svcWebAnn, RemotePort: "http", Cluster: fakeIdentity}
+	for _, c := range []struct {
+		name    string
+		entries []entry.Entry
+		want    bool
+	}{{"listed, even with no source", []entry.Entry{listed}, true}, {"built from the cluster", nil, false}} {
+		h, _ := resourceHarness(t, "foo", []runtime.Object{annotatedService(httpPorts(), nil)}, c.entries...)
+		s, err := h.app.newSession(context.Background(), io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := s.Load(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, _, err := h.app.buildResource(context.Background(), io.Discard, s, m, resource.Ref{Kind: resource.Service, Name: "web"})
+		if err != nil || plan.listed != c.want {
+			t.Errorf("%s: listed=%v err=%v", c.name, plan.listed, err)
+		}
+		s.Close()
 	}
 }

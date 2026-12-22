@@ -40,7 +40,7 @@ func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Se
 	if ref.Kind == resource.Service {
 		if listed, ok := listedService(m.Entries, ns, ref.Name); ok {
 			a.noteListed(errOut, ref, listed)
-			return openPlan{e: listed}, true, nil
+			return openPlan{e: listed, listed: true}, true, nil
 		}
 	}
 	built, err := resource.Build(ctx, pin.Client, resource.Request{Ref: ref, Namespace: ns, Port: a.resPort, Path: a.resPath, Identity: pin.Identity})
