@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	ann "github.com/kubemoot/kubectl-deck/internal/annotationnames"
 	"github.com/kubemoot/kubectl-deck/internal/credential"
-	"github.com/kubemoot/kubectl-deck/internal/discovery"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
@@ -47,12 +47,11 @@ func (i Item) Differs() bool { return i.Present && i.Suggested != "" && i.Sugges
 // Items lists the annotations in the order they print: deck's suggestions, then the other names deck reads that the
 // object already holds. Values are cleaned to one line.
 func Items(req Request) []Item {
-	n := discovery.Annotations
 	s := req.Suggest
 	suggested := []struct{ key, value string }{
-		{n.Enabled, discovery.EnabledValue}, {n.Name, s.Name}, {n.Group, s.Group}, {n.Description, s.Description},
-		{n.TargetPort, s.TargetPort}, {n.Path, s.Path}, {n.User, s.User},
-		{n.Href, ""}, {n.Forward, ""}, {n.LocalPort, ""}, {n.CredentialRef, ""},
+		{ann.Enabled, ann.EnabledValue}, {ann.Name, s.Name}, {ann.Group, s.Group}, {ann.Description, s.Description},
+		{ann.TargetPort, s.TargetPort}, {ann.Path, s.Path}, {ann.User, s.User},
+		{ann.Href, ""}, {ann.Forward, ""}, {ann.LocalPort, ""}, {ann.Credential, ""},
 	}
 	var out []Item
 	for _, k := range suggested {
@@ -85,10 +84,7 @@ func hasKey(items []Item, key string) bool {
 func YAML(req Request) string {
 	items := Items(req)
 	var b strings.Builder
-	b.WriteString("# " + header(req) + "\n")
-	for _, note := range req.Notes {
-		b.WriteString("# " + sanitize.Line(note) + "\n")
-	}
+	b.WriteString(preamble(req))
 	b.WriteString("metadata:\n  annotations:\n")
 	for _, i := range items {
 		b.WriteString("    " + i.Key + ": " + QuoteYAML(i.Value))
@@ -97,17 +93,23 @@ func YAML(req Request) string {
 		}
 		b.WriteString("\n")
 	}
-	if !hasKey(items, discovery.Annotations.CredentialRef) {
-		b.WriteString("    # " + discovery.Annotations.CredentialRef + ": " + credentialPlaceholder + "\n")
+	if !hasKey(items, ann.Credential) {
+		b.WriteString("    # " + ann.Credential + ": " + credentialPlaceholder + "\n")
 	}
 	return b.String()
 }
 
 const credentialPlaceholder = "use one of " + credential.AnnotationForms + "; deck never reads or fills it"
 
-func header(req Request) string {
-	return "kubectl deck annotate " + sanitize.Line(req.Object) + " -n " + sanitize.Line(req.Namespace) +
-		": review, then add to the object's metadata"
+// preamble is the comment lines both outputs start with: what was asked, then each note.
+func preamble(req Request) string {
+	var b strings.Builder
+	b.WriteString("# kubectl deck annotate " + sanitize.Line(req.Object) + " -n " + sanitize.Line(req.Namespace) +
+		": review, then add to the object's metadata\n")
+	for _, note := range req.Notes {
+		b.WriteString("# " + sanitize.Line(note) + "\n")
+	}
+	return b.String()
 }
 
 // Command is a kubectl annotate line that sets the annotations the object does not hold yet, for review: deck never runs
@@ -116,10 +118,7 @@ func header(req Request) string {
 func Command(req Request) string {
 	items := Items(req)
 	var b strings.Builder
-	b.WriteString("# " + header(req) + "\n")
-	for _, note := range req.Notes {
-		b.WriteString("# " + sanitize.Line(note) + "\n")
-	}
+	b.WriteString(preamble(req))
 	args := []string{"kubectl", "annotate", ShellQuote(req.Object), "-n", ShellQuote(req.Namespace)}
 	fixed := len(args)
 	for _, i := range items {
@@ -140,11 +139,12 @@ func Command(req Request) string {
 }
 
 // QuoteYAML writes s as a YAML double-quoted scalar: the quotes, the backslash and every control character are escaped,
-// so the value is one string whatever it holds ("true" and "123" stay strings too).
+// so the value is one string whatever it holds ("true" and "123" stay strings too). It relies on the callers having
+// removed invalid UTF-8, which sanitize.Line does; Go writes such a byte as a \x escape, which YAML reads as another character.
 func QuoteYAML(s string) string { return strconv.Quote(s) }
 
 // ShellQuote writes s as one word for a POSIX shell: as it is when it holds only characters the shell leaves alone, else
-// in single quotes with each single quote written as '\”.
+// in single quotes with each single quote written as quote, backslash, quote, quote (close, escape, reopen).
 func ShellQuote(s string) string {
 	if s != "" && strings.IndexFunc(s, unsafeInShell) < 0 {
 		return s

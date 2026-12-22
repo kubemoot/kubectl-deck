@@ -12,6 +12,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/kubemoot/kubectl-deck/internal/auth"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/session"
@@ -211,5 +212,68 @@ func TestAnnotateProbeFailureStillPrintsTheAnnotations(t *testing.T) {
 	out, err := annotateRun(t, h, svcWebAnn, "-n", "foo")
 	if err != nil || !strings.Contains(out, "# port http: closed the connection on an HTTP request") || !strings.Contains(out, `target-port: "http"`) {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// credentialWatch records the credential each entry reaches the authenticator with.
+type credentialWatch struct {
+	prepared []*entry.Credential
+}
+
+func (w *credentialWatch) Prepare(_ context.Context, e entry.Entry) (auth.Result, error) {
+	w.prepared = append(w.prepared, e.Credential)
+	return auth.Result{}, nil
+}
+
+func TestAnnotateReadsNoCredentialOfAListedEntry(t *testing.T) {
+	listed := entry.Entry{Name: "Web", Kind: entry.KindForward, Namespace: "foo", Target: svcWebAnn, RemotePort: "http", Source: entry.SourceService,
+		Cluster: fakeIdentity, Credential: &entry.Credential{Source: entry.CredSecret, Namespace: "foo", Name: "pw", Key: "k"}}
+	h, _ := resourceHarness(t, nsApps, []runtime.Object{annotatedService(httpPorts(), nil)}, listed)
+	watch := &credentialWatch{}
+	var client kubernetes.Interface
+	inner := h.app.newSession
+	h.app.newSession = func(ctx context.Context, errOut io.Writer) (*session.Session, error) {
+		s, err := inner(ctx, errOut)
+		if s != nil {
+			s.Auth = func(entry.Entry) auth.Authenticator { return watch }
+			client = s.Pin.Client
+		}
+		return s, err
+	}
+	out, err := annotateRun(t, h, svcWebAnn, "-n", "foo")
+	if err != nil || !strings.Contains(out, `gethomepage.dev/name: "Web"`) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(watch.prepared) == 0 {
+		t.Fatal("the look never reached the authenticator, so the test proves nothing")
+	}
+	for _, c := range watch.prepared {
+		if c != nil {
+			t.Errorf("the authenticator was given a credential: %+v", c)
+		}
+	}
+	for _, a := range client.(*fake.Clientset).Actions() {
+		if a.GetResource().Resource == "secrets" {
+			t.Errorf("the cluster saw %s secrets", a.GetVerb())
+		}
+	}
+}
+
+func TestPortOfRefReadsANumberAsANumber(t *testing.T) {
+	cases := []struct {
+		ref        entry.PortRef
+		number     int32
+		name, said string
+	}{
+		{"8080", 8080, "", ""},
+		{"http", 0, "http", ""},
+		{"tempo-zipkin", 0, "tempo-zipkin", portcheck.Named("tempo-zipkin")},
+		{"grpc", 0, "grpc", "grpc"},
+	}
+	for _, c := range cases {
+		p := portOfRef(c.ref)
+		if p.Number != c.number || p.Name != c.name || p.Said() != c.said {
+			t.Errorf("%s: %+v says %q", c.ref, p, p.Said())
+		}
 	}
 }

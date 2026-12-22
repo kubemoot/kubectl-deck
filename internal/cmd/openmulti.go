@@ -151,12 +151,19 @@ func (a *app) lookAtAll(ctx context.Context, s *session.Session, plan *resource.
 	return results
 }
 
-// lookAt forwards to one port and looks at it. The gate always keeps the browser closed: which port opens is decided once
-// every port has been looked at.
+// lookAt forwards to one port and looks at it, with what the port says of itself. The gate always keeps the browser
+// closed: which port opens is decided once every port has been looked at.
 func (a *app) lookAt(ctx context.Context, s *session.Session, e entry.Entry, port resource.Port) (portcheck.Report, error) {
+	return a.lookDeclared(ctx, s, e, port.Said())
+}
+
+// lookDeclared forwards to the entry's port and looks at it, given the protocol the port declares. A look reads no
+// credential: the entry goes in without one, so no Secret is read and nothing is copied to the clipboard.
+func (a *app) lookDeclared(ctx context.Context, s *session.Session, e entry.Entry, declared string) (portcheck.Report, error) {
+	e.Credential = nil
 	var rep portcheck.Report
 	gate := func(ctx context.Context, link string) session.Verdict {
-		rep = a.inspect(ctx, link, port.Said())
+		rep = a.inspect(ctx, link, declared)
 		return session.Verdict{Link: rep.Address, Report: rep.Line}
 	}
 	_, err := s.OpenGated(ctx, e, gate)
