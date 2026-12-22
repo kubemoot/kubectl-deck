@@ -37,6 +37,8 @@ type Status struct {
 	Reason    string
 	LocalPort int
 	Pod       string
+	// Note is set by the session, not the forwarder: why the forward is on a port other than the usual one.
+	Note string
 }
 
 // Spec says what to forward.

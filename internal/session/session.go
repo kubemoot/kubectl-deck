@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
 	"github.com/kubemoot/kubectl-deck/internal/pages"
+	"github.com/kubemoot/kubectl-deck/internal/portholder"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
 
@@ -59,6 +61,10 @@ type Session struct {
 	Namespaces []string
 	// Connect connects to a kubeconfig context for Switch; nil means the session cannot switch.
 	Connect func(ctx context.Context, contextName string) (*Connection, error)
+	// PortHolder says what holds a local port deck wanted; nil looks at deck's own lock records only.
+	PortHolder func(ctx context.Context, port int) portholder.Holder
+	// Terminal names the terminal this deck runs in, recorded with each forward so another deck can say whose it is.
+	Terminal string
 	// ClearCopy clears the clipboard when it still holds a credential this deck copied; nil when none is tracked.
 	ClearCopy func(ctx context.Context) bool
 
@@ -75,6 +81,8 @@ type started struct {
 	// cluster is the identity of the cluster the forward goes into, so a forward left running after a switch of
 	// context can be told from the forwards of the current cluster.
 	cluster string
+	// note says why the forward is not on the usual port; empty when it is.
+	note string
 }
 
 // Connection is everything that belongs to one pinned cluster: what a switch of context replaces.
@@ -344,9 +352,31 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 	}
 	out := Opened{Held: true}
 	if busy {
-		out.PortNote = fmt.Sprintf("the usual local port %d was busy, so port %d is used", want, port)
+		out.PortNote = s.explainBusy(ctx, want, port)
+		s.setNote(key, out.PortNote)
 	}
 	return s.openLink(ctx, c, e, forwardURL(e, port), out, gate)
+}
+
+// explainBusy says why the usual port was not used: what holds it, as far as deck can tell, and the port used instead.
+func (s *Session) explainBusy(ctx context.Context, want, port int) string {
+	who := s.holderOf(ctx, want)
+	return fmt.Sprintf("the usual local port %d was busy, so port %d is used. Port %d is held by %s", want, port, want, who.Sentence())
+}
+
+func (s *Session) holderOf(ctx context.Context, port int) portholder.Holder {
+	if s.PortHolder != nil {
+		return s.PortHolder(ctx, port)
+	}
+	return portholder.Resolver{Locks: s.Locks, Self: os.Getpid()}.Who(ctx, port)
+}
+
+func (s *Session) setNote(key lock.Key, note string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st := s.running[key.Name()]; st != nil {
+		st.note = note
+	}
 }
 
 func forwardKey(identity string, e entry.Entry) lock.Key {
@@ -361,9 +391,8 @@ func (s *Session) runningFor(key lock.Key) *started {
 
 // startForward takes the lock, starts the forward and waits until it is up or lost.
 func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry, key lock.Key, port int) (int, error) {
-	held, err := s.Locks.Acquire(key, lock.Info{
-		RemotePort: string(e.RemotePort), Namespace: e.Namespace, Target: e.Target, Started: time.Now(), LocalPort: e.LocalPort,
-	})
+	info := s.record(c, e)
+	held, err := s.Locks.Acquire(key, info)
 	if err != nil {
 		return 0, err
 	}
@@ -380,9 +409,8 @@ func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry,
 		held.Release()
 		return 0, err
 	}
-	_ = held.Update(lock.Info{
-		LocalPort: up, RemotePort: string(e.RemotePort), Namespace: e.Namespace, Target: e.Target, Started: time.Now(),
-	})
+	info.LocalPort, info.Started = up, time.Now()
+	_ = held.Update(info)
 	s.mu.Lock()
 	if s.running == nil {
 		s.running = map[string]*started{}
@@ -391,6 +419,14 @@ func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry,
 	s.mu.Unlock()
 	safego.Go(func() { s.pump(h) })
 	return up, nil
+}
+
+// record is what the lock file says about the forward of the entry: whose it is, for the list of live forwards.
+func (s *Session) record(c Connection, e entry.Entry) lock.Info {
+	return lock.Info{
+		RemotePort: string(e.RemotePort), Namespace: e.Namespace, Target: e.Target, Started: time.Now(), LocalPort: e.LocalPort,
+		Entry: e.Name, Context: c.Pin.Context, Terminal: s.Terminal,
+	}
 }
 
 // awaitUp waits for the forward's state: up returns the port, lost returns its reason. Waiting for a
@@ -492,7 +528,11 @@ func (s *Session) Status(e entry.Entry) forward.Status {
 		return forward.Status{}
 	}
 	if st := s.runningFor(forwardKey(s.Current().Identity, e)); st != nil {
-		return st.handle.Status()
+		out := st.handle.Status()
+		s.mu.Lock()
+		out.Note = st.note
+		s.mu.Unlock()
+		return out
 	}
 	return forward.Status{}
 }

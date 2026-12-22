@@ -30,6 +30,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/pagecheck"
 	"github.com/kubemoot/kubectl-deck/internal/platform"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
+	"github.com/kubemoot/kubectl-deck/internal/portholder"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 )
 
@@ -55,6 +56,8 @@ type app struct {
 	getenv  func(string) string
 	// newSession builds the session; tests replace it.
 	newSession func(ctx context.Context, errOut io.Writer) (*session.Session, error)
+	// liveSession gives the session that reads the lock records for list --forwards; tests replace it.
+	liveSession func() *session.Session
 	// runEditor runs the editor on a file; tests replace it.
 	runEditor func(ctx context.Context, argv []string, out, errOut io.Writer) error
 	// detectClipboard finds the clipboard; tests replace it.
@@ -126,6 +129,12 @@ func (a *app) realSession(ctx context.Context, errOut io.Writer) (*session.Sessi
 		Browser:   a.opener(store, errOut),
 		Pages:     pagecheck.Checker{},
 		ClearCopy: a.copied.clear,
+		Terminal:  platform.CurrentTerminal(),
+		PortHolder: func(ctx context.Context, port int) portholder.Holder {
+			return portholder.Resolver{
+				Locks: lock.Store{Dir: lock.DefaultDir(a.getenv)}, OS: portholder.OS(execx.OS{}), Self: os.Getpid(), WSL: platform.Current().IsWSL(),
+			}.Who(ctx, port)
+		},
 		Connect: func(ctx context.Context, name string) (*session.Connection, error) {
 			return a.connectTo(ctx, store, name)
 		},
