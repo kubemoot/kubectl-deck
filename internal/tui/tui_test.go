@@ -17,6 +17,7 @@ import (
 type fakeCtl struct {
 	rows          []menu.Row
 	opened        []int
+	forwarded     []int
 	credentialFor []int
 	notes         []string
 	offer         *Event
@@ -186,6 +187,10 @@ func (f *fakeCtl) Open(_ context.Context, i int) (Result, error) {
 		panic(f.openPanic)
 	}
 	return f.openRes, f.openErr
+}
+func (f *fakeCtl) OpenForward(ctx context.Context, i int) (Result, error) {
+	f.forwarded = append(f.forwarded, i)
+	return f.Open(ctx, i)
 }
 func (f *fakeCtl) Hide(i int) error {
 	f.hidden = append(f.hidden, i)

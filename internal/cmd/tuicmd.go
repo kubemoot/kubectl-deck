@@ -25,6 +25,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/pagecheck"
 	"github.com/kubemoot/kubectl-deck/internal/pages"
 	"github.com/kubemoot/kubectl-deck/internal/report"
+	"github.com/kubemoot/kubectl-deck/internal/routes"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
@@ -51,12 +52,12 @@ func (a *app) runMenu(cmd *cobra.Command, _ []string) error {
 	if p, ok := s.Browser.(*printOpener); ok {
 		p.out = nil // the menu owns the screen: the address goes in its status line
 	}
-	return a.openTUI(ctx, s, m, uiConfig{Getenv: a.getenv, NoBanner: a.noBanner, NoColor: a.noColor, NoMouse: a.noMouse, NoMotion: a.noMotion, Reporter: a.menuReporter(m), Clipboard: a.detectClipboard, ContextFlag: *a.flags.Context != ""})
+	return a.openTUI(ctx, s, m, uiConfig{Getenv: a.getenv, NoBanner: a.noBanner, NoColor: a.noColor, NoMouse: a.noMouse, NoMotion: a.noMotion, Reporter: a.menuReporter(m), Clipboard: a.detectClipboard, ContextFlag: *a.flags.Context != "", Routes: a.routeBook})
 }
 
 // runTUI runs the Bubble Tea program on the terminal.
 func runTUI(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfig) error {
-	ctl := &controller{s: s, m: m, getenv: ui.Getenv, host: newSettingsHost(s, m), reporter: ui.Reporter, clipboard: ui.Clipboard, contextFlag: ui.ContextFlag}
+	ctl := &controller{s: s, m: m, getenv: ui.Getenv, host: newSettingsHost(s, m), reporter: ui.Reporter, clipboard: ui.Clipboard, contextFlag: ui.ContextFlag, bookFor: ui.Routes}
 	defer ctl.host.close()
 	ctl.fetchServerVersion(ctx)
 	opts := ui.options(m.File, isTerminal(os.Stdout), func() bool { return lipgloss.HasDarkBackground(os.Stdin, os.Stdout) }, banner.ReadFile)
@@ -94,6 +95,10 @@ type controller struct {
 	clipboard func() (clipboard.Backend, error)
 	// k8s is the API server version, read once at start.
 	k8s string
+	// bookFor builds the book of public routes of a cluster; nil looks for none. book is the current cluster's, built
+	// when first asked for and dropped on a switch of context.
+	bookFor func(pin *cluster.Pinned) *routes.Book
+	book    *routes.Book
 }
 
 // fetchServerVersion reads the API server version once, in the background; the header shows it when it arrives.
@@ -161,8 +166,10 @@ func (c *controller) SwitchContext(ctx context.Context, name string) (tui.Result
 	c.checks = nil
 	c.generation++
 	c.k8s = ""
+	c.book = nil
 	c.mu.Unlock()
 	c.fetchServerVersion(ctx)
+	c.startRoutes(ctx)
 	return tui.Result{Message: joinSentence("Switched to "+sanitize.Line(conn.Pin.Context)+" ("+sanitize.Line(conn.Pin.ClusterLabel())+")", cleared)}, nil
 }
 
@@ -198,6 +205,7 @@ func (c *controller) Rows() []menu.Row {
 			rows[i].Check = code
 		}
 	}
+	addRoutes(rows, cur.Entries, c.book)
 	return rows
 }
 
@@ -212,26 +220,81 @@ func (c *controller) at(i int) (entry.Entry, error) {
 }
 
 func (c *controller) Open(ctx context.Context, i int) (tui.Result, error) {
+	return c.open(ctx, i, false)
+}
+
+// OpenForward opens the entry through its port-forward even when a public route answers.
+func (c *controller) OpenForward(ctx context.Context, i int) (tui.Result, error) {
+	return c.open(ctx, i, true)
+}
+
+// open opens the entry at row i: through the first public route that answers as a web page, else through the forward, or
+// through the forward alone when forward is set.
+func (c *controller) open(ctx context.Context, i int, forward bool) (tui.Result, error) {
 	e, err := c.at(i)
 	if err != nil {
 		return tui.Result{}, err
 	}
+	e, via := c.routeOrForward(e, forward)
 	res, err := c.s.Open(ctx, e)
 	if err != nil {
 		return tui.Result{}, err
 	}
+	return c.opened(e, res, via), nil
+}
+
+// routeOrForward is the entry as a link to its first public route that answers, and the words that say so; or the entry
+// as it is when none answers or the forward was asked for.
+func (c *controller) routeOrForward(e entry.Entry, forward bool) (entry.Entry, string) {
+	if forward {
+		return e, ""
+	}
+	if link, best, ok := publicLink(e, c.currentBook()); ok {
+		return link, viaWords(best, "p")
+	}
+	return e, ""
+}
+
+// opened is the result of opening the entry: the status line, and the warning when no login was set.
+func (c *controller) opened(e entry.Entry, res session.Opened, via string) tui.Result {
 	msg := describeOpen(res)
-	if _, ok := c.s.Browser.(*printOpener); ok && res.URL != "" {
+	_, printing := c.s.Browser.(*printOpener)
+	if printing && res.URL != "" {
 		msg = joinSentence("Open "+res.URL+" (ctrl+click).", res.Hint)
+	}
+	if via != "" {
+		msg = joinSemi(msg, via)
 	}
 	if res.NoLogin {
 		text := noLoginText(e)
-		if _, ok := c.s.Browser.(*printOpener); ok && res.URL != "" {
+		if printing && res.URL != "" {
 			text = joinSentence("Open "+res.URL+" (ctrl+click).", text)
 		}
-		return tui.Result{Message: msg, Warning: text, Hold: true}, nil
+		return tui.Result{Message: msg, Warning: text, Hold: true}
 	}
-	return tui.Result{Message: msg, Warning: res.Warning, Command: res.Command}, nil
+	return tui.Result{Message: msg, Warning: res.Warning, Command: res.Command}
+}
+
+// currentBook is the book of public routes of the current cluster, built when first asked for. It is nil when routes are not
+// looked at: no way to build one, or the link check is off in the settings.
+func (c *controller) currentBook() *routes.Book {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.book == nil && c.bookFor != nil && c.m != nil && routesEnabled(c.m.File) {
+		c.book = c.bookFor(c.s.Current())
+	}
+	return c.book
+}
+
+// startRoutes finds and checks the public routes of the menu's forwards in the background, so the menu never waits for
+// them; each result redraws the screen as it arrives.
+func (c *controller) startRoutes(ctx context.Context) {
+	book := c.currentBook()
+	jobs := routeJobs(c.snapshot())
+	if book == nil || len(jobs) == 0 {
+		return
+	}
+	safego.Go(func() { book.Run(ctx, jobs, c.s.Notify) })
 }
 
 // noLoginText is the status line for an entry opened with no login set. It is plain, it stays until the next key, and it
@@ -471,6 +534,10 @@ func (c *controller) snapshot() []entry.Entry {
 // Check asks each link once whether it answers, all at the same time within a bound, and returns when every one has
 // answered or timed out. Nothing here retries or polls; a failed check is a dot, never an error.
 func (c *controller) Check(ctx context.Context) {
+	if book := c.currentBook(); book != nil {
+		book.Reset()
+		c.startRoutes(ctx)
+	}
 	reach := c.reach
 	if reach == nil {
 		reach = pagecheck.Reach

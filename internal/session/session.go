@@ -661,6 +661,14 @@ func (s *Session) MoveToGroup(e entry.Entry, group string) error {
 // Changes delivers a signal when the state of any forward this deck runs changes; the text UI redraws on it.
 func (s *Session) Changes() <-chan struct{} { return s.changeChan() }
 
+// Notify signals the text UI that something it shows changed other than a forward, as a public route that answered does.
+func (s *Session) Notify() {
+	select {
+	case s.changeChan() <- struct{}{}:
+	default:
+	}
+}
+
 func (s *Session) changeChan() chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()

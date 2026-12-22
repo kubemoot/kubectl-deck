@@ -65,6 +65,8 @@ type Controller interface {
 	Notes() []string
 	Rows() []menu.Row
 	Open(ctx context.Context, i int) (Result, error)
+	// OpenForward opens the entry at index i through its port-forward even when a public route to its Service answers.
+	OpenForward(ctx context.Context, i int) (Result, error)
 	Hide(i int) error
 	Delete(i int) error
 	Move(i, delta int) error
@@ -153,6 +155,7 @@ const (
 	keyEsc         = keys.Esc
 	keyCredential  = keys.Credential
 	keyCopy        = keys.Copy
+	keyForward     = keys.PortFwd
 	keyDuplicate   = keys.Duplicate
 	keyMouse       = keys.Mouse
 )
@@ -545,6 +548,8 @@ func (m Model) dispatchAct(k string) (tea.Model, tea.Cmd) {
 		return m.duplicate()
 	case keyCopy:
 		return m.copyAddress()
+	case keyForward:
+		return m.openRowAs(m.current(), true)
 	case keyMouse:
 		return m.toggleMouse()
 	case keyCredential:
@@ -794,7 +799,10 @@ func (m *Model) clamp() {
 func (m Model) open() (tea.Model, tea.Cmd) { return m.openRow(m.current()) }
 
 // openRow opens the row at the index in rows, whichever page or filter has it on screen.
-func (m Model) openRow(i int) (tea.Model, tea.Cmd) {
+func (m Model) openRow(i int) (tea.Model, tea.Cmd) { return m.openRowAs(i, false) }
+
+// openRowAs opens the row; forward says to open a forwarded entry through its port-forward even when a public route answers.
+func (m Model) openRowAs(i int, forward bool) (tea.Model, tea.Cmd) {
 	if i < 0 || i >= len(m.rows) {
 		return m, nil
 	}
@@ -809,11 +817,16 @@ func (m Model) openRow(i int) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	forward = forward && m.rows[i].Kind == kindForward
 	m.busy = true
 	m.message = "opening " + m.rows[i].Name + "..."
 	ctl, ctx := m.ctl, m.ctx
 	run := safego.Cmd(func() tea.Msg {
-		res, err := ctl.Open(ctx, i)
+		open := ctl.Open
+		if forward {
+			open = ctl.OpenForward
+		}
+		res, err := open(ctx, i)
 		return openedMsg{res: res, err: err}
 	}, func(err error) tea.Msg { return openedMsg{err: err} })
 	return m, tea.Cmd(run)

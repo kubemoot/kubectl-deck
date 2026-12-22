@@ -23,13 +23,14 @@ var (
 )
 
 const (
-	listNone     = "-" // an empty cell: a blank would shift the words of the cells after it in a pipe
-	listPadding  = 3
-	listTabWidth = 8
-	glyphUp      = "●"
-	glyphIdle    = "○"
-	glyphLost    = "◍"
-	glyphStart   = "◌"
+	listRoutesColumn = "ROUTES"
+	listNone         = "-" // an empty cell: a blank would shift the words of the cells after it in a pipe
+	listPadding      = 3
+	listTabWidth     = 8
+	glyphUp          = "●"
+	glyphIdle        = "○"
+	glyphLost        = "◍"
+	glyphStart       = "◌"
 )
 
 // listRow is a menu row with the pages it shows on.
@@ -51,6 +52,11 @@ func printTable(w io.Writer, rows []listRow, wide, headers, glyphs bool) error {
 	if via {
 		cols = append(slices.Clone(cols), "VIA")
 	}
+	// The ROUTES column is there when some listed Service has a public route, so a menu with none prints what it always did.
+	withRoutes := wide && anyRoutes(rows)
+	if withRoutes {
+		cols = append(append([]string(nil), cols...), listRoutesColumn)
+	}
 	var table [][]string
 	if headers {
 		table = append(table, cols)
@@ -59,6 +65,9 @@ func printTable(w io.Writer, rows []listRow, wide, headers, glyphs bool) error {
 		cells := listCells(r, wide, glyphs)
 		if via {
 			cells = append(cells, cell(r.Via))
+		}
+		if withRoutes {
+			cells = append(cells, routesCell(r.Row))
 		}
 		table = append(table, cells)
 	}
@@ -80,6 +89,29 @@ func listCells(r listRow, wide, glyphs bool) []string {
 		local = strconv.Itoa(r.LocalPort)
 	}
 	return append(cells, cell(strings.Join(r.Pages, ",")), stateCell(r.Row, glyphs), local, cell(entry.SourceWord(r.Source)), cell(loginCell(r.Row)), showInCell(r.ShowIn))
+}
+
+func anyRoutes(rows []listRow) bool {
+	for _, r := range rows {
+		if len(r.Routes) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// routesCell is the public route that answers as a web page, with "(+N)" for the others; "none answered" when the Service
+// has routes and no route does, and "-" when it has none.
+func routesCell(r menu.Row) string {
+	switch {
+	case len(r.Routes) == 0:
+		return listNone
+	case r.Public == "":
+		return fmt.Sprintf("none answered (%d)", len(r.Routes))
+	case len(r.Routes) > 1:
+		return fmt.Sprintf("%s (+%d)", cell(r.Public), len(r.Routes)-1)
+	}
+	return cell(r.Public)
 }
 
 // showInCell is where the entry is listed: the contexts it names, or "All" when it names none.

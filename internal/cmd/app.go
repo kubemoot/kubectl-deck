@@ -32,6 +32,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/portholder"
 	"github.com/kubemoot/kubectl-deck/internal/proxy"
+	"github.com/kubemoot/kubectl-deck/internal/routes"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 )
 
@@ -70,6 +71,10 @@ type app struct {
 	detectClipboard func() (clipboard.Backend, error)
 	// inspect looks at a forwarded port before the browser opens it; tests replace it.
 	inspect func(ctx context.Context, address, declared string) portcheck.Report
+	// routeBook builds the book of public routes of a cluster; tests replace it.
+	routeBook func(pin *cluster.Pinned) *routes.Book
+	// forward is --forward of open: the forward even when a public route answers.
+	forward bool
 	// openTUI runs the text UI; tests replace it.
 	openTUI func(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfig) error
 }
@@ -81,6 +86,7 @@ func newApp() *app {
 		return execx.Foreground(ctx, argv, os.Stdin, out, errOut)
 	}
 	a.inspect = portcheck.Inspector{}.Inspect
+	a.routeBook = realRouteBook
 	a.openTUI = runTUI
 	a.terminal = func() bool { return isTerminal(os.Stdin) && isTerminal(os.Stdout) }
 	a.detectClipboard = func() (clipboard.Backend, error) { return clipboard.Detect(clipboard.OSEnv()) }

@@ -52,7 +52,13 @@ asks for a number when standard input is a terminal; otherwise it prints the lis
 another terminal already runs is not changed.
 
 A plain name that matches no entry (and is not ambiguous) is tried as the Service of that name, in -n, else the
-context's namespace, else default; --page limits the name to that page's entries and tries no Service.`,
+context's namespace, else default; --page limits the name to that page's entries and tries no Service.
+
+For a Service, listed or named, deck first looks for its public routes: the HTTPRoutes and Ingresses that send traffic to
+it (annotated or not), its LoadBalancer address and the Istio VirtualServices that route to it. The first that answers as a
+web page opens in place of the port-forward, and deck says so. --forward opens the port-forward instead. --port and --path
+name a port of the Service and a path on it, so with either deck opens the forward. With checkLinks set to off in the
+settings no route is looked at.`,
 		Example: `  kubectl deck open grafana
   kubectl deck open "Argo CD" --context staging
   kubectl deck open proxmox
@@ -69,6 +75,7 @@ context's namespace, else default; --page limits the name to that page's entries
   kubectl deck open deploy/myapp -n foo --pod myapp-6d9f7c-x2k4p
   kubectl deck open deploy/myapp -n foo --pick
   kubectl deck open svc/grafana -n monitoring --via proxy
+  kubectl deck open grafana --forward
   kubectl deck open -n bar foo`,
 		Args: openArgs,
 		ValidArgsFunction: func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
@@ -94,6 +101,7 @@ context's namespace, else default; --page limits the name to that page's entries
 	cmd.Flags().BoolVar(&a.pick, "pick", false, "list the pods of the Service or workload and choose one by number (needs a terminal; otherwise the list is printed and --pod is asked for)")
 	cmd.Flags().StringVar(&a.via, "via", "", viaUsage)
 	cmd.Flags().StringVar(&a.resPath, "path", "", "the path to open, starting with / (default /); same scope as --port")
+	cmd.Flags().BoolVar(&a.forward, "forward", false, "open the port-forward of a Service even when a public route (an HTTPRoute, Ingress, LoadBalancer address or VirtualService) answers as a web page")
 	return cmd
 }
 
@@ -142,6 +150,7 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 	if err != nil {
 		return err
 	}
+	plan = a.preferRoute(ctx, cmd.ErrOrStderr(), s, m, plan)
 	if plan.choices != nil {
 		return a.openChoices(ctx, cmd, s, plan)
 	}

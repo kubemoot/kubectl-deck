@@ -8,7 +8,9 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/clipboard"
 
 	"github.com/kubemoot/kubectl-deck/internal/banner"
+	"github.com/kubemoot/kubectl-deck/internal/cluster"
 	"github.com/kubemoot/kubectl-deck/internal/config"
+	"github.com/kubemoot/kubectl-deck/internal/routes"
 	"github.com/kubemoot/kubectl-deck/internal/tui"
 	"github.com/kubemoot/kubectl-deck/internal/version"
 )
@@ -26,6 +28,8 @@ type uiConfig struct {
 	Clipboard func() (clipboard.Backend, error)
 	// ContextFlag is true when --context chose the context deck started in.
 	ContextFlag bool
+	// Routes builds the book of public routes of a cluster; nil looks for none.
+	Routes func(pin *cluster.Pinned) *routes.Book
 }
 
 // colorEnabled reports whether the UI uses color: not with --no-color, NO_COLOR set (to anything), TERM=dumb, or

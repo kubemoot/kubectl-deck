@@ -66,3 +66,9 @@ func TestFListsTheForwardsAndIsReservedSoNoEntryTakesIt(t *testing.T) {
 		t.Errorf("f is reserved for %q", got)
 	}
 }
+
+func TestThePortForwardKeyIsReservedAndNamedInTheTable(t *testing.T) {
+	if got := Reserved()[PortFwd]; got != "Port-forward" {
+		t.Fatalf("the key %q belongs to %q", PortFwd, got)
+	}
+}

@@ -447,19 +447,56 @@ type field struct{ label, value, link string }
 
 // detailFields lists the pane's labelled values in order; an empty value is left out.
 func (m Model) detailFields(r menu.Row) []field {
-	return []field{
+	fields := []field{
 		{"kind", strings.TrimSpace(r.Kind + " " + r.Target), ""},
 		{"ports", portsText(r), ""},
 		{"pod", r.Pod, ""},
 		{"via", viaWords(r.Via), ""},
 		{"busy", r.PortNote, ""},
-		{"opens", r.Opens, r.Address},
-		{"login", r.Login, ""},
-		{"from", r.SourceDetail(), ""},
-		{"state", m.stateLine(r), ""},
-		{"last", joinNonEmpty(r.Reason, r.Disabled, r.Refused), ""},
-		{"check", checkText(r.Check), ""},
 	}
+	fields = append(fields, opensFields(r)...)
+	fields = append(fields,
+		field{"login", r.Login, ""},
+		field{"from", r.SourceDetail(), ""},
+		field{"state", m.stateLine(r), ""},
+		field{"last", joinNonEmpty(r.Reason, r.Disabled, r.Refused), ""},
+		field{"check", checkText(r.Check), ""},
+	)
+	return append(fields, routeFields(r)...)
+}
+
+// opensFields is the address the entry opens. With a public route that answers, Enter opens the route and the forward is
+// listed beside it, so the pane says what each key does.
+func opensFields(r menu.Row) []field {
+	if r.Public == "" {
+		return []field{{"opens", r.Opens, r.Address}}
+	}
+	return []field{{"opens", r.Public + " (public route)", r.Public}, {"forward", r.Opens, r.Address}}
+}
+
+// routeFields are the public routes of the entry's Service: each with its address and state, its other hostnames, and the
+// facts an admin needs, one to a line.
+func routeFields(r menu.Row) []field {
+	var out []field
+	for _, rt := range r.Routes {
+		out = append(out, field{"route", routeLine(rt), rt.URL})
+		if len(rt.Hosts) > 0 {
+			out = append(out, field{"", "also " + strings.Join(rt.Hosts, ", "), ""})
+		}
+		for _, note := range rt.Notes {
+			out = append(out, field{"", note, ""})
+		}
+	}
+	return out
+}
+
+// routeLine is a route in one line: its address (or the lack of one), its state, and what publishes it.
+func routeLine(rt menu.RouteRow) string {
+	where := rt.URL
+	if where == "" {
+		where = rt.Kind
+	}
+	return where + "  " + rt.State + " (" + rt.Kind + " " + rt.Object + ")"
 }
 
 // viaWords names the way a page is reached, for the detail pane: only an entry that sets one, or a forward that fell back
