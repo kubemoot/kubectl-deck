@@ -394,3 +394,145 @@ func TestAProtectedLauncherFolderMakesOnlyItsLastFolder(t *testing.T) {
 	}
 	RemoveLauncher(path)
 }
+
+// serveOn listens on a free loopback port for the length of the test, so a record naming it is answering.
+func serveOn(t *testing.T) int {
+	t.Helper()
+	l, err := loopback.ListenFree()
+	if err != nil {
+		t.Skipf("no loopback listener: %v", err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func TestListShowsAHeldAnsweringForwardAsUpWithWhoseItIs(t *testing.T) {
+	s := Store{Dir: filepath.Join(t.TempDir(), "run")}
+	port := serveOn(t)
+	h, err := s.Acquire(key(), Info{LocalPort: port, RemotePort: "http", Namespace: "mon", Target: "svc/grafana", Entry: "Grafana", Context: "home", Terminal: "tmux pane %3", Started: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	got := s.List(context.Background())
+	if len(got) != 1 || got[0].State != Up || got[0].Stem != key().Name() || got[0].Entry != "Grafana" || got[0].Context != "home" || got[0].Terminal != "tmux pane %3" || got[0].PID != os.Getpid() {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestListShowsAHeldForwardWhosePortIsSilentAsStartingNotUp(t *testing.T) {
+	s := Store{Dir: filepath.Join(t.TempDir(), "run")}
+	h, err := s.Acquire(key(), Info{LocalPort: freePort(t), Started: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	if got := s.List(context.Background()); len(got) != 1 || got[0].State != Starting {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// freePort returns a loopback port nothing listens on.
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := loopback.ListenFree()
+	if err != nil {
+		t.Skipf("no loopback listener: %v", err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	_ = l.Close()
+	return port
+}
+
+func TestListShowsARecordOfADeadDeckAsStaleNeverAsUpAndLeavesItInPlace(t *testing.T) {
+	s := Store{Dir: filepath.Join(t.TempDir(), "run")}
+	if err := s.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	lockPath, infoPath := s.paths(key())
+	port := serveOn(t) // the port answers, but no deck holds the lock: the pid proves nothing
+	record := `{"pid":` + strconv.Itoa(os.Getpid()) + `,"localPort":` + strconv.Itoa(port) + `}`
+	if err := os.WriteFile(infoPath, []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lockPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := s.List(context.Background())
+	if len(got) != 1 || got[0].State != Stale {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := os.Stat(infoPath); err != nil {
+		t.Errorf("List must not remove a record: %v", err)
+	}
+}
+
+func TestListTreatsARecordWithNoLockFileAsStale(t *testing.T) {
+	s := Store{Dir: filepath.Join(t.TempDir(), "run")}
+	if err := s.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	_, infoPath := s.paths(key())
+	if err := os.WriteFile(infoPath, []byte(`{"pid":1,"localPort":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.List(context.Background()); len(got) != 1 || got[0].State != Stale {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestListSkipsLauncherPagesTempFilesAndBrokenRecords(t *testing.T) {
+	s := Store{Dir: filepath.Join(t.TempDir(), "run")}
+	if err := s.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"settings-123.html":               "<p>",
+		".rec-77.tmp":                     "{}",
+		"not-a-stem.json":                 `{"pid":1}`,
+		strings.Repeat("a", 32) + ".json": "{not json",
+		strings.Repeat("G", 32) + ".json": `{"pid":1}`,
+		strings.Repeat("a", 31) + ".json": `{"pid":1}`,
+		"state.json":                      `{"pid":1}`,
+	} {
+		if err := os.WriteFile(filepath.Join(s.Dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := s.List(context.Background()); len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestListOfAMissingFolderIsEmptyAndOrdersByStartTime(t *testing.T) {
+	if got := (Store{Dir: filepath.Join(t.TempDir(), "none")}).List(context.Background()); len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+	s := Store{Dir: filepath.Join(t.TempDir(), "run")}
+	port := serveOn(t)
+	later, earlier := key(), key()
+	earlier.Target = "svc/other"
+	now := time.Now()
+	for _, c := range []struct {
+		k  Key
+		at time.Time
+	}{{later, now}, {earlier, now.Add(-time.Hour)}} {
+		h, err := s.Acquire(c.k, Info{LocalPort: port, Started: c.at, Target: c.k.Target})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Release()
+	}
+	got := s.List(context.Background())
+	if len(got) != 2 || got[0].Target != "svc/other" {
+		t.Fatalf("the earlier start comes first: %+v", got)
+	}
+}
+
+func TestRecordStateWords(t *testing.T) {
+	for st, want := range map[RecordState]string{Up: "up", Starting: "starting", Stale: "stale"} {
+		if st.String() != want {
+			t.Errorf("%d is %q", st, st.String())
+		}
+	}
+}

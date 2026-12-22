@@ -63,6 +63,11 @@ type Info struct {
 	Namespace  string    `json:"namespace"`
 	Target     string    `json:"target"`
 	Started    time.Time `json:"started"`
+	// Entry, Context and Terminal say whose forward it is, for the list of live forwards and the explanation of a busy
+	// port. They are optional: a record from an older deck has none.
+	Entry    string `json:"entry,omitempty"`
+	Context  string `json:"context,omitempty"`
+	Terminal string `json:"terminal,omitempty"`
 }
 
 // State is what Inspect found.
