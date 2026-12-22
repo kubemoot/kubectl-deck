@@ -1,0 +1,13 @@
+{{- /* A documentation page's body, ready to print: the content with the description lead under the page's own
+       heading (after the first </h1>, or first when the content starts with none), and a raw HTML
+       src="assets/..." (the logo in docs/index.md, written for GitHub) served from the site root, as the
+       image render hook does for Markdown images. */ -}}
+{{- $lead := "" -}}
+{{- with .Params.description }}{{ $lead = printf "<div class=\"lead\">%s</div>" (. | markdownify) }}{{ end -}}
+{{- $content := .Content | replaceRE `(src="?)assets/` (printf "${1}%s" ("assets/" | relURL | replaceRE `\$` "$$$$")) -}}
+{{- if findRE `^\s*<h1[^>]*>` $content -}}
+  {{- $content = replaceRE `(?s)^(\s*<h1[^>]*>.*?</h1>)` (printf "${1}%s" ($lead | replaceRE `\$` "$$$$")) $content 1 -}}
+{{- else -}}
+  {{- $content = printf "%s%s" $lead $content -}}
+{{- end -}}
+{{- return (safeHTML $content) -}}

@@ -1,16 +1,7 @@
 {{- /* Docsy's page content, with one change: a documentation page prints no title heading of its own, because
-       its Markdown starts with the "# Title" that GitHub shows. The section index (docs/_index.md) has no such
-       heading in its body, so it keeps Docsy's title. The breadcrumb, the description lead (moved under the heading) and the ToC stay. */ -}}
+       its Markdown starts with the "# Title" that GitHub shows (partials/deck-body.html places the description
+       under it). The breadcrumb and the ToC stay. */ -}}
 <div class="td-content">
-	{{ if .IsSection }}<h1>{{ .Title }}</h1>{{ end }}
-	{{- /* The description lead goes under the page's own heading: after the first </h1> of the content, or first when the content has none. */ -}}
-	{{ $lead := "" }}{{ with .Params.description }}{{ $lead = printf "<div class=\"lead\">%s</div>" (. | markdownify) }}{{ end }}
-	{{ $content := .Content }}
-	{{ if findRE `^\s*<h1[^>]*>` $content }}
-		{{ $content = replaceRE `(?s)^(\s*<h1[^>]*>.*?</h1>)` (printf "${1}%s" ($lead | replaceRE `\$` "$$$$")) $content 1 }}
-	{{ else }}
-		{{ $lead | safeHTML }}
-	{{ end }}
 	<header class="article-meta">
 		{{ partial "taxonomy_terms_article_wrapper.html" . -}}
 		{{ if (and (not .Params.hide_readingtime) (.Site.Params.ui.readingtime.enable)) -}}
@@ -18,7 +9,7 @@
 		{{ end -}}
 	</header>
 	{{ .Render "_td-content-after-header" -}}
-	{{ $content | safeHTML }}
+	{{ partial "deck-body.html" . }}
 	{{ partial "feedback.html" . -}}
 	{{ if (.Site.Config.Services.Disqus.Shortname) -}}
 		<br />
