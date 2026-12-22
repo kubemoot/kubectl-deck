@@ -400,7 +400,7 @@ func serveOn(t *testing.T) int {
 	t.Helper()
 	l, err := loopback.ListenFree()
 	if err != nil {
-		t.Skipf("no loopback listener: %v", err)
+		t.Fatalf("no loopback listener: %v", err)
 	}
 	t.Cleanup(func() { _ = l.Close() })
 	return l.Addr().(*net.TCPAddr).Port
@@ -437,7 +437,7 @@ func freePort(t *testing.T) int {
 	t.Helper()
 	l, err := loopback.ListenFree()
 	if err != nil {
-		t.Skipf("no loopback listener: %v", err)
+		t.Fatalf("no loopback listener: %v", err)
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
