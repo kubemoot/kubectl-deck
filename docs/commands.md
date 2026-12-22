@@ -81,6 +81,18 @@ Open one entry. The name matches exactly, then without regard to case; two case-
 `kubectl deck open <kind>/<name>` opens a Service, Deployment or Pod that is not an entry (see
 [open a resource](#open-a-service-deployment-or-pod)).
 
+A plain name is looked up in this order, and the first step that finds something wins:
+
+1. An entry with that name: exact, then without regard to case. A name that fits several entries (in different
+   namespaces) is an error that lists the qualified names; `-n` chooses. This never falls through to step 2.
+2. Only when no entry matches at all, the Service of that name in the namespace `-n` names, else the namespace of your
+   kubeconfig context, else `default`. It opens exactly as `svc/<name>` does, including `--port`, `--path`, the check of the
+   forwarded port and a Service deck already lists. A plain name never tries a Deployment or a Pod.
+
+With `--page`, the name is matched only against that page's entries and no Service is tried. When nothing is found deck says
+`no entry named "foo", and no Service "foo" in namespace "bar"`. `--port` and `--path` are accepted when the name resolves
+to a Service, and are errors when it resolves to an entry.
+
 ```sh
 kubectl deck open grafana
 kubectl deck open "Argo CD" --context staging
@@ -90,6 +102,7 @@ kubectl deck open "grafana (monitoring)"
 kubectl deck open --favorite
 kubectl deck open --favorite --page lab
 kubectl deck open svc/myservice -n foo
+kubectl deck open -n bar foo
 ```
 
 `--favorite` opens the favorite entry of a page instead of one you name: the page given with `--page` (`All` is the All tab), else
@@ -133,7 +146,7 @@ kubectl deck open pod/mypod --port http --path /admin
   port each day; when another terminal already holds that forward, deck reuses it.
 - **No login.** An ad hoc forward has no credential, so deck prints "no login is configured, so nothing was copied".
 - **Flags.** `--no-browser`, `--context` and `--kubeconfig` work as for entries. `--favorite` and `--page` are errors with a
-  `kind/name` argument, and `--port` and `--path` are errors with an entry name.
+  `kind/name` argument, and `--port` and `--path` are errors when the name resolves to an entry.
 
 The access it needs is read-only: `get` on the Service, Deployment or Pod, `list` on pods for a Deployment, `list` on
 EndpointSlices for a Service, and `create` on `pods/portforward`. A refusal names the verb and the resource.

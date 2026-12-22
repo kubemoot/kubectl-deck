@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/resource"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
@@ -23,6 +25,12 @@ func (a *app) resourceEntry(ctx context.Context, errOut io.Writer, s *session.Se
 	if err != nil || !ok {
 		return entry.Entry{}, "", false, err
 	}
+	return a.buildResource(ctx, errOut, s, m, ref)
+}
+
+// buildResource is the one path for a Service, Deployment or Pod: the kind/name argument and the plain-name fallback
+// both come here.
+func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, ref resource.Ref) (entry.Entry, string, bool, error) {
 	pin := s.Current()
 	ns := pin.Namespace
 	if ns == "" {
@@ -74,7 +82,8 @@ func (a *app) entryMatches(s *session.Session, m *session.Menu, name string) boo
 		return true // entryToOpen says what is wrong with the page
 	}
 	_, err = find(entries, name, *a.flags.Namespace)
-	return err == nil || !strings.HasPrefix(err.Error(), "no entry called")
+	var none noEntryError
+	return err == nil || !errors.As(err, &none)
 }
 
 func hasEntryNamed(entries []entry.Entry, name string) bool {
@@ -94,4 +103,26 @@ func listedService(entries []entry.Entry, namespace, name string) (entry.Entry, 
 		}
 	}
 	return entry.Entry{}, false
+}
+
+// fallbackToService is what open does with a plain name that no entry has: it tries the Service of that name, through
+// the path kind/name takes. It never tries a Deployment or a Pod, and it is not tried when --page limits the name to a
+// page's entries, when the name is empty, or when it holds a slash.
+func (a *app) fallbackToService(ctx context.Context, cmd *cobra.Command, s *session.Session, m *session.Menu, name string, noEntry error) (openPlan, error) {
+	if a.page != "" {
+		return openPlan{}, fmt.Errorf("no entry called %q on page %q; --page limits the name to that page's entries, so no Service is tried", sanitize.Line(name), sanitize.Line(a.page))
+	}
+	if name == "" || strings.Contains(name, "/") || s.Current().Client == nil {
+		return openPlan{}, noEntry
+	}
+	ref := resource.Ref{Kind: resource.Service, Name: name}
+	e, declared, found, err := a.buildResource(ctx, cmd.ErrOrStderr(), s, m, ref)
+	var missing resource.NotFoundError
+	if errors.As(err, &missing) {
+		return openPlan{}, fmt.Errorf("no entry named %q, and no Service %q in namespace %q", sanitize.Line(name), sanitize.Line(name), sanitize.Line(missing.Namespace))
+	}
+	if err != nil || !found {
+		return openPlan{}, err
+	}
+	return openPlan{e: e, gate: a.probeGate(declared, e)}, nil
 }

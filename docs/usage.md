@@ -126,7 +126,7 @@ A forward with no `localPort` listens on a port derived from a hash of the clust
 ## Open any Service, Deployment or Pod
 
 `kubectl deck open svc/<name>`, `deploy/<name>` or `pod/<name>` opens the web page of a workload that is not an entry, with
-`-n` for the namespace, `--port` for the port and `--path` for the page. Once the forward is up, deck looks at the forwarded
+`-n` for the namespace (a plain name that matches no entry is tried as a Service of that name), `--port` for the port and `--path` for the page. Once the forward is up, deck looks at the forwarded
 port once, prints what it is and how fast it answered (for example `HTTP 200 text/html in 42 ms`), and opens the browser
 only when it is a web page; for a database or a gRPC port it keeps the forward running and prints the local address
 instead. The rules, the port choice and the table of outcomes are in [commands](commands.md#open-a-service-deployment-or-pod).

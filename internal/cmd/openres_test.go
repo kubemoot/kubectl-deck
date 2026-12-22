@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"sync"
@@ -9,10 +10,13 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/auth"
 	"github.com/kubemoot/kubectl-deck/internal/config"
@@ -418,4 +422,144 @@ func openUntilBrowserNoBrowser(t *testing.T, h *harness, args ...string) error {
 	h.errOut.waitFor("press Ctrl-C")
 	cancel()
 	return <-done
+}
+
+const (
+	svcFoo     = "foo"
+	nsBar      = "bar"
+	noSvcFoo   = `no entry named "foo", and no Service "foo" in namespace`
+	pageHome   = "Homelab"
+	entryFoo   = "Foo entry"
+	urlFooSite = "https://foo.example"
+)
+
+func fooService(ns string) *corev1.Service {
+	return &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: svcFoo, Namespace: ns},
+		Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "http", Port: 80}}},
+	}
+}
+
+func fooEntry(ns string) entry.Entry {
+	return entry.Entry{Name: svcFoo, Kind: entry.KindURL, URL: urlFooSite, Namespace: ns}
+}
+
+func TestPlainNameEntryWinsOverAServiceOfTheSameName(t *testing.T) {
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{fooService(nsApps)}, fooEntry(""))
+	if err := h.run(t, openVerb, svcFoo); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.br.opened) != 1 || h.br.opened[0] != urlFooSite || len(fwd.specs) != 0 {
+		t.Fatalf("%v %v", h.br.opened, fwd.specs)
+	}
+}
+
+func TestPlainNameFallsBackToAServiceInTheContextNamespaceThenDefault(t *testing.T) {
+	for contextNS, want := range map[string]string{"team": "team", "": defaultNamespace} {
+		h, fwd := resourceHarness(t, contextNS, []runtime.Object{fooService(want)})
+		if err := openUntilBrowser(t, h, svcFoo); err != nil {
+			t.Fatalf("%q: %v", contextNS, err)
+		}
+		if spec := fwd.last(); spec.Namespace != want || spec.Target != "svc/foo" {
+			t.Errorf("%q: %+v", contextNS, spec)
+		}
+		if !strings.Contains(h.errOut.String(), "HTTP 200 text/html") {
+			t.Errorf("the probe runs on the fallback: %q", h.errOut.String())
+		}
+	}
+}
+
+func TestPlainNameWithNamespaceFallsBackToTheServiceThere(t *testing.T) {
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{fooService(nsBar), fooService(nsApps)})
+	for _, flag := range []string{"-n", "--namespace"} {
+		if err := openUntilBrowser(t, h, svcFoo, flag, nsBar, "--port", "http", "--path", "/x"); err != nil {
+			t.Fatal(err)
+		}
+		if spec := fwd.last(); spec.Namespace != nsBar || spec.RemotePort != "http" {
+			t.Errorf("%s: %+v", flag, spec)
+		}
+	}
+	if h.br.opened[0] != "http://localhost:3000/x" {
+		t.Fatalf("%v", h.br.opened)
+	}
+}
+
+func TestPlainNameFallbackStillRedirectsToAListedService(t *testing.T) {
+	listed := entry.Entry{Name: "Foo UI", Kind: entry.KindForward, Namespace: nsApps, Target: "svc/foo", RemotePort: "http", Source: entry.SourceService, Cluster: fakeIdentity}
+	h, _ := resourceHarness(t, nsApps, []runtime.Object{fooService(nsApps)}, listed)
+	if err := openUntilBrowser(t, h, svcFoo); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.errOut.String(), `svc/foo is the entry "Foo UI"; opening it`) {
+		t.Fatalf("%q", h.errOut.String())
+	}
+}
+
+func TestPlainNameEntryDisambiguationByNamespaceIsUnchanged(t *testing.T) {
+	a, b := fooEntry("ns-a"), fooEntry("ns-b")
+	a.URL, b.URL = "https://a.example", "https://b.example"
+	a.Name, b.Name = "foo (ns-a)", "foo (ns-b)"
+	a.Base, b.Base = svcFoo, svcFoo
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{fooService(nsApps)}, a, b)
+	if err := h.run(t, openVerb, svcFoo, "-n", "ns-b"); err != nil || len(h.br.opened) != 1 || h.br.opened[0] != "https://b.example" {
+		t.Fatalf("%v %v", err, h.br.opened)
+	}
+	err := h.run(t, openVerb, svcFoo)
+	if err == nil || !strings.Contains(err.Error(), "matches more than one entry") || len(fwd.specs) != 0 {
+		t.Fatalf("an ambiguous name never falls back to a Service: %v", err)
+	}
+}
+
+func TestPlainNameWithPageNeverFallsBack(t *testing.T) {
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{fooService(nsApps)})
+	if err := h.app.configSave(h.dir, &config.File{Pages: []config.Page{{Name: pageHome}}}); err != nil {
+		t.Fatal(err)
+	}
+	err := h.run(t, openVerb, svcFoo, "--page", pageHome)
+	if err == nil || !strings.Contains(err.Error(), "no Service is tried") || len(fwd.specs) != 0 {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestPlainNameWithNoEntryAndNoServiceSaysSoInOneLine(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, nil)
+	err := h.run(t, openVerb, "foo\x1b[2J", "-n", nsBar)
+	if err == nil || err.Error() != `no entry named "foo[2J", and no Service "foo[2J" in namespace "bar"` {
+		t.Fatalf("%v", err)
+	}
+	if err := h.run(t, openVerb, svcFoo); err == nil || !strings.Contains(err.Error(), noSvcFoo+` "`+nsApps+`"`) {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestPlainNameFallbackReportsAForbiddenGetInWords(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, nil)
+	inner := h.app.newSession
+	h.app.newSession = func(ctx context.Context, errOut io.Writer) (*session.Session, error) {
+		s, err := inner(ctx, errOut)
+		if err == nil {
+			denied := fake.NewSimpleClientset()
+			denied.PrependReactor("get", "services", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "services"}, svcFoo, errors.New("no"))
+			})
+			s.Pin.Client = denied
+		}
+		return s, err
+	}
+	err := h.run(t, openVerb, svcFoo)
+	if err == nil || !strings.Contains(err.Error(), "cannot get services in namespace apps") || !strings.Contains(err.Error(), "Forbidden") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestPlainNameNeverGuessesADeploymentOrAPod(t *testing.T) {
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{apiDeployment(), appPod(true)})
+	for _, name := range []string{"api", "api-1"} {
+		if err := h.run(t, openVerb, name); err == nil || !strings.Contains(err.Error(), "no entry named") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if len(fwd.specs) != 0 {
+		t.Fatalf("%v", fwd.specs)
+	}
 }
