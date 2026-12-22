@@ -1,0 +1,98 @@
+# The documentation site (https://kubemoot.github.io/kubectl-deck/): Hugo + Docsy in site/, built from the
+# Markdown in docs/. A pull request or a push to main that touches the docs, the site or this workflow builds
+# the site and checks it (site/scripts/check-site.sh: every page built, the old Jekyll URLs still resolving,
+# no broken internal link, no link to kubemoot.org, no script from another origin). Nothing deploys from a
+# pull request or a push.
+#
+# The deploy runs only when someone starts this workflow by hand on main with deploy ticked. Before that,
+# the switch of deck's Pages to the workflow build (kubemoot/infra, github_repository_pages, build_type
+# "workflow") must be applied; until then GitHub serves the legacy Jekyll build of docs/. A deploy on every
+# push to main is enabled later, in a separate change.
+name: Pages
+
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'site/**'
+      - '.github/workflows/pages.yaml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'site/**'
+      - '.github/workflows/pages.yaml'
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the site to GitHub Pages (only from main, after the Pages source is switched to the workflow build)
+        type: boolean
+        default: false
+
+# One deploy at a time, and a deploy is never cancelled half way.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  SITE_URL: https://kubemoot.github.io/kubectl-deck/
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: site/go.mod
+          # Hugo downloads Docsy as a Go module; nothing is cached between runs.
+          cache: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: site/.nvmrc
+          package-manager-cache: false
+
+      # The version in site/.hugo-version (renovate: datasource=github-releases depName=gohugoio/hugo),
+      # checked against the release's sha256 file, into site/.tools/bin, which `make site` puts first on PATH.
+      - name: Install Hugo
+        run: site/scripts/install-hugo.sh "${PWD}/site/.tools/bin"
+
+      - name: Test the site scripts
+        run: make site-test
+
+      - name: Build and check the site
+        run: make site SITE_URL="${SITE_URL}"
+
+      - name: Upload the site
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/public
+
+  deploy:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -44,6 +44,19 @@
       "prBodyNotes": [
         "Update TTYD_SHA256 beside this version in the same pull request: Renovate cannot compute it."
       ]
+    },
+    {
+      "description": "Node majors are bumped by hand: a major moves site/.nvmrc and the Pages workflow together",
+      "matchFileNames": [
+        "site/.nvmrc"
+      ],
+      "matchDepNames": [
+        "node"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
     }
   ],
   "customManagers": [
@@ -86,6 +99,19 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)(?: registryUrl=(?<registryUrl>[^\\s]+))?\\n[A-Z_]+=(?<currentValue>[^\\s]+)"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "The site's Hugo version file holds only X.Y.Z (the installer reads it whole), so it cannot carry a comment; Renovate updates it from Hugo's GitHub releases",
+      "managerFilePatterns": [
+        "/(^|/)\\.hugo-version$/"
+      ],
+      "matchStrings": [
+        "^\\s*(?<currentValue>\\d+\\.\\d+\\.\\d+)\\s*$"
+      ],
+      "depNameTemplate": "gohugoio/hugo",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
     }
   ],
   "ignorePaths": [
