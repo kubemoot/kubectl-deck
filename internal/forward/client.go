@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
@@ -311,18 +312,29 @@ func (r *run) startTargetWatch() {
 	opts := metav1.ListOptions{}
 	var open func(context.Context) (watch.Interface, error)
 	ns, k := r.spec.Namespace, r.c.Kubernetes
+	podsOf := func(sel func(context.Context) (string, error)) func(context.Context) (watch.Interface, error) {
+		return func(ctx context.Context) (watch.Interface, error) {
+			selector, err := sel(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return k.CoreV1().Pods(ns).Watch(ctx, metav1.ListOptions{LabelSelector: selector})
+		}
+	}
+	ref, err := entry.ParseRef(r.spec.Target)
 	switch {
-	case strings.HasPrefix(r.spec.Target, svcPrefix):
-		opts.LabelSelector = serviceNameLabel + "=" + strings.TrimPrefix(r.spec.Target, svcPrefix)
+	case err != nil:
+		open = podsOf(func(context.Context) (string, error) { return r.spec.Target, nil })
+	case ref.Kind == entry.ResService:
+		opts.LabelSelector = serviceNameLabel + "=" + ref.Name
 		open = func(ctx context.Context) (watch.Interface, error) {
 			return k.DiscoveryV1().EndpointSlices(ns).Watch(ctx, opts)
 		}
-	case strings.HasPrefix(r.spec.Target, podPrefix):
-		opts.FieldSelector = "metadata.name=" + strings.TrimPrefix(r.spec.Target, podPrefix)
+	case ref.Kind == entry.ResPod:
+		opts.FieldSelector = "metadata.name=" + ref.Name
 		open = func(ctx context.Context) (watch.Interface, error) { return k.CoreV1().Pods(ns).Watch(ctx, opts) }
 	default:
-		opts.LabelSelector = r.spec.Target
-		open = func(ctx context.Context) (watch.Interface, error) { return k.CoreV1().Pods(ns).Watch(ctx, opts) }
+		open = podsOf(func(ctx context.Context) (string, error) { return r.res.deploymentSelector(ctx, ns, ref.Name) })
 	}
 	safego.Go(func() { r.watchLoop(r.ctx, open) })
 }

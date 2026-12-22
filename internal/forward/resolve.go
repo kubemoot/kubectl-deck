@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -17,11 +17,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 )
 
-const (
-	svcPrefix        = "svc/"
-	podPrefix        = "pod/"
-	serviceNameLabel = "kubernetes.io/service-name"
-)
+const serviceNameLabel = "kubernetes.io/service-name"
 
 // pick is the pod and the port on it a forward goes to.
 type pick struct {
@@ -44,14 +40,51 @@ type resolver struct {
 // resolve finds the Ready pod and port for the spec. prefer is the pod the forward uses now: it is
 // kept while it stays Ready, so a second Ready pod joining does not move the forward.
 func (r resolver) resolve(ctx context.Context, spec Spec, prefer string) (pick, error) {
+	ref, err := entry.ParseRef(spec.Target)
 	switch {
-	case strings.HasPrefix(spec.Target, svcPrefix):
-		return r.service(ctx, spec, strings.TrimPrefix(spec.Target, svcPrefix), prefer)
-	case strings.HasPrefix(spec.Target, podPrefix):
-		return r.pod(ctx, spec, strings.TrimPrefix(spec.Target, podPrefix))
+	case err != nil:
+		return r.selector(ctx, spec, spec.Target, prefer)
+	case ref.Kind == entry.ResService:
+		return r.service(ctx, spec, ref.Name, prefer)
+	case ref.Kind == entry.ResPod:
+		return r.pod(ctx, spec, ref.Name)
 	default:
-		return r.selector(ctx, spec, prefer)
+		return r.deployment(ctx, spec, ref.Name, prefer)
 	}
+}
+
+// deployment finds a Ready pod of the Deployment through its selector.
+func (r resolver) deployment(ctx context.Context, spec Spec, name, prefer string) (pick, error) {
+	sel, err := r.deploymentSelector(ctx, spec.Namespace, name)
+	if err != nil {
+		return pick{}, err
+	}
+	return r.selector(ctx, spec, sel, prefer)
+}
+
+// deploymentSelector reads the Deployment and returns the label selector of its pods.
+func (r resolver) deploymentSelector(ctx context.Context, namespace, name string) (string, error) {
+	dep, err := r.client.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return "", classify(err, "Deployment "+name)
+	}
+	sel, err := SelectorOf(dep)
+	if err != nil {
+		return "", errUnforwardable{fmt.Sprintf("Deployment %s: %s", name, err)}
+	}
+	return sel, nil
+}
+
+// SelectorOf is the label selector of the pods a Deployment runs; a Deployment with none selects nothing deck can follow.
+func SelectorOf(dep *appsv1.Deployment) (string, error) {
+	if dep.Spec.Selector == nil {
+		return "", errors.New("it has no pod selector")
+	}
+	sel, err := metav1.LabelSelectorAsSelector(dep.Spec.Selector)
+	if err != nil || sel.Empty() {
+		return "", errors.New("it has no usable pod selector")
+	}
+	return sel.String(), nil
 }
 
 func (r resolver) service(ctx context.Context, spec Spec, name, prefer string) (pick, error) {
@@ -145,10 +178,10 @@ func (r resolver) pod(ctx context.Context, spec Spec, name string) (pick, error)
 	return pick{Pod: pod.Name, Port: port}, nil
 }
 
-func (r resolver) selector(ctx context.Context, spec Spec, prefer string) (pick, error) {
-	pods, err := r.client.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: spec.Target})
+func (r resolver) selector(ctx context.Context, spec Spec, selector, prefer string) (pick, error) {
+	pods, err := r.client.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
-		return pick{}, classify(err, "the pods matching "+spec.Target)
+		return pick{}, classify(err, "the pods matching "+selector)
 	}
 	var ready []pick
 	for i := range pods.Items {
@@ -214,4 +247,13 @@ func classify(err error, what string) error {
 		return errUnforwardable{"cannot read " + what + ": " + words + ". " + kubeerr.Advice(kind)}
 	}
 	return fmt.Errorf("reading %s: %w", what, err)
+}
+
+// PodReady says whether a pod is Running, not being deleted, and Ready: a pod deck can forward to.
+func PodReady(p *corev1.Pod) bool { return podReady(p) }
+
+// IsPodTarget says whether a target names one pod, which is never replaced.
+func IsPodTarget(target string) bool {
+	ref, err := entry.ParseRef(target)
+	return err == nil && ref.Kind == entry.ResPod
 }

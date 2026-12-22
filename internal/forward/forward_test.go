@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -313,6 +314,49 @@ func TestDeletedPodWithASelectorMovesToTheReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, h, "up on new", upOn("new"))
+}
+
+func deploymentOf(name string, labels map[string]string) *appsv1.Deployment {
+	return &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		Spec:       appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: labels}},
+	}
+}
+
+func TestDeploymentTargetFollowsItsPodsThroughTheSelector(t *testing.T) {
+	labels := map[string]string{"app": "grafana"}
+	cs := fake.NewSimpleClientset(deploymentOf("grafana", labels), readyPod("old", true, labels))
+	h := start(t, cs, newFakeBackend(), Spec{Namespace: ns, Target: "Deploy/grafana", RemotePort: "3000"})
+	waitFor(t, h, "up on old", upOn("old"))
+	if err := cs.CoreV1().Pods(ns).Delete(context.Background(), "old", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, h, "waiting", func(s Status) bool { return s.State == Reconnecting })
+	if _, err := cs.CoreV1().Pods(ns).Create(context.Background(), readyPod("new", true, labels), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, h, "up on new", upOn("new"))
+}
+
+func TestMissingDeploymentAndOneWithoutASelectorAreLost(t *testing.T) {
+	h := start(t, fake.NewSimpleClientset(), newFakeBackend(), Spec{Namespace: ns, Target: "deploy/none", RemotePort: "80"})
+	if s := waitFor(t, h, "lost", func(s Status) bool { return s.State == Lost }); !strings.Contains(s.Reason, "Deployment none was not found") {
+		t.Fatalf("%+v", s)
+	}
+	bare := deploymentOf("bare", nil)
+	bare.Spec.Selector = nil
+	h = start(t, fake.NewSimpleClientset(bare), newFakeBackend(), Spec{Namespace: ns, Target: "deployment/bare", RemotePort: "80"})
+	if s := waitFor(t, h, "lost", func(s Status) bool { return s.State == Lost }); !strings.Contains(s.Reason, "no pod selector") {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestPodTargetAliasesAndIsPodTarget(t *testing.T) {
+	for target, want := range map[string]bool{"pod/a": true, "Pods/a": true, "po/a": true, "svc/a": false, "deploy/a": false, "app=a": false} {
+		if IsPodTarget(target) != want {
+			t.Errorf("%s", target)
+		}
+	}
 }
 
 func TestMissingPodIsLost(t *testing.T) {
