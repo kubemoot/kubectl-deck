@@ -1,8 +1,10 @@
 ---
-title: Settings reference
+title: "Settings reference"
+linkTitle: "Settings"
+weight: 50
+description: "The settings file: where it lives, pages, groups, entries and credentials."
+aliases: ["/settings.html"]
 ---
-
-# Settings reference
 
 ## Where the file is
 

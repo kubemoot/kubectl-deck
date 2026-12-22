@@ -1,8 +1,10 @@
 ---
-title: How deck finds dashboards
+title: "How deck finds dashboards"
+linkTitle: "Discovery"
+weight: 30
+description: "How deck builds its menu from the catalog, annotations and your JSON file."
+aliases: ["/discovery.html"]
 ---
-
-# How deck finds dashboards
 
 deck builds its menu from three sources. All three are optional, and they stack: each later one wins over the ones
 before it.

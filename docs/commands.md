@@ -1,8 +1,10 @@
 ---
-title: Commands
+title: "Commands"
+linkTitle: "Commands"
+weight: 40
+description: "Every kubectl deck command and the global flags."
+aliases: ["/commands.html"]
 ---
-
-# Commands
 
 Every command also prints this help with `--help`, with runnable examples.
 
