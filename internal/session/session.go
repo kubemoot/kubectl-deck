@@ -334,6 +334,11 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 	}
 	start, want, busy := s.localPortFor(e)
 	port, err := s.startForward(ctx, c, e, key, start)
+	if err != nil && e.LocalPort == 0 && start != 0 && strings.Contains(err.Error(), forward.ErrPortInUse.Error()) {
+		// the port was free when checked and taken before the bind (another forward of this command, say): take any free one
+		port, err = s.startForward(ctx, c, e, key, 0)
+		busy = true
+	}
 	if err != nil {
 		return Opened{}, err
 	}
@@ -515,6 +520,13 @@ func (s *Session) StopForward(e entry.Entry) {
 		st.handle.Stop()
 		st.held.Release()
 	}
+}
+
+// RunningForwards is how many forwards this session holds.
+func (s *Session) RunningForwards() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.running)
 }
 
 // Hide hides or shows an entry, saved in the settings file.

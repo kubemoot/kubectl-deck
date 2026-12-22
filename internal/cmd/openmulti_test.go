@@ -2,13 +2,16 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/spf13/cobra"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -76,6 +79,7 @@ func multiHarness(t *testing.T, objects []runtime.Object, pages ...string) (*har
 	var looks atomic.Int32
 	h.app.inspect = func(_ context.Context, address, declared string) portcheck.Report {
 		looks.Add(1)
+		declared = strings.TrimPrefix(declared, "named:") // the ports here are named, not protocols
 		for _, p := range pages {
 			if p == declared {
 				return portcheck.Report{Open: true, Page: true, Address: address, Line: pageLine}
@@ -221,5 +225,97 @@ func TestAWorkloadWithSeveralDeclaredPortsLooksAtThemAndAPodWithNoneNeedsAPort(t
 	err := h.run(t, openVerb, "po/api-1")
 	if err == nil || !strings.Contains(err.Error(), "pass --port with the port number") {
 		t.Fatal(err)
+	}
+}
+
+// choicesPlan opens a session of the harness and builds the plan to look at the ports of the Service web, as open does.
+func choicesPlan(t *testing.T, h *harness) (*session.Session, openPlan, *cobra.Command) {
+	t.Helper()
+	s, err := h.app.newSession(context.Background(), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	built, err := resource.Build(context.Background(), s.Current().Client, resource.Request{Ref: resource.Ref{Kind: resource.Service, Name: "web"}, Namespace: nsApps})
+	if err != nil || len(built.Choices) == 0 {
+		t.Fatalf("%+v %v", built, err)
+	}
+	cmd := &cobra.Command{}
+	cmd.SetErr(h.errOut)
+	cmd.SetOut(h.out)
+	return s, openPlan{e: built.Entry, choices: &built}, cmd
+}
+
+func TestCtrlCWhileLookingStopsEveryForwardAndReturnsTheContextError(t *testing.T) {
+	h, fwd, _ := multiHarness(t, []runtime.Object{multiService("alpha", "beta", "gamma")})
+	s, plan, cmd := choicesPlan(t, h)
+	ctx, cancel := context.WithCancel(context.Background())
+	h.app.inspect = func(ctx context.Context, address, _ string) portcheck.Report {
+		cancel() // Ctrl-C while the ports are being looked at
+		<-ctx.Done()
+		return portcheck.Report{Address: address, Line: "x"}
+	}
+	err := h.app.openChoices(ctx, cmd, s, plan)
+	if !errors.Is(err, context.Canceled) || strings.Contains(h.errOut.String(), "no single port") {
+		t.Fatalf("%v %q", err, h.errOut.String())
+	}
+	if s.RunningForwards() != 0 || fwd.stops.Load() != int32(fwd.starts) || len(h.br.opened) != 0 {
+		t.Fatalf("%d running, %d stops of %d starts, %v", s.RunningForwards(), fwd.stops.Load(), fwd.starts, h.br.opened)
+	}
+}
+
+// failingForwarder brings every forward up except the one for the port named failOn, which cannot start.
+type failingForwarder struct {
+	*manyForwarder
+	failOn string
+}
+
+func (f failingForwarder) Start(ctx context.Context, spec forward.Spec) (forward.Handle, error) {
+	if string(spec.RemotePort) == f.failOn {
+		return nil, errors.New("boom")
+	}
+	return f.manyForwarder.Start(ctx, spec)
+}
+
+func TestAPortThatCannotBeForwardedIsListedAndNoForwardIsLeftRunning(t *testing.T) {
+	h, fwd, _ := multiHarness(t, []runtime.Object{multiService("alpha", "beta", "gamma")})
+	s, plan, cmd := choicesPlan(t, h)
+	s.Forwarder = failingForwarder{fwd, "beta"}
+	err := h.app.openChoices(context.Background(), cmd, s, plan)
+	if err == nil || !strings.Contains(err.Error(), passPort) {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.errOut.String(), "port 1001 (beta): could not forward: boom") {
+		t.Fatalf("%q", h.errOut.String())
+	}
+	if s.RunningForwards() != 0 || fwd.stops.Load() != 2 {
+		t.Fatalf("%d running, %d stops", s.RunningForwards(), fwd.stops.Load())
+	}
+}
+
+func TestPortsNotFinishedByTheDeadlineAreReportedAsNoAnswer(t *testing.T) {
+	old := lookLimit
+	lookLimit = 150 * time.Millisecond
+	t.Cleanup(func() { lookLimit = old })
+	var names []string
+	for i := 0; i < 2*maxConcurrentProbes; i++ { // the second eight are never started: the first eight hold every slot
+		names = append(names, "p"+strconv.Itoa(i))
+	}
+	h, fwd, _ := multiHarness(t, []runtime.Object{multiService(names...)})
+	s, plan, cmd := choicesPlan(t, h)
+	h.app.inspect = func(ctx context.Context, address, _ string) portcheck.Report {
+		<-ctx.Done()
+		return portcheck.Report{Address: address, Line: "late"}
+	}
+	start := time.Now()
+	err := h.app.openChoices(context.Background(), cmd, s, plan)
+	if err == nil || !strings.Contains(err.Error(), passPort) || time.Since(start) > 2*time.Second {
+		t.Fatalf("%v after %v", err, time.Since(start))
+	}
+	if got := strings.Count(h.errOut.String(), ": no answer within the time limit"); got != len(names) {
+		t.Fatalf("%d of %d ports say no answer: %q", got, len(names), h.errOut.String())
+	}
+	if s.RunningForwards() != 0 || fwd.stops.Load() != int32(fwd.starts) {
+		t.Fatalf("%d running, %d stops of %d starts", s.RunningForwards(), fwd.stops.Load(), fwd.starts)
 	}
 }

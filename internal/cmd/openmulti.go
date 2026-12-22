@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -18,6 +19,13 @@ import (
 
 // maxConcurrentProbes bounds how many ports are forwarded and looked at at the same time.
 const maxConcurrentProbes = 8
+
+// lookLimit is the one deadline over the whole look at every port, forward start-up included, so that many silent ports
+// cannot add up. A port not finished by then is reported as having given no answer.
+var lookLimit = 3 * time.Second
+
+// errNoAnswer is what a port that did not finish within lookLimit is reported as.
+var errNoAnswer = errors.New("no answer within the time limit")
 
 // looked is what one candidate port gave: its entry, the report of the look, or why it could not be forwarded.
 type looked struct {
@@ -36,6 +44,9 @@ func label(p resource.Port) string {
 }
 
 func (l looked) line() string {
+	if errors.Is(l.err, errNoAnswer) {
+		return label(l.port) + ": " + errNoAnswer.Error()
+	}
 	if l.err != nil {
 		return label(l.port) + ": could not forward: " + sanitize.Line(l.err.Error())
 	}
@@ -48,20 +59,17 @@ func (l looked) line() string {
 func (a *app) openChoices(ctx context.Context, cmd *cobra.Command, s *session.Session, plan openPlan) error {
 	errOut := cmd.ErrOrStderr()
 	results := a.lookAtAll(ctx, s, plan.choices)
-	var pages []int
-	for i, r := range results {
-		if r.err == nil && r.rep.Page {
-			pages = append(pages, i)
-		}
-	}
-	chosen := -1
-	if len(pages) == 1 {
-		chosen = pages[0]
+	chosen := onlyPage(results)
+	if ctx.Err() != nil {
+		chosen = -1
 	}
 	for i, r := range results {
 		if i != chosen {
 			s.StopForward(r.e)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err // Ctrl-C while looking: every forward is stopped above
 	}
 	if plan.choices.More > 0 {
 		_, _ = fmt.Fprintf(errOut, "%d more ports were not looked at: deck looks at %d at most; pass --port to choose one\n", plan.choices.More, resource.MaxProbePorts)
@@ -75,6 +83,21 @@ func (a *app) openChoices(ctx context.Context, cmd *cobra.Command, s *session.Se
 	pick := results[chosen]
 	_, _ = fmt.Fprintf(errOut, "chose %s: the only port that serves a web page\n", label(pick.port))
 	return a.openLooked(ctx, cmd, s, pick)
+}
+
+// onlyPage is the index of the one port that serves a web page, or -1 when none or several do.
+func onlyPage(results []looked) int {
+	chosen := -1
+	for i, r := range results {
+		if r.err != nil || !r.rep.Page {
+			continue
+		}
+		if chosen >= 0 {
+			return -1
+		}
+		chosen = i
+	}
+	return chosen
 }
 
 // openLooked opens the page of the port that was chosen, on the forward that is already up, and holds it.
@@ -97,20 +120,31 @@ func (a *app) openLooked(ctx context.Context, cmd *cobra.Command, s *session.Ses
 	return nil
 }
 
-// lookAtAll forwards to every candidate port and looks at it, at most maxConcurrentProbes at a time, and returns the
-// results in the order of the ports.
+// lookAtAll forwards to every candidate port and looks at it, at most maxConcurrentProbes at a time, all within
+// lookLimit, and returns the results in the order of the ports. A port that has not finished at the limit, or was not
+// started, has errNoAnswer.
 func (a *app) lookAtAll(ctx context.Context, s *session.Session, plan *resource.Plan) []looked {
+	lctx, cancel := context.WithTimeout(ctx, lookLimit)
+	defer cancel()
 	results := make([]looked, len(plan.Choices))
 	slots := make(chan struct{}, maxConcurrentProbes)
 	var wg sync.WaitGroup
 	for i, port := range plan.Choices {
 		results[i] = looked{port: port, e: plan.EntryFor(port)}
+		select {
+		case slots <- struct{}{}:
+		case <-lctx.Done():
+			results[i].err = errNoAnswer
+			continue
+		}
 		wg.Add(1)
-		slots <- struct{}{}
 		safego.Go(func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			results[i].rep, results[i].err = a.lookAt(ctx, s, results[i].e, port)
+			results[i].rep, results[i].err = a.lookAt(lctx, s, results[i].e, port)
+			if lctx.Err() != nil && ctx.Err() == nil {
+				results[i].err = errNoAnswer
+			}
 		})
 	}
 	wg.Wait()
@@ -122,7 +156,7 @@ func (a *app) lookAtAll(ctx context.Context, s *session.Session, plan *resource.
 func (a *app) lookAt(ctx context.Context, s *session.Session, e entry.Entry, port resource.Port) (portcheck.Report, error) {
 	var rep portcheck.Report
 	gate := func(ctx context.Context, link string) session.Verdict {
-		rep = a.inspect(ctx, link, port.Declared())
+		rep = a.inspect(ctx, link, port.Said())
 		return session.Verdict{Link: rep.Address, Report: rep.Line}
 	}
 	_, err := s.OpenGated(ctx, e, gate)

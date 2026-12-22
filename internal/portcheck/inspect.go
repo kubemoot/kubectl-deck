@@ -246,11 +246,30 @@ func (i Inspector) overTLS(ctx context.Context, u *url.URL, declared string) (Re
 	return httpReport(out, secure.String(), declared), true
 }
 
-func declaredNote(declared string) string {
-	if declared == "" {
-		return ""
+// namedPrefix marks a declared value that is only the name of the port, with no protocol in it.
+const namedPrefix = "named:"
+
+// Named is the declared value for a port whose name is neither a protocol nor a plain word (tempo-zipkin): the reports
+// say the port is named so, and claim no protocol from it.
+func Named(name string) string { return namedPrefix + name }
+
+// protocolOf splits a declared value into the protocol it names and the port name it only carries; one is always "".
+func protocolOf(declared string) (protocol, portName string) {
+	if name, ok := strings.CutPrefix(declared, namedPrefix); ok {
+		return "", name
 	}
-	return " (declared " + sanitize.Line(declared) + ")"
+	return declared, ""
+}
+
+func declaredNote(declared string) string {
+	protocol, name := protocolOf(declared)
+	switch {
+	case protocol != "":
+		return " (declared " + sanitize.Line(protocol) + ")"
+	case name != "":
+		return " (the port is named " + sanitize.Line(name) + ")"
+	}
+	return ""
 }
 
 // httpReport describes an HTTP answer: open a page, open text and say so, leave anything else alone.
@@ -262,24 +281,34 @@ func httpReport(out outcome, address, declared string) Report {
 	}
 	ct := out.resp.Header.Get("Content-Type")
 	if ct == "" {
-		return Report{Open: true, Address: address, Line: head + " in " + ms(out.elapsed) + notFoundHint(code)}
+		return Report{Open: true, Address: address, Line: head + " in " + ms(out.elapsed) + notFoundHint(code, "(")}
 	}
 	media, class := classifyContentType(ct)
-	line := fmt.Sprintf("%s %s in %s", head, sanitize.Line(media), ms(out.elapsed)) + notFoundHint(code)
+	base := fmt.Sprintf("%s %s in %s", head, sanitize.Line(media), ms(out.elapsed))
 	switch class {
 	case classPage:
-		return Report{Open: true, Page: code < http.StatusBadRequest, Address: address, Line: line}
+		return Report{Open: true, Page: isPage(code), Address: address, Line: base + notFoundHint(code, "(")}
 	case classText:
-		return Report{Open: true, Address: address, Line: line + fmt.Sprintf(": serves %s, %s", sanitize.Line(media), notAPage)}
+		return Report{Open: true, Address: address, Line: base + ": " + notAPage + notFoundHint(code, "; ")}
 	}
-	return Report{Address: address, Line: line + fmt.Sprintf(": serves %s, %s; not opened", sanitize.Line(media), notAPage) + declaredNote(declared)}
+	return Report{Address: address, Line: base + ": " + notAPage + notFoundHint(code, "; ") + "; not opened" + declaredNote(declared)}
 }
 
-func notFoundHint(code int) string {
-	if code == http.StatusNotFound {
+// isPage says whether a text/html answer with this status is a web page: any below 400, and a 401 or 403, which is a
+// page behind a login.
+func isPage(code int) bool {
+	return code < http.StatusBadRequest || code == http.StatusUnauthorized || code == http.StatusForbidden
+}
+
+// notFoundHint is the advice for a 404: in parentheses after a page, or a clause of its own after the verdict.
+func notFoundHint(code int, joiner string) string {
+	if code != http.StatusNotFound {
+		return ""
+	}
+	if joiner == "(" {
 		return " (check the path)"
 	}
-	return ""
+	return joiner + "check the path"
 }
 
 // locationOf is the host and path a redirect points to, cleaned; the query and any login in it are left out.
@@ -314,17 +343,22 @@ func replyReport(out outcome, address, declared string) Report {
 // closedWords says a port closed the connection on an HTTP request, and what its declared name suggests.
 func closedWords(declared string) string {
 	const base = "closed the connection on an HTTP request; "
-	if declared == "" {
-		return base + "it likely speaks another protocol"
+	protocol, name := protocolOf(declared)
+	switch {
+	case protocol != "":
+		return base + "it is declared " + sanitize.Line(protocol) + ", so it likely speaks " + displayName(protocol)
+	case name != "":
+		return base + "the port is named " + sanitize.Line(name) + ", and it likely speaks another protocol"
 	}
-	return base + "it is declared " + sanitize.Line(declared) + ", so it likely speaks " + displayName(declared)
+	return base + "it likely speaks another protocol"
 }
 
 // nameLine says what the port speaks: the declared protocol wins, then a protocol the bytes prove, else a guess.
 func nameLine(inferred, declared string, proven bool) string {
+	protocol, _ := protocolOf(declared)
 	switch {
-	case declared != "":
-		return "speaks " + sanitize.Line(declared) + " (declared)"
+	case protocol != "":
+		return "speaks " + sanitize.Line(protocol) + " (declared)"
 	case proven:
 		return "speaks " + inferred
 	}

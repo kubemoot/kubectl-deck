@@ -151,7 +151,7 @@ certificate, since it names another host; nothing but the request line and heade
 certificate itself when it opens an `https` address.
 
 With several ports to choose from, deck makes these connections to each port, forwarding to at most 32 ports and looking at 8 at a time,
-all within the same 2 second bound; the forwards it does not keep stop as soon as the ports have been looked at.
+all within one 3 second deadline that includes forward start-up (a port not finished by then is reported as no answer); the forwards it does not keep stop as soon as the ports have been looked at.
 
 A pod you forward to can send back anything, so what deck reads is bounded and what it prints is cleaned. It reads
 at most 64 KiB from a connection after the greeting (a greeting is read up to 256 bytes), never reads a response body,
