@@ -46,7 +46,7 @@
       ]
     },
     {
-      "description": "Node majors are bumped by hand: a major moves site/.nvmrc and the Pages workflow together",
+      "description": "Node majors are bumped by hand: the Pages workflow reads site/.nvmrc, so a major moves only when someone changes that file",
       "matchFileNames": [
         "site/.nvmrc"
       ],
