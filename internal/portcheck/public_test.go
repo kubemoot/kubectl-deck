@@ -268,3 +268,16 @@ func TestDialAddressAndServerName(t *testing.T) {
 		}
 	}
 }
+
+func TestInspectPublicDropsALocationItCannotParse(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "http://[::1/bad")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer s.Close()
+	var dialed []string
+	got := publicInspector(serverAddr(s), &dialed).InspectPublic(context.Background(), publicHTTP)
+	if got.Status != http.StatusFound || got.Location != nil {
+		t.Fatalf("a bad Location is dropped and the status stays: %+v", got)
+	}
+}

@@ -51,7 +51,8 @@ type Public struct {
 
 // InspectPublic looks once at a public web address: one HEAD (one GET on a second connection when the server refuses
 // HEAD), no credential, no redirect followed, at most maxRead bytes read and PublicTimeout in all. Only an http or https
-// address that is not loopback and not a literal link-local or metadata IP is looked at. The certificate of an https address
+// address that is not loopback and not a literal link-local or metadata IP is looked at, and the IP a name resolves to is
+// checked again when it is dialed (publicControl). The certificate of an https address
 // is not a reason to stop: its facts are read from the handshake and returned, and the browser verifies it on opening.
 func (i Inspector) InspectPublic(ctx context.Context, address string) Public {
 	u := publicURL(address)
@@ -60,6 +61,9 @@ func (i Inspector) InspectPublic(ctx context.Context, address string) Public {
 	}
 	ctx, cancel := context.WithTimeout(ctx, PublicTimeout)
 	defer cancel()
+	if i.Dial == nil {
+		i.Dial = publicDial
+	}
 	secure := u.Scheme == schemeHTTPS
 	conn, err := i.connect(ctx, u, secure)
 	if err != nil {
