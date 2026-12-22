@@ -98,6 +98,27 @@ golangci-lint: $(LOCALBIN) ## Install golangci-lint into ./bin if missing
 $(LOCALBIN):
 	mkdir -p $(LOCALBIN)
 
+# The documentation site: Hugo + Docsy in site/, built from docs/. The pinned Hugo (site/.hugo-version) is
+# installed into site/.tools/bin by site/scripts/install-hugo.sh and found first on PATH.
+SITE_URL ?= https://kubemoot.github.io/kubectl-deck/
+SITE_PATH := $(CURDIR)/site/.tools/bin:$(CURDIR)/site/scripts/bin:$$PATH
+
+.PHONY: site
+site: ## Build the documentation site into site/public and check it (needs the pinned Hugo and Node, see site/.nvmrc)
+	PATH="$(SITE_PATH)" site/scripts/check-hugo-version.sh
+	cd site && npm ci
+	cd site && PATH="$(SITE_PATH)" hugo --gc --minify --baseURL "$(SITE_URL)"
+	site/scripts/check-site.sh site/public
+
+.PHONY: site-test
+site-test: ## Test the site's scripts (the Hugo installer and the site check) against fixtures
+	site/scripts/install-hugo.test.sh
+	site/scripts/check-site.test.sh
+
+.PHONY: site-serve
+site-serve: ## Preview the site on http://127.0.0.1:1313/kubectl-deck/ (Ctrl+C stops it)
+	cd site && npm ci && PATH="$(SITE_PATH)" hugo server --bind 127.0.0.1 --port 1313 --baseURL http://127.0.0.1:1313/kubectl-deck/
+
 .PHONY: help
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-22s %s\n", $$1, $$2}'
