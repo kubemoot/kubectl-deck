@@ -21,7 +21,7 @@ const (
 
 func (a *app) listCmd() *cobra.Command {
 	var output string
-	var all, noHeaders, allContexts bool
+	var all, noHeaders, allContexts, forwards bool
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List the entries of the menu",
@@ -30,19 +30,32 @@ func (a *app) listCmd() *cobra.Command {
 (the contexts that list the entry, All when none is named), -o name prints the names one to a line,
 and -o json prints every field. The context and the reasons the menu may be short (a namespace you
 cannot list) go to standard error, so a pipe gets only the table. Hidden entries are left out unless
-you pass --all.`,
+you pass --all.
+
+--forwards lists only the forwards that are up, in every terminal (read from deck's own records, with no
+call to the cluster): the entry, namespace/target, local port, who holds it (this terminal, or another deck
+with its pid) and when it started. -o wide adds the context, remote port, pid and terminal, and -o json prints
+a stable array. A record whose deck ended is counted on standard error and never listed as up.`,
 		Example: `  kubectl deck list
   kubectl deck list -o wide
   kubectl deck list -o name
   kubectl deck list --no-headers
   kubectl deck list --all
   kubectl deck list --page Homelab
+  kubectl deck list --forwards
+  kubectl deck list --forwards -o json
   kubectl deck list -o json | jq -r '.[].name'
   kubectl deck list --context staging -n monitoring`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !validOutput(output) {
 				return fmt.Errorf("--output must be %s, %s, %s or %s", outputText, outputWide, outputName, outputJSON)
+			}
+			if forwards {
+				if other := listFlagsOtherThanForwards(all, allContexts, a.page); other != "" {
+					return fmt.Errorf("--forwards lists live forwards and cannot be combined with %s", other)
+				}
+				return a.runListForwards(cmd, output, !noHeaders)
 			}
 			s, err := a.newSession(cmd.Context(), cmd.ErrOrStderr())
 			if err != nil {
@@ -68,6 +81,7 @@ you pass --all.`,
 	}
 	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text, wide, name or json")
 	cmd.Flags().BoolVar(&noHeaders, "no-headers", false, "do not print the column headers of the table")
+	cmd.Flags().BoolVar(&forwards, "forwards", false, "list only the forwards that are up, in every terminal (the entry, the target, the local port and who holds it)")
 	cmd.Flags().BoolVar(&all, "all", false, "include hidden entries")
 	cmd.Flags().BoolVar(&allContexts, "all-contexts", false, "include entries that show only in other contexts (see SHOW IN with -o wide)")
 	cmd.Flags().StringVar(&a.page, "page", "", "list only the entries on this page of the settings file")

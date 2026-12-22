@@ -21,6 +21,7 @@ flag	deck clipboard-clear	--after
 flag	deck clipboard-clear	--sha256	
 flag	deck list	--all	
 flag	deck list	--all-contexts	
+flag	deck list	--forwards	
 flag	deck list	--no-headers	
 flag	deck list	--output	-o
 flag	deck list	--page	
