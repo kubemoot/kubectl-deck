@@ -66,7 +66,7 @@ func TestServiceNameOnlyForAService(t *testing.T) {
 }
 
 func FuzzParseRefNeverPanicsAndKeepsTheName(f *testing.F) {
-	for _, s := range []string{"svc/a", "POD/", "a/b/c", "app=x", "", "/", "deploy/\x00", "service/‮"} {
+	for _, s := range []string{"svc/a", "POD/", "a/b/c", "app=x", "", "/", "deploy/\x00", "service/\u202e"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, text string) {

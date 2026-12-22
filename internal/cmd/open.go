@@ -16,14 +16,21 @@ import (
 
 func (a *app) openCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "open <name>",
-		Short: "Open one entry",
+		Use:   "open <name | kind/name>",
+		Short: "Open one entry, or a Service, Deployment or Pod",
 		Long: `Open the entry called <name>: start its port-forward (or reuse the one another terminal runs), copy
 its credential to the clipboard, and open the browser. For a forwarded entry deck keeps running to hold
 the forward and stops it, with its lock, when you press Ctrl-C. A command entry runs its program with no
 shell. Names match exactly, then without regard to case. When two entries share a name (in different
 namespaces), the menu shows both as "name (namespace)"; a plain name that fits more than one is refused and the
-qualified names are listed. Give -n <namespace>, or the qualified name, to choose.`,
+qualified names are listed. Give -n <namespace>, or the qualified name, to choose.
+
+A kind/name argument opens any Service, Deployment or Pod, listed or not, the way kubectl port-forward names one:
+svc/name, deploy/name or pod/name (also service, deployment, po, pods and the other plural forms, in any case).
+An entry whose whole name equals the argument wins over the resource form. The namespace is -n, else the
+context's namespace, else default. --port picks the port (a number or a name); without it deck takes the only
+port, else the first named http, https, web, ui or http-web, else lists the ports. --path is the page to open
+(default /). A Service that deck already lists opens as that entry.`,
 		Example: `  kubectl deck open grafana
   kubectl deck open "Argo CD" --context staging
   kubectl deck open proxmox
@@ -31,7 +38,10 @@ qualified names are listed. Give -n <namespace>, or the qualified name, to choos
   kubectl deck open "grafana (monitoring)"
   kubectl deck open grafana --page Homelab
   kubectl deck open --favorite
-  kubectl deck open --favorite --page Homelab`,
+  kubectl deck open --favorite --page Homelab
+  kubectl deck open svc/myservice -n foo
+  kubectl deck open deploy/myapp -n foo --port 8080
+  kubectl deck open pod/mypod --port http --path /admin`,
 		Args: openArgs,
 		ValidArgsFunction: func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 			return a.completeNames(cmd), cobra.ShellCompDirectiveNoFileComp
@@ -45,6 +55,8 @@ qualified names are listed. Give -n <namespace>, or the qualified name, to choos
 	}
 	cmd.Flags().StringVar(&a.page, "page", "", "look for the entry only on this page of the settings file")
 	cmd.Flags().BoolVar(&a.favorite, "favorite", false, "open the favorite entry of the page (--page, else the page open last in this context) instead of naming an entry")
+	cmd.Flags().StringVar(&a.resPort, "port", "", "with a kind/name argument: the port to forward to, a number or a name")
+	cmd.Flags().StringVar(&a.resPath, "path", "", "with a kind/name argument: the path to open, starting with / (default /)")
 	return cmd
 }
 
@@ -89,11 +101,12 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 	if err != nil {
 		return err
 	}
-	e, err := a.entryToOpen(s, m, name)
+	plan, err := a.openTarget(ctx, cmd, s, m, name)
 	if err != nil {
 		return err
 	}
-	res, err := s.Open(ctx, e)
+	e := plan.e
+	res, err := s.OpenGated(ctx, e, plan.gate)
 	if err != nil {
 		return err
 	}
@@ -106,9 +119,46 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 		return execx.Foreground(ctx, res.Command, cmd.InOrStdin(), cmd.OutOrStdout(), errOut)
 	}
 	if res.Held {
-		return holdForward(ctx, cmd, s, e)
+		return holdForward(ctx, cmd, s, e, plan.stopOnLost)
 	}
 	return nil
+}
+
+// openPlan is what the command opens: the entry, the gate that looks at a forwarded port before the browser opens it
+// (nil for an entry of the menu), and whether the forward ends for good when it is lost (a pod is never replaced).
+type openPlan struct {
+	e          entry.Entry
+	gate       session.Gate
+	stopOnLost bool
+}
+
+// openTarget decides what to open. An argument that names a resource builds the entry from the cluster; anything else
+// is an entry of the menu.
+func (a *app) openTarget(ctx context.Context, cmd *cobra.Command, s *session.Session, m *session.Menu, name string) (openPlan, error) {
+	e, declared, found, err := a.resourceEntry(ctx, cmd.ErrOrStderr(), s, m, name)
+	if err != nil {
+		return openPlan{}, err
+	}
+	if found {
+		return openPlan{e: e, gate: a.probeGate(declared, e), stopOnLost: forward.IsPodTarget(e.Target)}, nil
+	}
+	if a.resPort != "" || a.resPath != "" {
+		return openPlan{}, errors.New("--port and --path apply only to a kind/name argument such as svc/grafana")
+	}
+	e, err = a.entryToOpen(s, m, name)
+	return openPlan{e: e}, err
+}
+
+// probeGate looks once at the forwarded port of an ad hoc forward. An entry the menu lists already (a Service deck
+// found) is opened as an entry and never probed.
+func (a *app) probeGate(declared string, e entry.Entry) session.Gate {
+	if e.Source != "" {
+		return nil
+	}
+	return func(ctx context.Context, link string) session.Verdict {
+		r := a.inspect(ctx, link, declared)
+		return session.Verdict{Open: r.Open, Link: r.Address, Report: r.Line}
+	}
 }
 
 // entryToOpen is the entry the command opens: the one named, or with --favorite the favorite of the page.
@@ -124,6 +174,12 @@ func (a *app) entryToOpen(s *session.Session, m *session.Menu, name string) (ent
 }
 
 func reportOpen(w interface{ Write([]byte) (int, error) }, res session.Opened) {
+	if res.Probe != "" {
+		_, _ = fmt.Fprintln(w, res.Probe)
+	}
+	if res.NotOpened {
+		_, _ = fmt.Fprintln(w, "not opened; the forward answers at "+res.Address)
+	}
 	if res.URL != "" {
 		_, _ = fmt.Fprintf(w, "opened %s\n", res.URL)
 	}
@@ -144,8 +200,9 @@ func reportOpen(w interface{ Write([]byte) (int, error) }, res session.Opened) {
 	}
 }
 
-// holdForward keeps the forward up until Ctrl-C, saying when its state changes.
-func holdForward(ctx context.Context, cmd *cobra.Command, s *session.Session, e entry.Entry) error {
+// holdForward keeps the forward up until Ctrl-C, saying when its state changes. It also ends, saying so, when the forward
+// is lost and stopOnLost is set: the pod a pod/ forward goes to is never replaced, so a lost forward cannot recover.
+func holdForward(ctx context.Context, cmd *cobra.Command, s *session.Session, e entry.Entry, stopOnLost bool) error {
 	w := cmd.ErrOrStderr()
 	// The state is read before the line is printed: anything that reacts to the line (a test, a script reading
 	// standard error) may change the state at once, and that change must not be taken as the starting state.
@@ -159,6 +216,10 @@ func holdForward(ctx context.Context, cmd *cobra.Command, s *session.Session, e 
 			if st := s.Status(e); st != last {
 				last = st
 				_, _ = fmt.Fprintln(w, statusLine(st))
+				if stopOnLost && st.State == forward.Lost {
+					_, _ = fmt.Fprintln(w, "the pod is gone and is not replaced; stopping")
+					return nil
+				}
 			}
 		}
 	}

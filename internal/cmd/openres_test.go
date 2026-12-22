@@ -1,0 +1,421 @@
+package cmd
+
+import (
+	"context"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/kubemoot/kubectl-deck/internal/auth"
+	"github.com/kubemoot/kubectl-deck/internal/config"
+	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/portcheck"
+	"github.com/kubemoot/kubectl-deck/internal/session"
+)
+
+const (
+	nsApps    = "apps"
+	svcWeb    = "svc/web"
+	openVerb  = "open"
+	wantEmpty = ""
+)
+
+// specForwarder records what each forward was started with.
+type specForwarder struct {
+	mu    sync.Mutex
+	h     *fakeHandle
+	specs []forward.Spec
+}
+
+func (f *specForwarder) Start(_ context.Context, spec forward.Spec) (forward.Handle, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.specs = append(f.specs, spec)
+	return f.h, nil
+}
+
+func (f *specForwarder) last() forward.Spec {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.specs) == 0 {
+		return forward.Spec{}
+	}
+	return f.specs[len(f.specs)-1]
+}
+
+// resourceHarness is the harness with a fake cluster behind the session, the context's namespace set, and a forwarder
+// that records its spec. Entries carry no credential, so the real "no login" words show.
+func resourceHarness(t *testing.T, contextNS string, objects []runtime.Object, entries ...entry.Entry) (*harness, *specForwarder) {
+	t.Helper()
+	h := newHarness(t, entries...)
+	fwd := &specForwarder{h: h.handle}
+	h.app.inspect = func(_ context.Context, address, _ string) portcheck.Report {
+		return portcheck.Report{Open: true, Address: address, Line: "HTTP 200 text/html in 1 ms"}
+	}
+	client := kubernetes.Interface(fake.NewSimpleClientset(objects...))
+	inner := h.app.newSession
+	h.app.newSession = func(ctx context.Context, errOut io.Writer) (*session.Session, error) {
+		s, err := inner(ctx, errOut)
+		if err != nil {
+			return nil, err
+		}
+		s.Pin.Client, s.Pin.Namespace = client, contextNS
+		if ns := *h.app.flags.Namespace; ns != "" {
+			s.Pin.Namespace = ns // the real pin takes -n first
+		}
+		s.Forwarder = fwd
+		if h.app.noBrowser {
+			s.Browser = h.app.opener(config.Store{}, errOut)
+		}
+		s.Auth = func(e entry.Entry) auth.Authenticator { return auth.For(e, nil) }
+		return s, nil
+	}
+	return h, fwd
+}
+
+func webService(ns string) *corev1.Service {
+	return &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: ns},
+		Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "http", Port: 80}, {Name: "metrics", Port: 9090}}},
+	}
+}
+
+func appPod(ready bool) *corev1.Pod {
+	status := corev1.ConditionFalse
+	if ready {
+		status = corev1.ConditionTrue
+	}
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "api-1", Namespace: nsApps, Labels: map[string]string{"app": "api"}},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Ports: []corev1.ContainerPort{{Name: "http", ContainerPort: 8080}}}}},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{
+			{Type: corev1.PodReady, Status: status}}},
+	}
+}
+
+func apiDeployment() *appsv1.Deployment {
+	return &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "api", Namespace: nsApps},
+		Spec: appsv1.DeploymentSpec{
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "api"}},
+			Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{
+				{Name: "c", Ports: []corev1.ContainerPort{{Name: "http", ContainerPort: 8080}}}}}},
+		},
+	}
+}
+
+// openUntilBrowser runs the command and ends it (as Ctrl-C would) once the browser has been given the address.
+func openUntilBrowser(t *testing.T, h *harness, args ...string) error {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h.br.after = cancel
+	return h.runCtx(ctx, t, append([]string{openVerb}, args...)...)
+}
+
+func TestOpenAServiceByKindAndName(t *testing.T) {
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{webService("foo")})
+	if err := openUntilBrowser(t, h, svcWeb, "-n", "foo"); err != nil {
+		t.Fatal(err)
+	}
+	spec := fwd.last()
+	if spec.Namespace != "foo" || spec.Target != svcWeb || spec.RemotePort != "http" {
+		t.Fatalf("%+v", spec)
+	}
+	if len(h.br.opened) != 1 || h.br.opened[0] != "http://localhost:3000/" {
+		t.Fatalf("%v", h.br.opened)
+	}
+	if !strings.Contains(h.errOut.String(), "no login is configured, so nothing was copied") {
+		t.Fatalf("%q", h.errOut.String())
+	}
+}
+
+func TestOpenNamespaceIsTheFlagThenTheContextThenDefault(t *testing.T) {
+	cases := []struct {
+		name, contextNS string
+		args            []string
+		want            string
+	}{
+		{"the flag", nsApps, []string{"-n", "foo"}, "foo"},
+		{"the context", "foo", nil, "foo"},
+		{"default", "", nil, defaultNamespace},
+	}
+	for _, c := range cases {
+		h, fwd := resourceHarness(t, c.contextNS, []runtime.Object{webService(c.want)})
+		if err := openUntilBrowser(t, h, append([]string{"SVC/web"}, c.args...)...); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := fwd.last().Namespace; got != c.want {
+			t.Errorf("%s: namespace %q", c.name, got)
+		}
+	}
+}
+
+func TestOpenADeploymentWithPortAndPath(t *testing.T) {
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{apiDeployment(), appPod(true)})
+	if err := openUntilBrowser(t, h, "deploy/api", "--port", "8080", "--path", "/admin"); err != nil {
+		t.Fatal(err)
+	}
+	spec := fwd.last()
+	if spec.Target != "app=api" || spec.Namespace != nsApps || spec.RemotePort != "http" {
+		t.Fatalf("%+v", spec)
+	}
+	if h.br.opened[0] != "http://localhost:3000/admin" {
+		t.Fatalf("%v", h.br.opened)
+	}
+}
+
+func TestOpenADeploymentWithNoReadyPodSaysSo(t *testing.T) {
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{apiDeployment(), appPod(false)})
+	err := h.run(t, openVerb, "deployment/api")
+	if err == nil || !strings.Contains(err.Error(), "no ready pod") || len(fwd.specs) != 0 {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestOpenAPodEndsWhenThePodIsGone(t *testing.T) {
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{appPod(true)})
+	done := make(chan error, 1)
+	go func() { done <- h.run(t, openVerb, "pod/api-1") }()
+	h.errOut.waitFor("press Ctrl-C")
+	h.handle.set(forward.Status{State: forward.Lost, Reason: "Pod api-1 was not found"})
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	out := h.errOut.String()
+	if !strings.Contains(out, "forward lost: Pod api-1 was not found") || !strings.Contains(out, "the pod is gone and is not replaced; stopping") {
+		t.Fatalf("%q", out)
+	}
+	if fwd.last().Target != "pod/api-1" || fwd.last().RemotePort != "http" {
+		t.Fatalf("%+v", fwd.last())
+	}
+}
+
+func TestOpenADeploymentKeepsHoldingWhenAPodIsLost(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, []runtime.Object{apiDeployment(), appPod(true)})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- h.runCtx(ctx, t, openVerb, "deploy/api") }()
+	h.errOut.waitFor("press Ctrl-C")
+	h.handle.set(forward.Status{State: forward.Lost, Reason: "gone"})
+	h.errOut.waitFor("forward lost: gone")
+	select {
+	case err := <-done:
+		t.Fatalf("a deployment forward recovers; the command ended with %v", err)
+	default:
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenAnEntryWithASlashInItsNameWinsOverTheResourceForm(t *testing.T) {
+	entries := []entry.Entry{
+		{Name: "CI/CD", Kind: entry.KindURL, URL: "https://ci.example"},
+		{Name: "svc/web", Kind: entry.KindURL, URL: "https://shadow.example"},
+	}
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{webService(nsApps)}, entries...)
+	for _, name := range []string{"CI/CD", svcWeb} {
+		if err := h.run(t, openVerb, name); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if got := strings.Join(h.br.opened, " "); got != "https://ci.example https://shadow.example" || len(fwd.specs) != 0 {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestOpenAnEntryNameWithAnotherCaseStillMatchesWhenThePrefixIsNoKind(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, nil, entry.Entry{Name: "CI/CD", Kind: entry.KindURL, URL: "https://ci.example"})
+	if err := h.run(t, openVerb, "ci/cd"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.br.opened) != 1 {
+		t.Fatalf("%v", h.br.opened)
+	}
+}
+
+func TestOpenRefusesWhatIsNeitherAnEntryNorAKnownKind(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, nil)
+	err := h.run(t, openVerb, "cronjob/nightly")
+	if err == nil || !strings.Contains(err.Error(), "no entry called") || !strings.Contains(err.Error(), "the kinds are deploy, deployment, deployments, po, pod, pods, service, services, svc") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestOpenRefusesAnIncompleteReference(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, nil)
+	for arg, want := range map[string]string{"svc/": "names no object", "pod/": "names no object", "svc/a/b": "no slash", "deploy//x": "no slash"} {
+		if err := h.run(t, openVerb, arg); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", arg, err)
+		}
+	}
+	if err := h.run(t, openVerb, wantEmpty); err == nil || !strings.Contains(err.Error(), "no entry called") {
+		t.Errorf("empty: %v", err)
+	}
+}
+
+func TestOpenAServiceThatIsAnEntryOpensTheEntry(t *testing.T) {
+	listed := entry.Entry{Name: "Web UI", Kind: entry.KindForward, Namespace: nsApps, Target: svcWeb, RemotePort: "metrics", Path: "/ui", Cluster: fakeIdentity}
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{webService(nsApps)}, listed)
+	if err := openUntilBrowser(t, h, svcWeb, "--port", "80"); err != nil {
+		t.Fatal(err)
+	}
+	if spec := fwd.last(); spec.RemotePort != "metrics" || spec.Namespace != nsApps {
+		t.Fatalf("%+v", spec)
+	}
+	out := h.errOut.String()
+	if !strings.Contains(out, `svc/web is the entry "Web UI"; opening it`) || !strings.Contains(out, "--port and --path are ignored") {
+		t.Fatalf("%q", out)
+	}
+	if h.br.opened[0] != "http://localhost:3000/ui" {
+		t.Fatalf("%v", h.br.opened)
+	}
+}
+
+func TestOpenAServiceListedInAnotherNamespaceIsBuiltAdHoc(t *testing.T) {
+	listed := entry.Entry{Name: "Web UI", Kind: entry.KindForward, Namespace: "other", Target: svcWeb, RemotePort: "metrics", Cluster: fakeIdentity}
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{webService(nsApps)}, listed)
+	if err := openUntilBrowser(t, h, svcWeb); err != nil {
+		t.Fatal(err)
+	}
+	if spec := fwd.last(); spec.RemotePort != "http" || spec.Namespace != nsApps {
+		t.Fatalf("%+v", spec)
+	}
+	if strings.Contains(h.errOut.String(), "is the entry") {
+		t.Fatalf("%q", h.errOut.String())
+	}
+}
+
+func TestOpenResourceConflictsWithFavoriteAndPage(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, []runtime.Object{webService(nsApps)})
+	if err := h.run(t, openVerb, svcWeb, "--favorite"); err == nil || !strings.Contains(err.Error(), "--favorite") {
+		t.Errorf("favorite: %v", err)
+	}
+	if err := h.run(t, openVerb, svcWeb, "--page", "Homelab"); err == nil || !strings.Contains(err.Error(), "--page") {
+		t.Errorf("page: %v", err)
+	}
+	if len(h.br.opened) != 0 {
+		t.Fatalf("%v", h.br.opened)
+	}
+}
+
+func TestOpenPortAndPathNeedAResource(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, nil, entry.Entry{Name: "Proxmox", Kind: entry.KindURL, URL: "https://pve.example"})
+	for _, flag := range []string{"--port", "--path"} {
+		if err := h.run(t, openVerb, "proxmox", flag, "/x"); err == nil || !strings.Contains(err.Error(), "apply only to a kind/name") {
+			t.Errorf("%s: %v", flag, err)
+		}
+	}
+	if len(h.br.opened) != 0 {
+		t.Fatalf("%v", h.br.opened)
+	}
+}
+
+func TestOpenResourceRefusesABadPathAndAMissingObject(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, []runtime.Object{webService(nsApps)})
+	if err := h.run(t, openVerb, svcWeb, "--path", "admin"); err == nil || !strings.Contains(err.Error(), "must start with /") {
+		t.Errorf("path: %v", err)
+	}
+	if err := h.run(t, openVerb, "svc/missing"); err == nil || !strings.Contains(err.Error(), "was not found") {
+		t.Errorf("missing: %v", err)
+	}
+	if err := h.run(t, openVerb, svcWeb, "--port", "1234"); err == nil || !strings.Contains(err.Error(), "has no port") {
+		t.Errorf("port: %v", err)
+	}
+}
+
+func TestOpenResourceHelpShowsTheForm(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, nil)
+	if err := h.run(t, openVerb, "--help"); err != nil {
+		t.Fatal(err)
+	}
+	out := h.out.String()
+	for _, want := range []string{"kubectl deck open svc/myservice -n foo", "--port", "--path"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help lacks %q", want)
+		}
+	}
+}
+
+func TestOpenResourceShowsTheProbeLineAndOpensWhenTheProbeSaysSo(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, []runtime.Object{webService(nsApps)})
+	if err := openUntilBrowser(t, h, svcWeb); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.errOut.String(), "HTTP 200 text/html in 1 ms") || len(h.br.opened) != 1 {
+		t.Fatalf("%q %v", h.errOut.String(), h.br.opened)
+	}
+}
+
+func TestOpenResourceKeepsTheForwardAndTheBrowserClosedWhenTheProbeSaysNotAPage(t *testing.T) {
+	grpc := "grpc"
+	svc := webService(nsApps)
+	svc.Spec.Ports = []corev1.ServicePort{{Name: "api", Port: 9000, AppProtocol: &grpc}}
+	h, _ := resourceHarness(t, nsApps, []runtime.Object{svc})
+	var gotDeclared string
+	h.app.inspect = func(_ context.Context, address, declared string) portcheck.Report {
+		gotDeclared = declared
+		return portcheck.Report{Address: address, Line: "speaks gRPC or HTTP/2, not a browser page"}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- h.runCtx(ctx, t, openVerb, svcWeb) }()
+	h.errOut.waitFor("press Ctrl-C")
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	out := h.errOut.String()
+	if len(h.br.opened) != 0 || gotDeclared != "grpc" || !strings.Contains(out, "speaks gRPC or HTTP/2") || !strings.Contains(out, "not opened; the forward answers at http://localhost:3000/") {
+		t.Fatalf("%q %v %q", out, h.br.opened, gotDeclared)
+	}
+}
+
+func TestOpenResourceNoBrowserStillProbesAndNeverOpens(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, []runtime.Object{webService(nsApps)})
+	probed := 0
+	inner := h.app.inspect
+	h.app.inspect = func(ctx context.Context, address, declared string) portcheck.Report {
+		probed++
+		return inner(ctx, address, declared)
+	}
+	if err := openUntilBrowserNoBrowser(t, h, svcWeb); err != nil {
+		t.Fatal(err)
+	}
+	if probed != 1 || len(h.br.opened) != 0 || !strings.Contains(h.errOut.String(), "HTTP 200 text/html in 1 ms") || !strings.Contains(h.errOut.String(), "Open http://localhost:3000/") {
+		t.Fatalf("%d %v %q", probed, h.br.opened, h.errOut.String())
+	}
+}
+
+func TestOpenAnEntryIsNeverProbed(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, nil, entry.Entry{Name: "Grafana", Kind: entry.KindForward, Namespace: "mon", Target: "svc/grafana", RemotePort: "http", Source: entry.SourceService, Cluster: fakeIdentity})
+	h.app.inspect = func(context.Context, string, string) portcheck.Report {
+		t.Error("an entry is opened as it always was")
+		return portcheck.Report{}
+	}
+	if err := openUntilBrowser(t, h, "grafana"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// openUntilBrowserNoBrowser runs with --no-browser, whose opener prints the address; the run ends once the forward is held.
+func openUntilBrowserNoBrowser(t *testing.T, h *harness, args ...string) error {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- h.runCtx(ctx, t, append([]string{openVerb, "--no-browser"}, args...)...) }()
+	h.errOut.waitFor("press Ctrl-C")
+	cancel()
+	return <-done
+}
