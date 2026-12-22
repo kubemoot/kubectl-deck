@@ -29,6 +29,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/pagecheck"
 	"github.com/kubemoot/kubectl-deck/internal/platform"
+	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 )
 
@@ -48,13 +49,18 @@ type app struct {
 	terminal func() bool
 	page     string
 	favorite bool
-	getenv   func(string) string
+	// resPort and resPath are --port and --path of the kind/name form of open.
+	resPort string
+	resPath string
+	getenv  func(string) string
 	// newSession builds the session; tests replace it.
 	newSession func(ctx context.Context, errOut io.Writer) (*session.Session, error)
 	// runEditor runs the editor on a file; tests replace it.
 	runEditor func(ctx context.Context, argv []string, out, errOut io.Writer) error
 	// detectClipboard finds the clipboard; tests replace it.
 	detectClipboard func() (clipboard.Backend, error)
+	// inspect looks at a forwarded port before the browser opens it; tests replace it.
+	inspect func(ctx context.Context, address, declared string) portcheck.Report
 	// openTUI runs the text UI; tests replace it.
 	openTUI func(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfig) error
 }
@@ -65,6 +71,7 @@ func newApp() *app {
 	a.runEditor = func(ctx context.Context, argv []string, out, errOut io.Writer) error {
 		return execx.Foreground(ctx, argv, os.Stdin, out, errOut)
 	}
+	a.inspect = portcheck.Inspector{}.Inspect
 	a.openTUI = runTUI
 	a.terminal = func() bool { return isTerminal(os.Stdin) && isTerminal(os.Stdout) }
 	a.detectClipboard = func() (clipboard.Backend, error) { return clipboard.Detect(clipboard.OSEnv()) }

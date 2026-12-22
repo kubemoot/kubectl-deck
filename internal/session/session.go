@@ -267,10 +267,33 @@ type Opened struct {
 	Held bool
 	// PortNote says the usual local port was busy and another was taken; it is empty otherwise.
 	PortNote string
+	// Probe is the line a Gate said about the forwarded port; empty without a Gate.
+	Probe string
+	// NotOpened is true when a Gate said not to open the browser; the forward is then held, and Address is where it
+	// answers. URL is empty.
+	NotOpened bool
+	// Address is the address of the forward when NotOpened.
+	Address string
+}
+
+// Gate looks at a forwarded address before the browser opens it.
+type Gate func(ctx context.Context, link string) Verdict
+
+// Verdict is what a Gate decided: whether to open, the address to open (empty keeps the original), and a line saying why.
+type Verdict struct {
+	Open   bool
+	Link   string
+	Report string
 }
 
 // Open opens an entry.
 func (s *Session) Open(ctx context.Context, e entry.Entry) (Opened, error) {
+	return s.OpenGated(ctx, e, nil)
+}
+
+// OpenGated opens an entry; a forward is first shown to the gate, which may change the address or keep the browser
+// closed. A nil gate opens as Open does.
+func (s *Session) OpenGated(ctx context.Context, e entry.Entry, gate Gate) (Opened, error) {
 	if e.Disabled != "" {
 		return Opened{}, fmt.Errorf("%s cannot be opened: %s", e.Name, e.Disabled)
 	}
@@ -282,23 +305,23 @@ func (s *Session) Open(ctx context.Context, e entry.Entry) (Opened, error) {
 	case entry.KindCommand:
 		return Opened{Command: e.Argv}, nil
 	case entry.KindURL:
-		return s.openLink(ctx, c, e, e.URL, Opened{})
+		return s.openLink(ctx, c, e, e.URL, Opened{}, nil)
 	case entry.KindForward:
-		return s.openForward(ctx, c, e)
+		return s.openForward(ctx, c, e, gate)
 	default:
 		return Opened{}, fmt.Errorf("%s has no kind deck can open", e.Name)
 	}
 }
 
-func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry) (Opened, error) {
+func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, gate Gate) (Opened, error) {
 	key := forwardKey(c.Pin.Identity, e)
 	if st := s.runningFor(key); st != nil {
-		return s.openLink(ctx, c, e, forwardURL(e, st.handle.Status().LocalPort), Opened{Held: true})
+		return s.openLink(ctx, c, e, forwardURL(e, st.handle.Status().LocalPort), Opened{Held: true}, gate)
 	}
 	state, info := s.Locks.Inspect(ctx, key)
 	switch state {
 	case lock.Live:
-		return s.openLink(ctx, c, e, forwardURL(e, info.LocalPort), Opened{Reused: true})
+		return s.openLink(ctx, c, e, forwardURL(e, info.LocalPort), Opened{Reused: true}, gate)
 	case lock.NotServing:
 		return Opened{}, errors.New("another deck holds this forward but its port does not answer; it may be starting, try again")
 	}
@@ -311,7 +334,7 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry) 
 	if busy {
 		out.PortNote = fmt.Sprintf("the usual local port %d was busy, so port %d is used", want, port)
 	}
-	return s.openLink(ctx, c, e, forwardURL(e, port), out)
+	return s.openLink(ctx, c, e, forwardURL(e, port), out, gate)
 }
 
 func forwardKey(identity string, e entry.Entry) lock.Key {
@@ -382,8 +405,28 @@ func awaitUp(ctx context.Context, h forward.Handle) (int, error) {
 }
 
 // openLink prepares the login, then opens the address. A login that fails does not stop the open.
-func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, link string, out Opened) (Opened, error) {
+func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, link string, out Opened, gate Gate) (Opened, error) {
 	out.URL = link
+	s.prepareLogin(ctx, c, e, &out)
+	if gate != nil {
+		var open bool
+		if link, open = applyGate(ctx, gate, link, &out); !open {
+			return out, nil
+		}
+	}
+	if err := s.Browser.Open(ctx, link); err != nil {
+		return out, fmt.Errorf("opening the browser: %w", err)
+	}
+	if e.Kind == entry.KindForward && !out.Reused && s.Pages != nil && gate == nil {
+		// One request, once the forward is up: no retries, so a slow application is not mistaken for a wrong path.
+		// A forward another terminal started is not checked: the person did not just open it, and its page is theirs.
+		out.PageNote = s.Pages.Note(ctx, link)
+	}
+	return out, nil
+}
+
+// prepareLogin copies the credential and records what was done, or why nothing was.
+func (s *Session) prepareLogin(ctx context.Context, c Connection, e entry.Entry, out *Opened) {
 	res, err := c.Auth(e).Prepare(ctx, e)
 	if err != nil {
 		out.Warning = "the credential was not copied: " + err.Error()
@@ -396,15 +439,22 @@ func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, lin
 			out.Hint += ". To sign in, run: " + cmd
 		}
 	}
-	if err := s.Browser.Open(ctx, link); err != nil {
-		return out, fmt.Errorf("opening the browser: %w", err)
+}
+
+// applyGate shows the address to the gate and records its verdict in out. It returns the address to open and whether to
+// open it.
+func applyGate(ctx context.Context, gate Gate, link string, out *Opened) (string, bool) {
+	v := gate(ctx, link)
+	out.Probe = v.Report
+	if v.Link != "" {
+		link = v.Link
 	}
-	if e.Kind == entry.KindForward && !out.Reused && s.Pages != nil {
-		// One request, once the forward is up: no retries, so a slow application is not mistaken for a wrong path.
-		// A forward another terminal started is not checked: the person did not just open it, and its page is theirs.
-		out.PageNote = s.Pages.Note(ctx, link)
+	if !v.Open {
+		out.URL, out.NotOpened, out.Address = "", true, link
+		return link, false
 	}
-	return out, nil
+	out.URL = link
+	return link, true
 }
 
 // forwardURL is the address of a forwarded entry on the loopback port.

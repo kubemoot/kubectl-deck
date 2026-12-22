@@ -58,6 +58,15 @@ func loopbackHTTP(address string) bool {
 	return u != nil && u.Scheme == "http"
 }
 
+// LoopbackURL is the parsed address when it is an http or https address on localhost or a loopback IP, else nil. It
+// sends nothing.
+func LoopbackURL(address string) *url.URL { return loopbackURL(address) }
+
+// RefusesHead says whether a status means the server does not take HEAD (405 or 501): ask again with GET. It sends nothing.
+func RefusesHead(code int) bool {
+	return code == http.StatusMethodNotAllowed || code == http.StatusNotImplemented
+}
+
 // Loopback reports whether the address is an http or https address on localhost or a loopback IP. The address is
 // parsed; a prefix test would accept "http://localhost@evil.example".
 func Loopback(address string) bool { return loopbackURL(address) != nil }
@@ -94,7 +103,7 @@ func (c Checker) Status(ctx context.Context, address string) int {
 // Each caller applies its own address policy before it calls probe.
 func probe(ctx context.Context, client *http.Client, address string, getOnRefusal bool) int {
 	code := send(ctx, client, http.MethodHead, address)
-	if getOnRefusal && (code == http.StatusMethodNotAllowed || code == http.StatusNotImplemented) {
+	if getOnRefusal && RefusesHead(code) {
 		return send(ctx, client, http.MethodGet, address)
 	}
 	return code

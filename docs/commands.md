@@ -78,6 +78,8 @@ The JSON rows hold only cleaned text: `name`, `group`, `description`, `kind`, `w
 ## `kubectl deck open <name>`
 
 Open one entry. The name matches exactly, then without regard to case; two case-insensitive matches are refused.
+`kubectl deck open <kind>/<name>` opens a Service, Deployment or Pod that is not an entry (see
+[open a resource](#open-a-service-deployment-or-pod)).
 
 ```sh
 kubectl deck open grafana
@@ -87,6 +89,7 @@ kubectl deck open grafana --page lab
 kubectl deck open "grafana (monitoring)"
 kubectl deck open --favorite
 kubectl deck open --favorite --page lab
+kubectl deck open svc/myservice -n foo
 ```
 
 `--favorite` opens the favorite entry of a page instead of one you name: the page given with `--page` (`All` is the All tab), else
@@ -95,6 +98,73 @@ page right now, the command says so and opens nothing.
 
 When deck starts the forward it keeps running until you press Ctrl-C, reports state changes on standard error, and
 then stops the forward. When another terminal already holds the forward, `open` opens the browser and returns.
+
+### Open a Service, Deployment or Pod
+
+`open` also takes `kind/name`, as `kubectl port-forward` does, so you can open the web page of any Service, Deployment or Pod
+without adding an entry.
+
+```sh
+kubectl deck open svc/myservice -n foo
+kubectl deck open deploy/myapp -n foo --port 8080
+kubectl deck open pod/mypod --port http --path /admin
+```
+
+- **Kinds.** `svc`, `service`, `services`; `deploy`, `deployment`, `deployments`; `po`, `pod`, `pods`. The kind is read without
+  regard to case; the name is everything after the first `/`. Any other kind that is not the exact name of an entry is
+  refused with the list of kinds. A plain name keeps its meaning: it is an entry. The same kinds and aliases are accepted in a
+  forward entry's `target` (see [settings](settings.md#entries)).
+- **Precedence.** An entry whose whole name equals the argument wins (entry names may hold a `/`, for example `CI/CD`).
+  Otherwise a recognized `kind/name` opens the resource.
+- **Namespace.** `-n`, else the namespace of the context in your kubeconfig, else `default`, as kubectl does.
+- **A Service deck already lists.** When the Service is an entry deck lists in that namespace (found by annotation or by the
+  built-in catalog), deck says so and opens that entry, with its own port, path and credential. `--port` and `--path`
+  are then ignored, and deck says so.
+- **Port.** `--port` (a number or a port name) wins. Without it deck takes the only port, else the first port named `http`,
+  `https`, `web`, `ui` or `http-web`, in that order of preference. Otherwise deck stops and lists the ports with their
+  names, so you can pass `--port`. A Service has its Service ports (deck forwards to the target port, as it does for an entry),
+  a Deployment the container ports of its pod template, a Pod its container ports. Only TCP ports count. A Pod or Deployment
+  that declares no ports accepts a port number.
+- **Path.** `--path`, default `/`. It starts with `/` and holds no control character. The scheme is the same rule entries use:
+  `https` for ports 443 and 8443 and for a port whose name contains `https`, `http` otherwise.
+- **Pod and Deployment.** A Pod must be Running and Ready. A Deployment needs a Ready pod, found through its selector, and the
+  forward follows the Deployment to a new pod when one is replaced. A Pod is never replaced: when it goes, deck says so and
+  stops. The local port is the stable one deck derives for entries, so the same resource and port get the same local
+  port each day; when another terminal already holds that forward, deck reuses it.
+- **No login.** An ad hoc forward has no credential, so deck prints "no login is configured, so nothing was copied".
+- **Flags.** `--no-browser`, `--context` and `--kubeconfig` work as for entries. `--favorite` and `--page` are errors with a
+  `kind/name` argument, and `--port` and `--path` are errors with an entry name.
+
+The access it needs is read-only: `get` on the Service, Deployment or Pod, `list` on pods for a Deployment, `list` on
+EndpointSlices for a Service, and `create` on `pods/portforward`. A refusal names the verb and the resource.
+
+#### What deck checks before it opens the page
+
+Once the forward is up, deck looks at the forwarded port once before it starts the browser, since the port may not be a web page.
+It makes one connection, waits a fraction of a second for a greeting from a server that speaks first, sends one HEAD request (one GET when
+the server refuses HEAD), follows no redirect, sends no credential, and gives up after about 2 seconds. It always prints the
+response time, from sending the request (or from the connection, for a greeting) to the first byte.
+
+| What answers | What deck does | What it prints |
+|--------------|----------------|----------------|
+| HTTP, `text/html` | opens the page | `HTTP 200 text/html in 42 ms` |
+| HTTP, other `text/*`, `application/json`, `*/xml`, `+json`, `+xml` | opens the address | the status line and `serves <type>, not a web page` |
+| HTTP, any other content type | does not open; keeps the forward | the type and the address |
+| HTTP 3xx | opens the original address | the status and the redirect's host and path |
+| TLS (the handshake succeeds; the certificate is not verified, it names another host) | opens an `https` address | the page's line as above |
+| HTTP/2 only or gRPC | does not open; keeps the forward | `speaks gRPC or HTTP/2, not a browser page` |
+| a server that speaks first (SSH, MySQL, SMTP, FTP, POP3, IMAP, VNC, or anything else) | does not open; keeps the forward | the protocol when the bytes prove it, else the first line, cleaned and cut short |
+| a Redis error reply | does not open; keeps the forward | `speaks Redis, not a web page` |
+| no answer in time | does not open; keeps the forward | `did not answer HTTP; it may be a protocol that waits for the client, such as PostgreSQL or Redis` |
+| the connection closes or resets | does not open; keeps the forward | `closed the connection on an HTTP request; it likely speaks another protocol` |
+| nothing listens | does not open; keeps the forward | `could not connect to the forwarded port` |
+
+A protocol the port declares wins as the reported name and is marked `declared`: a Service port's `appProtocol`, or the first word of
+the port name when it is one of `grpc`, `http`, `http2`, `https`, `tcp`, `tls`, `mongo`, `mysql`, `redis`, `postgres` (for
+example `tcp-postgres`). A name deck infers from the bytes is plain when the bytes prove it and `likely` when it is a
+guess. When the browser is not opened, deck keeps the forward running and prints its address, like `kubectl port-forward`, so
+`psql` or `grpcurl` can use it; Ctrl-C stops it. With `--no-browser` deck still looks and reports, and never starts a browser.
+An entry from the menu is not looked at: this check belongs to `kind/name`.
 
 When two entries share a name in different namespaces, no entry keeps the plain name: the menu shows each as
 `name (namespace)`. `open grafana` then refuses the ambiguous name and lists the qualified ones; pass `-n monitoring`

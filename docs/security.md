@@ -138,6 +138,17 @@ The architecture rule `settings-server-guarded` checks that every route is regis
 Origin, CSRF) and that only the one-time address skips the cookie. An attacker who already runs code as you can edit the
 settings file directly and is out of scope, as above.
 
+## Opening a Service, Deployment or Pod
+
+`kubectl deck open <kind>/<name>` reads the named Service, Deployment or Pod (`get`), lists the pods of a Deployment, and then
+forwards as an entry does (`list` EndpointSlices for a Service, `create` on `pods/portforward`); your RBAC decides, and a
+refusal names the verb and the resource. It holds no credential and copies nothing. Once the forward is up, deck sends one
+unauthenticated request to the forwarded port, on loopback, before it opens the browser: one connection, one HEAD (one GET
+when HEAD is refused), no cookie, no credential, no redirect followed, and no body read, within about 2 seconds. A pod you forward to can
+send back anything, so deck prints only what it cleans first (control characters removed, one line, cut short). When the port
+speaks TLS, deck completes a handshake with certificate verification off, since the certificate names another host; it
+sends only that request, and the browser verifies the certificate itself when it opens an `https` address.
+
 ## The link check
 
 When the menu opens, and when you press `r`, deck checks each link entry once, so its dot can show whether it answers.

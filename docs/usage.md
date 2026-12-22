@@ -123,6 +123,14 @@ under the pointer, which makes the terminal report every movement of the pointer
 
 A forward with no `localPort` listens on a port derived from a hash of the cluster, namespace, target and remote port, in 20000 to 29999, so the same dashboard has the same address every day. When that port is busy deck takes a free one and says so in the status line. Set `localPort` on an entry to choose one yourself.
 
+## Open any Service, Deployment or Pod
+
+`kubectl deck open svc/<name>`, `deploy/<name>` or `pod/<name>` opens the web page of a workload that is not an entry, with
+`-n` for the namespace, `--port` for the port and `--path` for the page. Once the forward is up, deck looks at the forwarded
+port once, prints what it is and how fast it answered (for example `HTTP 200 text/html in 42 ms`), and opens the browser
+only when it is a web page; for a database or a gRPC port it keeps the forward running and prints the local address
+instead. The rules, the port choice and the table of outcomes are in [commands](commands.md#open-a-service-deployment-or-pod).
+
 ## No terminal
 
 `kubectl deck` with no terminal on standard input or output prints "kubectl deck needs a terminal for its menu; use kubectl deck list or kubectl deck open <name>" and exits with status 2.
