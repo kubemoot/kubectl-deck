@@ -6,8 +6,8 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 )
 
-// serviceKey names a Service the way the backends set does.
-func serviceKey(namespace, name string) string { return namespace + "/" + name }
+// ServiceKey names a Service the way the backends set does; the route finder uses it too.
+func ServiceKey(namespace, name string) string { return namespace + "/" + name }
 
 // backendsOf returns the Services an HTTPRoute or an Ingress sends traffic to, as namespace/name keys. A route's
 // backendRef names a Service unless it says another kind, and lives in the route's namespace unless it says one.
@@ -55,29 +55,21 @@ func routeRef(routeNamespace string, ref any) string {
 	if ns == "" {
 		ns = routeNamespace
 	}
-	return serviceKey(ns, name)
+	return ServiceKey(ns, name)
 }
 
 func ingressBackends(u *unstructured.Unstructured) []string {
 	var out []string
-	add := func(backend any) {
-		m, _ := backend.(map[string]any)
-		svc, _ := m["service"].(map[string]any)
-		if name, _ := svc["name"].(string); name != "" {
-			out = append(out, serviceKey(u.GetNamespace(), name))
+	if def, found, _ := unstructured.NestedMap(u.Object, "spec", "defaultBackend"); found {
+		if name := IngressBackendService(def); name != "" {
+			out = append(out, ServiceKey(u.GetNamespace(), name))
 		}
 	}
-	if def, found, _ := unstructured.NestedMap(u.Object, "spec", "defaultBackend"); found {
-		add(def)
-	}
-	rules, _, _ := unstructured.NestedSlice(u.Object, "spec", "rules")
-	for _, r := range rules {
-		rule, _ := r.(map[string]any)
-		http, _ := rule["http"].(map[string]any)
-		paths, _ := http["paths"].([]any)
-		for _, p := range paths {
-			path, _ := p.(map[string]any)
-			add(path["backend"])
+	for _, rule := range IngressRules(u) {
+		for _, p := range IngressRulePaths(rule) {
+			if p.Service != "" {
+				out = append(out, ServiceKey(u.GetNamespace(), p.Service))
+			}
 		}
 	}
 	return out
@@ -89,7 +81,7 @@ func targetKey(e entry.Entry) string {
 	if e.Kind != entry.KindForward || !ok {
 		return ""
 	}
-	return serviceKey(e.Namespace, name)
+	return ServiceKey(e.Namespace, name)
 }
 
 // dropCovered removes the entries only the catalog found whose Service something annotated already publishes: a
@@ -116,15 +108,3 @@ func dropCovered(es []entry.Entry, backends map[string]bool) []entry.Entry {
 	}
 	return out
 }
-
-// RouteBackends is the Services an HTTPRoute sends traffic to, as namespace/name keys.
-func RouteBackends(u *unstructured.Unstructured) []string { return routeBackends(u) }
-
-// IngressBackends is the Services an Ingress sends traffic to, as namespace/name keys.
-func IngressBackends(u *unstructured.Unstructured) []string { return ingressBackends(u) }
-
-// ServiceKey is the namespace/name key the backend lists use.
-func ServiceKey(namespace, name string) string { return serviceKey(namespace, name) }
-
-// IngressTLSCovers says whether a tls block of the Ingress names the host.
-func IngressTLSCovers(u *unstructured.Unstructured, host string) bool { return tlsCovers(u, host) }

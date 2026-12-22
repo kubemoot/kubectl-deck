@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -169,5 +171,27 @@ func TestBookNeverLooksAtARouteItsJobDoesNotAllow(t *testing.T) {
 	}
 	if calls.Load() != 0 {
 		t.Fatalf("%d requests were sent", calls.Load())
+	}
+}
+
+func TestBookHandsOutNothingThatCanMoveTheCursorOrRewriteTheScreen(t *testing.T) {
+	const raw = "\x1b[2Jpods\x07 not\nready"
+	probe := func(context.Context, string) portcheck.Public {
+		p := page(http.StatusOK, "HTTP 200")
+		p.Cert = &portcheck.Cert{Issuer: raw, NotAfter: clock.Add(90 * 24 * time.Hour)}
+		return p
+	}
+	b, jobs := bookWith(t, probe, "a")
+	b.Run(context.Background(), jobs, nil)
+	found, _ := b.Lookup("a")
+	for _, r := range found.Results {
+		for _, s := range append(append([]string{r.Object, r.URL, r.Login}, r.Hosts...), r.Notes...) {
+			if strings.ContainsAny(s, "\x1b\x07\n") {
+				t.Errorf("a control character reached a caller: %q", s)
+			}
+		}
+	}
+	if got := (Result{Route: Route{Object: raw, Facts: []string{raw}}, Notes: []string{raw}}).Clean(); strings.ContainsAny(got.Object+got.Facts[0]+got.Notes[0], "\x1b\x07\n") {
+		t.Errorf("Clean left a control character: %+v", got)
 	}
 }

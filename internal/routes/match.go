@@ -104,8 +104,7 @@ func httpRouteFor(u *unstructured.Unstructured, q Query) (Route, bool) {
 		if !contains(discovery.RuleBackends(u.GetNamespace(), rule), q.serviceKey()) {
 			continue
 		}
-		hosts, _, _ := unstructured.NestedStringSlice(u.Object, keySpec, "hostnames")
-		r, ok := newRoute(KindHTTPRoute, u, schemeHTTPS, hosts, httpMatchPath(rule), q)
+		r, ok := newRoute(KindHTTPRoute, u, schemeHTTPS, discovery.RouteHostnames(u), httpMatchPath(rule), q)
 		if ok {
 			r.Facts, r.parents = httpRouteFacts(u), parentsOf(u)
 		}
@@ -129,9 +128,7 @@ func httpMatchPath(rule map[string]any) string {
 func ingressFor(u *unstructured.Unstructured, q Query) (Route, bool) {
 	var hosts []string
 	path, found := "", false
-	rules, _, _ := unstructured.NestedSlice(u.Object, keySpec, keyRules)
-	for _, raw := range rules {
-		rule := asMap(raw)
+	for _, rule := range discovery.IngressRules(u) {
 		p, ok := ingressPathFor(rule, q.Service)
 		if !ok {
 			continue
@@ -139,7 +136,7 @@ func ingressFor(u *unstructured.Unstructured, q Query) (Route, bool) {
 		if !found {
 			path, found = p, true
 		}
-		hosts = append(hosts, asString(rule["host"]))
+		hosts = append(hosts, discovery.IngressRuleHost(rule))
 	}
 	usable := usableHosts(hosts)
 	if !found || len(usable) == 0 {
@@ -158,10 +155,9 @@ func ingressFor(u *unstructured.Unstructured, q Query) (Route, bool) {
 
 // ingressPathFor is the prefix of the first path of the rule whose backend is the Service, and whether one is.
 func ingressPathFor(rule map[string]any, service string) (string, bool) {
-	for _, p := range asList(asMap(rule["http"])["paths"]) {
-		path := asMap(p)
-		if asString(asMap(asMap(path["backend"])["service"])[keyName]) == service {
-			return prefixOf(asString(path["pathType"]), asString(path["path"])), true
+	for _, p := range discovery.IngressRulePaths(rule) {
+		if p.Service == service {
+			return prefixOf(p.Type, p.Path), true
 		}
 	}
 	return "", false
