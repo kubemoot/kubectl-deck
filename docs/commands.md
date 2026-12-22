@@ -246,6 +246,51 @@ When two entries share a name in different namespaces, no entry keeps the plain 
 `name (namespace)`. `open grafana` then refuses the ambiguous name and lists the qualified ones; pass `-n monitoring`
 or the qualified form `"grafana (monitoring)"`.
 
+## `kubectl deck annotate <svc/name>`
+
+Print the annotations that make a Service a menu entry, filled from what deck learns, for you to review and apply
+yourself. deck never applies them and never writes to the cluster. See the [annotations reference](annotations.md) for what
+each one means.
+
+| Flag | Meaning |
+|------|---------|
+| `-o`, `--output` | `yaml` (default), a `metadata.annotations` block to paste into the manifest, or `command`, a `kubectl annotate` line |
+
+```sh
+kubectl deck annotate svc/headlamp -n headlamp
+kubectl deck annotate svc/grafana -n monitoring -o command
+```
+
+```text
+$ kubectl deck annotate svc/headlamp -n headlamp
+# kubectl deck annotate svc/headlamp -n headlamp: review, then add to the object's metadata
+# port http: HTTP 200 text/html in 5 ms
+metadata:
+  annotations:
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: "headlamp"
+    deck.kubemoot.org/target-port: "http"
+    # deck.kubemoot.org/credential: use one of secret:<name>/<key> or token:<serviceaccount>; deck never reads or fills it
+```
+
+- **Kinds.** Only Services: `svc/<name>`, `service/<name>` or `services/<name>`. The namespace is `-n`, else the namespace
+  of your kubeconfig context, else `default`.
+- **Name, group, description, user and path.** When deck already lists the Service (the built-in catalog or its
+  annotations match it), the entry's name, group, description, user and path (other than `/`) are used. Otherwise the name
+  is the Service's name and the others are left out.
+- **Port.** The port of a listed entry, else the one `open` chooses: the only port, else the first named `http`, `https`,
+  `web`, `ui` or `http-web`. With several ports and none named so, deck looks at all of them and suggests the only one that
+  serves a web page, else none. A comment says what the look found and how fast the port answered. The look is a short
+  port-forward, as `open` makes; deck stops it when the command ends. When the look fails, the annotations print with the
+  reason in a comment.
+- **Annotations the Service already holds.** They print as they are, with a comment where deck suggests another value. With
+  `-o command`, the line sets only the annotations the Service does not hold, and a comment names each held value that deck
+  would change: kubectl needs `--overwrite` to change it, and you decide.
+- **Credential.** A commented placeholder names the forms deck accepts (`secret:<name>/<key>` and `token:<serviceaccount>`).
+  deck never reads a Secret for this and never fills the line.
+- **Cleaned values.** Every value is cleaned to one line of printable text and quoted for YAML, or for a POSIX shell with
+  `-o command`, so a hostile name or description cannot end a line, start a command or add a key.
+
 ## `kubectl deck settings`
 
 With no subcommand, start the [settings page](usage.md#the-settings-page) and open it in your browser. It listens on `127.0.0.1` only, stops

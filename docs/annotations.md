@@ -14,6 +14,9 @@ This page lists the annotations. For how they fit with the built-in catalog and 
 deck reads annotations on Services, HTTPRoutes (Gateway API) and Ingresses. It lists only object metadata first
 and fetches the full object only for those annotated `gethomepage.dev/enabled: "true"`.
 
+To write these for a Service, run [`kubectl deck annotate svc/<name>`](commands.md#kubectl-deck-annotate-svcname): it
+prints the annotations filled from what deck learns, for you to review and apply.
+
 ## Homepage annotations
 
 deck follows [Homepage](https://gethomepage.dev), so a cluster that already annotates for Homepage needs nothing more.
