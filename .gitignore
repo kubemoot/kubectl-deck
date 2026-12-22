@@ -10,3 +10,10 @@
 cover.out
 *.out
 catalog-drift.md
+
+# Documentation site output
+site/public
+site/resources
+site/node_modules
+site/.hugo_build.lock
+site/.tools

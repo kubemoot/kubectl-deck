@@ -1,0 +1,24 @@
+{{- /* Links in the documentation are written for GitHub, where they are relative paths to Markdown files.
+       - a link to a docs page (foo.md, foo.md#anchor) becomes the page's own URL; one that resolves to no page fails the build
+       - a link out of docs/ (../README.md) becomes the file on GitHub
+       - any other relative path (settings.schema.json, assets/...) is served from the site root
+       - an absolute URL, a mailto: link and a #anchor pass through. */ -}}
+{{- $dest := .Destination -}}
+{{- $href := $dest -}}
+{{- if not (or (findRE `^([a-zA-Z][a-zA-Z0-9+.-]*:|//|/|#)` $dest)) -}}
+  {{- $parts := split $dest "#" -}}
+  {{- $path := index $parts 0 -}}
+  {{- $frag := "" -}}
+  {{- if gt (len $parts) 1 }}{{ $frag = printf "#%s" (index $parts 1) }}{{ end -}}
+  {{- if hasPrefix $path "../" -}}
+    {{- $href = printf "https://github.com/kubemoot/kubectl-deck/blob/main/%s%s" (strings.TrimPrefix "../" $path) $frag -}}
+  {{- else if strings.HasSuffix $path ".md" -}}
+    {{- $target := .Page.GetPage $path -}}
+    {{- if not $target }}{{ $target = site.GetPage (printf "docs/%s" $path) }}{{ end -}}
+    {{- if not $target }}{{ errorf "render-link: %q in %s links to no documentation page" $dest .Page.File.Path }}{{ end -}}
+    {{- $href = printf "%s%s" $target.RelPermalink $frag -}}
+  {{- else -}}
+    {{- $href = printf "%s%s" (strings.TrimPrefix "./" $path | relURL) $frag -}}
+  {{- end -}}
+{{- end -}}
+<a href="{{ $href | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text | safeHTML }}</a>

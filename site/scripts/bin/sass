@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# The `sass` Hugo runs for Docsy's stylesheets: the Dart Sass of the sass-embedded npm package, run
+# in embedded mode. node_modules/.bin/sass cannot be used, because sass-embedded and its optional
+# pure-JS fallback package `sass` both claim that name and the pure-JS one cannot serve Hugo
+# (`sass --embedded is unavailable in pure JS mode`). The Makefile puts this directory first on PATH.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+entry="${root}/node_modules/sass-embedded/dist/bin/sass.js"
+[[ -f "$entry" ]] || { echo "sass: run npm ci first (no ${entry})" >&2; exit 2; }
+exec node "$entry" "$@"
