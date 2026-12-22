@@ -17,8 +17,8 @@ import (
 // The columns of `kubectl deck list`, as kubectl get lays a table out: uppercase headers, three spaces between columns,
 // nothing cut off.
 var (
-	listColumns     = []string{"NAME", "GROUP", "KIND", "TARGET"}
-	listWideColumns = []string{"NAME", "GROUP", "KIND", "TARGET", "PAGE", "STATE", "LOCAL", "SOURCE", "LOGIN", "SHOW IN"}
+	listColumns     = []string{"NAME", "GROUP", "KIND", colTarget}
+	listWideColumns = []string{"NAME", "GROUP", "KIND", colTarget, "PAGE", "STATE", colLocal, "SOURCE", "LOGIN", "SHOW IN"}
 )
 
 const (
