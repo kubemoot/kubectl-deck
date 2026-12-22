@@ -153,7 +153,7 @@ func TestKrewManifest_IsADeckPlugin(t *testing.T) {
 	if plugin.Spec.Version != krewTestTag {
 		t.Errorf("version = %q, want the tag %q", plugin.Spec.Version, krewTestTag)
 	}
-	if plugin.Spec.Homepage != "https://kubemoot.org" {
+	if plugin.Spec.Homepage != "https://kubemoot.github.io/kubectl-deck/" {
 		t.Errorf("homepage = %q", plugin.Spec.Homepage)
 	}
 	if n := len(plugin.Spec.ShortDescription); n == 0 || n > 80 {

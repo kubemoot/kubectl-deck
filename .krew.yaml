@@ -10,7 +10,7 @@ metadata:
   name: deck
 spec:
   version: "{{ .TagName }}"
-  homepage: https://kubemoot.org
+  homepage: https://kubemoot.github.io/kubectl-deck/
   shortDescription: Open the dashboards of your cluster from a menu
   description: |
     kubectl deck lists the dashboards your cluster advertises with Homepage
