@@ -16,6 +16,8 @@ cluster's web UIs as easy to reach as its resources. Pick one and deck opens it 
 or its public address, with the login token copied when deck knows the login. It uses only the access kubectl already
 has and installs nothing in the cluster.
 
+**Documentation: <https://kubemoot.github.io/kubectl-deck/>**
+
 ![A terminal runs kubectl deck. The menu lists Grafana and Headlamp in groups. The cursor moves to Headlamp and Enter opens it, and then the Headlamp interface appears in a browser. Back in the terminal, Enter on Grafana opens a Grafana dashboard in the browser.](docs/assets/deck-demo.gif)
 
 ## Quickstart
