@@ -351,18 +351,24 @@ func (m Model) refreshed(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinMsg:
 		return m.spin()
 	case changedMsg:
-		before := m.rows
-		m = m.refreshForwards()
-		m.rows = m.ctl.Rows()
-		if say := stateChange(before, m.rows); say != "" && !m.hold {
-			m.message = say
-		}
-		return m, waitForChange(m.ctl)
+		return m.changed()
+	case forwardsMsg:
+		return m.gotForwards(msg), nil
 	case commandDoneMsg:
 		m.busy = false
 		m.message = doneText(msg.err)
 	}
 	return m, nil
+}
+
+// changed takes a change of forward state: the rows, the message, and the overlay of forwards when it is open.
+func (m Model) changed() (tea.Model, tea.Cmd) {
+	before := m.rows
+	m.rows = m.ctl.Rows()
+	if say := stateChange(before, m.rows); say != "" && !m.hold {
+		m.message = say
+	}
+	return m, tea.Batch(waitForChange(m.ctl), m.refreshForwards())
 }
 
 func doneText(err error) string {

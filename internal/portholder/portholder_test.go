@@ -170,6 +170,32 @@ func TestLsofRunsOneFixedArgumentArray(t *testing.T) {
 	}
 }
 
+func TestLsofNamesAKubectlPortForwardFromItsArguments(t *testing.T) {
+	run := func(args string) execx.Runner {
+		return execx.RunnerFunc(func(_ context.Context, a []string, _ string) ([]byte, error) {
+			if a[0] == "ps" {
+				if strings.Join(a, " ") != "ps -o args= -p 91" {
+					t.Errorf("ps argv = %v", a)
+				}
+				return []byte(args), nil
+			}
+			return []byte("p91\nckubectl\n"), nil
+		})
+	}
+	if p, ok := (Lsof{Run: run("kubectl -n x port-forward svc/a 1:2\n")}).Find(context.Background(), portListen); !ok || !p.PortForward {
+		t.Errorf("%+v %v", p, ok)
+	}
+	if p, _ := (Lsof{Run: run("kubectl get pods\n")}).Find(context.Background(), portListen); p.PortForward || p.Name != "kubectl" {
+		t.Errorf("%+v", p)
+	}
+}
+
+func TestAProcessOfAnotherUserIsNamedOnlyAsThat(t *testing.T) {
+	if got := processSentence(Process{PID: 4, Name: "", Foreign: true}); got != "another user's process (pid 4)" {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestLsofMissingOrFailingProgramIsNotSeen(t *testing.T) {
 	failing := execx.RunnerFunc(func(context.Context, []string, string) ([]byte, error) { return nil, os.ErrNotExist })
 	if _, ok := (Lsof{Run: failing}).Find(context.Background(), portListen); ok {

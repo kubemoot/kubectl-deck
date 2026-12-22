@@ -341,10 +341,10 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 		return Opened{}, errors.New("another deck holds this forward but its port does not answer; it may be starting, try again")
 	}
 	start, want, busy := s.localPortFor(e)
-	port, err := s.startForward(ctx, c, e, key, start)
+	port, warn, err := s.startForward(ctx, c, e, key, start)
 	if err != nil && e.LocalPort == 0 && start != 0 && strings.Contains(err.Error(), forward.ErrPortInUse.Error()) {
 		// the port was free when checked and taken before the bind (another forward of this command, say): take any free one
-		port, err = s.startForward(ctx, c, e, key, 0)
+		port, warn, err = s.startForward(ctx, c, e, key, 0)
 		busy = true
 	}
 	if err != nil {
@@ -355,7 +355,20 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 		out.PortNote = s.explainBusy(ctx, want, port)
 		s.setNote(key, out.PortNote)
 	}
-	return s.openLink(ctx, c, e, forwardURL(e, port), out, gate)
+	res, err := s.openLink(ctx, c, e, forwardURL(e, port), out, gate)
+	res.Warning = joinWarning(res.Warning, warn)
+	return res, err
+}
+
+// joinWarning puts a second warning after the first.
+func joinWarning(a, b string) string {
+	switch {
+	case b == "":
+		return a
+	case a == "":
+		return b
+	}
+	return a + "; " + b
 }
 
 // explainBusy says why the usual port was not used: what holds it, as far as deck can tell, and the port used instead.
@@ -389,28 +402,31 @@ func (s *Session) runningFor(key lock.Key) *started {
 	return s.running[key.Name()]
 }
 
-// startForward takes the lock, starts the forward and waits until it is up or lost.
-func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry, key lock.Key, port int) (int, error) {
+// startForward takes the lock, starts the forward and waits until it is up or lost. The warning says the record other
+// terminals read could not be updated: the forward works, but they cannot see it.
+func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry, key lock.Key, port int) (int, string, error) {
 	info := s.record(c, e)
 	held, err := s.Locks.Acquire(key, info)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	h, err := c.Forwarder.Start(context.WithoutCancel(ctx), forward.Spec{
 		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port,
 	})
 	if err != nil {
 		held.Release()
-		return 0, err
+		return 0, "", err
 	}
 	up, err := awaitUp(ctx, h)
 	if err != nil {
-		h.Stop()
-		held.Release()
-		return 0, err
+		stopStarted(&started{handle: h, held: held})
+		return 0, "", err
 	}
 	info.LocalPort, info.Started = up, time.Now()
-	_ = held.Update(info)
+	warn := ""
+	if uerr := held.Update(info); uerr != nil {
+		warn = "the forward is up, but its record could not be written, so other terminals cannot see it: " + uerr.Error()
+	}
 	s.mu.Lock()
 	if s.running == nil {
 		s.running = map[string]*started{}
@@ -418,7 +434,16 @@ func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry,
 	s.running[key.Name()] = &started{handle: h, held: held, cluster: key.Cluster}
 	s.mu.Unlock()
 	safego.Go(func() { s.pump(h) })
-	return up, nil
+	return up, warn, nil
+}
+
+// stopStarted stops a forward this deck started and releases its lock.
+func stopStarted(st *started) {
+	if st == nil {
+		return
+	}
+	st.handle.Stop()
+	st.held.Release()
 }
 
 // record is what the lock file says about the forward of the entry: whose it is, for the list of live forwards.
@@ -544,22 +569,14 @@ func (s *Session) Close() {
 	s.running = nil
 	s.mu.Unlock()
 	for _, st := range all {
-		st.handle.Stop()
-		st.held.Release()
+		stopStarted(st)
 	}
 }
 
 // StopForward stops the forward this deck started for the entry and releases its lock; it does nothing when there is none.
 func (s *Session) StopForward(e entry.Entry) {
-	key := forwardKey(s.Current().Identity, e)
-	s.mu.Lock()
-	st := s.running[key.Name()]
-	delete(s.running, key.Name())
-	s.mu.Unlock()
-	if st != nil {
-		st.handle.Stop()
-		st.held.Release()
-	}
+	_ = s.StopForwardStem(forwardKey(s.Current().Identity, e).Name()) // none held here is not an error
+
 }
 
 // RunningForwards is how many forwards this session holds.

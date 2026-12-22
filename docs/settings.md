@@ -147,7 +147,7 @@ An entry has a `name` and a `kind`. Names are unique in the file.
 | `url` | url | an `http` or `https` address |
 | `command` | command | the program and its arguments as an array, run with no shell and no variable expansion |
 | `user` | all | the user name to show with the credential hint |
-| `key` | all | one letter or digit that opens the entry from the text UI; unique, and not a key the menu reserves: `j k J K g G h a d m M x c D y r o s v q f` and `1` to `9` (the keys of the text UI's [key table](usage.md); the validation message names the key and what it does). `f` opens the list of live forwards; an entry that takes it is refused with a message naming it; `e` is free |
+| `key` | all | one letter or digit that opens the entry from the text UI; unique, and not a key the menu reserves: `j k J K g G h a d m M x c D y r o s v q f` and `1` to `9` (the keys of the text UI's [key table](usage.md); the validation message names the key and what it does). `f` opens the list of live forwards. A settings file whose entry or override has the hotkey `f` is refused with a message naming the key; pick another key for that entry; `e` is free |
 | `credential` | forward, url | where the credential is read, below |
 
 ```json

@@ -23,7 +23,18 @@ func (l Lsof) Find(ctx context.Context, port int) (Process, bool) {
 	if err != nil {
 		return Process{}, false
 	}
-	return parseLsof(string(out))
+	p, ok := parseLsof(string(out))
+	if ok && p.Name == portKubectl {
+		p.PortForward = l.runsPortForward(ctx, p.PID)
+	}
+	return p, ok
+}
+
+// runsPortForward asks ps for the arguments of a kubectl process, only to see whether it is port-forward; the
+// arguments are not kept.
+func (l Lsof) runsPortForward(ctx context.Context, pid int) bool {
+	out, err := l.Run.Output(ctx, []string{"ps", "-o", "args=", "-p", strconv.Itoa(pid)}, "")
+	return err == nil && isPortForward(strings.Fields(string(out)))
 }
 
 // parseLsof reads lsof's -F output: a p line with the pid, then a c line with the command name, for each process. The

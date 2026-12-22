@@ -20,6 +20,8 @@ type Process struct {
 	Name string
 	// PortForward says the program is kubectl running port-forward.
 	PortForward bool
+	// Foreign says the OS named the process but this user may not open it, so it belongs to someone else (Windows).
+	Foreign bool
 }
 
 // Finder looks for the process that listens on a local port. It answers false when the OS shows none to this user.
@@ -126,6 +128,8 @@ func (h Holder) deckSentence() string {
 func processSentence(p Process) string {
 	name := sanitize.Line(p.Name)
 	switch {
+	case p.Foreign:
+		name = "another user's process"
 	case p.PortForward:
 		name = "a kubectl port-forward"
 	case name == "":

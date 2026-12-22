@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 
 	"github.com/kubemoot/kubectl-deck/internal/lock"
@@ -64,7 +65,26 @@ func (s *Session) StopForwardStem(stem string) error {
 	if st == nil {
 		return ErrNotHeldHere
 	}
-	st.handle.Stop()
-	st.held.Release()
+	stopStarted(st)
 	return nil
+}
+
+// Notes say, in words, what is left out of the live list: stale records and forwards held but not answering. It is
+// empty when nothing was left out. The command line and the overlay print the same sentences.
+func (f Forwards) Notes() []string {
+	var out []string
+	if f.Stale > 0 {
+		out = append(out, fmt.Sprintf("%d stale %s ignored: the deck that held %s ended", f.Stale, plural(f.Stale, "record", "records"), plural(f.Stale, "it", "them")))
+	}
+	if f.Starting > 0 {
+		out = append(out, fmt.Sprintf("%d %s held but not answering, so not listed as up", f.Starting, plural(f.Starting, "forward is", "forwards are")))
+	}
+	return out
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

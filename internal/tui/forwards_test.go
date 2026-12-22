@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // fwdCtl is a controller that also knows the forwards of every terminal.
@@ -14,9 +16,15 @@ type fwdCtl struct {
 	list    ForwardList
 	stopped []string
 	stopErr error
+	panics  bool
 }
 
-func (c *fwdCtl) LiveForwards(context.Context) ForwardList { return c.list }
+func (c *fwdCtl) LiveForwards(context.Context) ForwardList {
+	if c.panics {
+		panic("boom")
+	}
+	return c.list
+}
 
 func (c *fwdCtl) StopForward(id string) (string, error) {
 	if c.stopErr != nil {
@@ -33,6 +41,23 @@ func (c *fwdCtl) StopForward(id string) (string, error) {
 	return "forward stopped", nil
 }
 
+// pressAll presses the keys, and runs each command a key returns that reads or stops forwards, handing its answer back
+// to the model as Bubble Tea would.
+func pressAll(m Model, keys ...string) Model {
+	for _, k := range keys {
+		var cmd tea.Cmd
+		m, cmd = press(m, k)
+		if cmd == nil {
+			continue
+		}
+		if msg, ok := cmd().(forwardsMsg); ok {
+			next, _ := m.Update(msg)
+			m = next.(Model)
+		}
+	}
+	return m
+}
+
 var started = time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC)
 
 func forwardsModel(t *testing.T) (Model, *fwdCtl) {
@@ -40,14 +65,14 @@ func forwardsModel(t *testing.T) (Model, *fwdCtl) {
 	c := &fwdCtl{fakeCtl: &fakeCtl{rows: rows(), changes: make(chan struct{}, 1)}, list: ForwardList{Up: []ForwardLine{
 		{Entry: "Grafana", Target: "mon/svc/grafana", LocalPort: 24001, Holder: "this terminal", Started: started, Stoppable: true, ID: "aa"},
 		{Entry: "Argo", Target: "gitops/svc/argocd", LocalPort: 24002, Holder: "another deck", Detail: "pid 4312, tmux pane %3", Started: started, ID: "bb", Context: "home"},
-	}, Stale: 1}}
+	}, Notes: []string{"1 stale record ignored: the deck that held it ended"}}}
 	m := New(context.Background(), c).WithOptions(Options{Banner: false})
 	return sized(m, 130, 40), c
 }
 
 func TestFOpensAnOverlayOfEveryLiveForwardWithItsHolder(t *testing.T) {
 	m, _ := forwardsModel(t)
-	m, _ = press(m, "f")
+	m = pressAll(m, "f")
 	out := viewText(m)
 	for _, want := range []string{"Forwards that are up, in every terminal", "Grafana", "mon/svc/grafana", "port 24001", "this terminal",
 		"Argo", "port 24002", "another deck (pid 4312, tmux pane %3)", "context home", "1 stale record ignored: the deck that held it ended.", "s Stop"} {
@@ -63,7 +88,7 @@ func TestFOpensAnOverlayOfEveryLiveForwardWithItsHolder(t *testing.T) {
 func TestEscFOrQCloseTheOverlayAndTheMenuReturns(t *testing.T) {
 	for _, k := range []string{"esc", "f", "q"} {
 		m, _ := forwardsModel(t)
-		m, _ = press(m, "f", k)
+		m = pressAll(m, "f", k)
 		if m.forwards != nil || m.quitting || !strings.Contains(viewText(m), "alpha") {
 			t.Errorf("%s: overlay %v quitting %v", k, m.forwards != nil, m.quitting)
 		}
@@ -72,7 +97,7 @@ func TestEscFOrQCloseTheOverlayAndTheMenuReturns(t *testing.T) {
 
 func TestCtrlCInTheOverlayQuits(t *testing.T) {
 	m, _ := forwardsModel(t)
-	m, _ = press(m, "f", "ctrl+c")
+	m = pressAll(m, "f", "ctrl+c")
 	if !m.quitting {
 		t.Error("ctrl+c quits from the overlay")
 	}
@@ -80,7 +105,7 @@ func TestCtrlCInTheOverlayQuits(t *testing.T) {
 
 func TestSStopsTheSelectedForwardThisTerminalHolds(t *testing.T) {
 	m, c := forwardsModel(t)
-	m, _ = press(m, "f", "s")
+	m = pressAll(m, "f", "s")
 	if len(c.stopped) != 1 || c.stopped[0] != "aa" {
 		t.Fatalf("stopped %v", c.stopped)
 	}
@@ -92,7 +117,7 @@ func TestSStopsTheSelectedForwardThisTerminalHolds(t *testing.T) {
 
 func TestSOnAForwardAnotherDeckHoldsSaysWhyAndStopsNothing(t *testing.T) {
 	m, c := forwardsModel(t)
-	m, _ = press(m, "f", "j", "s")
+	m = pressAll(m, "f", "j", "s")
 	if len(c.stopped) != 0 {
 		t.Fatalf("stopped %v", c.stopped)
 	}
@@ -100,7 +125,7 @@ func TestSOnAForwardAnotherDeckHoldsSaysWhyAndStopsNothing(t *testing.T) {
 	if !strings.Contains(out, "held by another deck (pid 4312, tmux pane %3)") || !strings.Contains(out, "stops only the forwards it started") {
 		t.Errorf("the reason is missing:\n%s", out)
 	}
-	m, _ = press(m, "k")
+	m = pressAll(m, "k")
 	if strings.Contains(viewText(m), "stops only the forwards") {
 		t.Error("moving clears the notice")
 	}
@@ -109,7 +134,7 @@ func TestSOnAForwardAnotherDeckHoldsSaysWhyAndStopsNothing(t *testing.T) {
 func TestAStopThatFailsIsToldAndTheListStays(t *testing.T) {
 	m, c := forwardsModel(t)
 	c.stopErr = errors.New("another deck holds this forward")
-	m, _ = press(m, "f", "s")
+	m = pressAll(m, "f", "s")
 	if out := viewText(m); !strings.Contains(out, "error: another deck holds this forward") || !strings.Contains(out, "Grafana") {
 		t.Errorf("\n%s", out)
 	}
@@ -118,7 +143,7 @@ func TestAStopThatFailsIsToldAndTheListStays(t *testing.T) {
 func TestAnEmptyOverlaySaysNoForwardIsUpAndSStopsNothing(t *testing.T) {
 	m, c := forwardsModel(t)
 	c.list = ForwardList{}
-	m, _ = press(m, "f", "s", "j", "k")
+	m = pressAll(m, "f", "s", "j", "k")
 	if out := viewText(m); !strings.Contains(out, "No forward is up.") || strings.Contains(out, "stale") {
 		t.Errorf("\n%s", out)
 	}
@@ -126,9 +151,9 @@ func TestAnEmptyOverlaySaysNoForwardIsUpAndSStopsNothing(t *testing.T) {
 
 func TestTheOverlayFollowsAChangeOfForwardState(t *testing.T) {
 	m, c := forwardsModel(t)
-	m, _ = press(m, "f")
+	m = pressAll(m, "f")
 	c.list.Up = c.list.Up[:1]
-	next, _ := m.Update(changedMsg{})
+	next, _ := m.Update(m.refreshForwards()())
 	m = next.(Model)
 	if out := viewText(m); strings.Contains(out, "Argo") || !strings.Contains(out, "Grafana") {
 		t.Errorf("\n%s", out)
@@ -137,7 +162,7 @@ func TestTheOverlayFollowsAChangeOfForwardState(t *testing.T) {
 
 func TestAControllerWithoutForwardsSaysSo(t *testing.T) {
 	m, _ := newModel(t)
-	m, _ = press(m, "f")
+	m = pressAll(m, "f")
 	if m.forwards != nil || !strings.Contains(m.message, "cannot list forwards") {
 		t.Errorf("message %q", m.message)
 	}
@@ -145,12 +170,12 @@ func TestAControllerWithoutForwardsSaysSo(t *testing.T) {
 
 func TestFInTheFilterIsTextAndOnTheHelpScreenStillRequestsAFeature(t *testing.T) {
 	m, _ := forwardsModel(t)
-	m, _ = press(m, "/", "f")
+	m = pressAll(m, "/", "f")
 	if m.forwards != nil || m.query != "f" {
 		t.Errorf("f typed in the filter is text: overlay %v query %q", m.forwards != nil, m.query)
 	}
 	m, _ = forwardsModel(t)
-	m, _ = press(m, "?", "f")
+	m = pressAll(m, "?", "f")
 	if m.forwards != nil || m.reporting == nil || m.reporting.kind != ReportFeature {
 		t.Errorf("f on the help screen files a feature request")
 	}
@@ -159,7 +184,7 @@ func TestFInTheFilterIsTextAndOnTheHelpScreenStillRequestsAFeature(t *testing.T)
 func TestTheOverlayCleansWhatItDraws(t *testing.T) {
 	m, c := forwardsModel(t)
 	c.list.Up[0].Entry = "evil\x1b]52;c;ZXZpbA==\x07"
-	m, _ = press(m, "f")
+	m = pressAll(m, "f")
 	if text := strings.Join(m.forwardsLines(), "\n"); strings.Contains(text, "\x07") || strings.Contains(text, "\x1b]") {
 		t.Error("an escape sequence reached the overlay")
 	}
@@ -177,7 +202,7 @@ func TestTheDetailPaneSaysWhatHoldsTheUsualPort(t *testing.T) {
 
 func TestEveryOverlayKeyIsInTheKeyTableAndTheHelpScreen(t *testing.T) {
 	m, _ := forwardsModel(t)
-	m, _ = press(m, "?")
+	m = pressAll(m, "?")
 	if out := viewText(m); !strings.Contains(out, "list every forward that is up in any terminal") {
 		t.Errorf("the help screen lists f:\n%s", out)
 	}
@@ -185,9 +210,57 @@ func TestEveryOverlayKeyIsInTheKeyTableAndTheHelpScreen(t *testing.T) {
 
 func TestTheOverlayCountsAForwardThatDoesNotAnswerYet(t *testing.T) {
 	m, c := forwardsModel(t)
-	c.list.Starting = 2
-	m, _ = press(m, "f")
-	if out := viewText(m); !strings.Contains(out, "2 forwards are held but not answering yet, so not listed as up.") {
+	c.list.Notes = []string{"2 forwards are held but not answering, so not listed as up"}
+	m = pressAll(m, "f")
+	if out := viewText(m); !strings.Contains(out, "2 forwards are held but not answering, so not listed as up.") {
+		t.Errorf("\n%s", out)
+	}
+}
+
+func TestTheOverlayShowsLoadingUntilTheCommandAnswersAndReadsNothingInUpdate(t *testing.T) {
+	m, c := forwardsModel(t)
+	m, cmd := press(m, "f")
+	if cmd == nil || !strings.Contains(viewText(m), "Looking at the forwards...") {
+		t.Fatalf("the list is read in a command:\n%s", viewText(m))
+	}
+	if len(c.stopped) != 0 {
+		t.Error("nothing is stopped by opening")
+	}
+	next, _ := m.Update(cmd())
+	if out := viewText(next.(Model)); strings.Contains(out, "Looking") || !strings.Contains(out, "Grafana") {
+		t.Errorf("\n%s", out)
+	}
+}
+
+func TestAStopRunsInACommandAndTheAnswerArrivesAsAMessage(t *testing.T) {
+	m, c := forwardsModel(t)
+	m = pressAll(m, "f")
+	m, cmd := press(m, "s")
+	if len(c.stopped) != 0 || cmd == nil || !strings.Contains(viewText(m), "stopping...") {
+		t.Fatalf("Update must not stop anything itself: stopped %v", c.stopped)
+	}
+	next, _ := m.Update(cmd())
+	if len(c.stopped) != 1 || !strings.Contains(viewText(next.(Model)), "forward stopped") {
+		t.Errorf("stopped %v", c.stopped)
+	}
+}
+
+func TestAListThatArrivesAfterTheOverlayClosedIsDropped(t *testing.T) {
+	m, _ := forwardsModel(t)
+	m, cmd := press(m, "f")
+	m, _ = press(m, "esc")
+	next, _ := m.Update(cmd())
+	if next.(Model).forwards != nil {
+		t.Error("a late list must not reopen the overlay")
+	}
+}
+
+func TestAPanicWhileReadingTheForwardsIsAMessageNotACrash(t *testing.T) {
+	m, c := forwardsModel(t)
+	c.panics = true
+	m, cmd := press(m, "f")
+	next, _ := m.Update(cmd())
+	if out := viewText(next.(Model)); !strings.Contains(out, "the forwards could not be read") {
 		t.Errorf("\n%s", out)
 	}
 }

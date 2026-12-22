@@ -2,12 +2,10 @@ package lock
 
 import (
 	"context"
-	"os"
+	"encoding/hex"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/gofrs/flock"
 
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
 )
@@ -60,7 +58,7 @@ func (s Store) List(ctx context.Context) []Record {
 			continue
 		}
 		info, err := readInfo(infoPath)
-		if err != nil {
+		if err != nil || !validPort(info.LocalPort) {
 			continue
 		}
 		out = append(out, Record{Info: info, Stem: stem, State: s.stateOf(ctx, stem, info)})
@@ -76,25 +74,13 @@ func (s Store) List(ctx context.Context) []Record {
 
 // isStem says the name is a forward's file stem: lowercase hex of the length Key.Name gives.
 func isStem(name string) bool {
-	if len(name) != nameBytes*2 {
-		return false
-	}
-	for _, r := range name {
-		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
-			return false
-		}
-	}
-	return true
+	b, err := hex.DecodeString(name)
+	return err == nil && len(b) == nameBytes && strings.ToLower(name) == name
 }
 
 // stateOf tells a held lock from a free one. A free lock is stale whatever pid the record names.
 func (s Store) stateOf(ctx context.Context, stem string, info Info) RecordState {
-	if _, err := os.Stat(filepath.Join(s.Dir, stem+lockExt)); err != nil {
-		return Stale
-	}
-	l := flock.New(filepath.Join(s.Dir, stem+lockExt))
-	if got, err := l.TryLock(); err == nil && got {
-		_ = l.Unlock()
+	if !probe(filepath.Join(s.Dir, stem+lockExt)) {
 		return Stale
 	}
 	if loopback.Answering(ctx, info.LocalPort) {
