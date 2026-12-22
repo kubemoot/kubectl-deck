@@ -138,16 +138,26 @@ The architecture rule `settings-server-guarded` checks that every route is regis
 Origin, CSRF) and that only the one-time address skips the cookie. An attacker who already runs code as you can edit the
 settings file directly and is out of scope, as above.
 
-## Opening a Service, Deployment or Pod
+## Opening a Service, workload or Pod
 
-`kubectl deck open <kind>/<name>` reads the named Service, Deployment or Pod (`get`), lists the pods of a Deployment, and then
+`kubectl deck open <kind>/<name>` reads the named Service, Deployment, ReplicaSet, StatefulSet, DaemonSet or Pod (`get`), lists the pods of a workload, and then
 forwards as an entry does (`list` EndpointSlices for a Service, `create` on `pods/portforward`); your RBAC decides, and a
-refusal names the verb and the resource. It holds no credential and copies nothing. Once the forward is up, deck sends one
-unauthenticated request to the forwarded port, on loopback, before it opens the browser: one connection, one HEAD (one GET
-when HEAD is refused), no cookie, no credential, no redirect followed, and no body read, within about 2 seconds. A pod you forward to can
-send back anything, so deck prints only what it cleans first (control characters removed, one line, cut short). When the port
-speaks TLS, deck completes a handshake with certificate verification off, since the certificate names another host; it
-sends only that request, and the browser verifies the certificate itself when it opens an `https` address.
+refusal names the verb and the resource. It holds no credential and copies nothing. Once the forward is up, deck looks at the forwarded port before it opens the
+browser. This is a few short connections, all on loopback, within about 2 seconds: one connection that listens for
+about 250 ms for a greeting and then sends one unauthenticated HEAD request (no cookie, no credential, no redirect
+followed); a second connection for one GET when the server refuses HEAD; and, when the answer looks like a TLS port,
+one more connection that completes a handshake and sends the same request over it. The handshake does not verify the
+certificate, since it names another host; nothing but the request line and headers is sent, and the browser verifies the
+certificate itself when it opens an `https` address.
+
+With several ports to choose from, deck makes these connections to each port, forwarding to at most 32 ports and looking at 8 at a time,
+all within the same 2 second bound; the forwards it does not keep stop as soon as the ports have been looked at.
+
+A pod you forward to can send back anything, so what deck reads is bounded and what it prints is cleaned. It reads
+at most 64 KiB from a connection after the greeting (a greeting is read up to 256 bytes), never reads a response body,
+and closes the connection when it has the status line and headers; a server that sends endless headers or a body is cut
+off at the cap, and one that drips bytes is cut off at the 2 second bound. What deck prints is one line with control
+characters removed, cut short, and never raw binary: a binary reply is described by its size.
 
 ## The link check
 

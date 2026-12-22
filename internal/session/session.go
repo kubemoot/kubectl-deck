@@ -276,6 +276,13 @@ type Opened struct {
 	Address string
 }
 
+// dropNoLogin forgets the "no login" line: it is noise when nothing was opened to sign in to.
+func (o *Opened) dropNoLogin() {
+	if o.NoLogin {
+		o.Hint, o.NoLogin = "", false
+	}
+}
+
 // Gate looks at a forwarded address before the browser opens it.
 type Gate func(ctx context.Context, link string) Verdict
 
@@ -411,11 +418,19 @@ func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, lin
 	if gate != nil {
 		var open bool
 		if link, open = applyGate(ctx, gate, link, &out); !open {
+			out.dropNoLogin()
 			return out, nil
 		}
 	}
 	if err := s.Browser.Open(ctx, link); err != nil {
-		return out, fmt.Errorf("opening the browser: %w", err)
+		if !out.Held {
+			return out, fmt.Errorf("opening the browser: %w", err)
+		}
+		// The forward deck started stays up, and the address is given with the error, as when a gate keeps the browser closed.
+		out.URL, out.NotOpened, out.Address = "", true, link
+		out.Warning = "the browser did not open: " + err.Error()
+		out.dropNoLogin()
+		return out, nil
 	}
 	if e.Kind == entry.KindForward && !out.Reused && s.Pages != nil && gate == nil {
 		// One request, once the forward is up: no retries, so a slow application is not mistaken for a wrong path.
@@ -484,6 +499,19 @@ func (s *Session) Close() {
 	s.running = nil
 	s.mu.Unlock()
 	for _, st := range all {
+		st.handle.Stop()
+		st.held.Release()
+	}
+}
+
+// StopForward stops the forward this deck started for the entry and releases its lock; it does nothing when there is none.
+func (s *Session) StopForward(e entry.Entry) {
+	key := forwardKey(s.Current().Identity, e)
+	s.mu.Lock()
+	st := s.running[key.Name()]
+	delete(s.running, key.Name())
+	s.mu.Unlock()
+	if st != nil {
 		st.handle.Stop()
 		st.held.Release()
 	}

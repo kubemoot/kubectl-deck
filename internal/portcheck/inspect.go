@@ -1,6 +1,6 @@
 // Package portcheck looks once at a forwarded loopback port before the browser opens it, and says whether it is a web page,
 // something else deck can name, or nothing that answers. It is not the link check: it asks only the loopback forwards deck
-// itself started, and it shares the loopback test and the HEAD rule with the pagecheck package.
+// itself started, and it shares the loopback test and the HEAD rule with the pagecheck package through the loopback package.
 package portcheck
 
 import (
@@ -17,16 +17,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kubemoot/kubectl-deck/internal/pagecheck"
+	"github.com/kubemoot/kubectl-deck/internal/loopback"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
 // The bounds of one inspection of a forwarded port. The whole look takes at most InspectTimeout; the greeting wait is
 // part of it, and is the only fixed pause: a server that speaks first does so within it, and a web server sends nothing.
+// No more than maxRead bytes are read from a connection after the greeting, whatever the server sends.
 const (
 	InspectTimeout = 2 * time.Second
 	greetWait      = 250 * time.Millisecond
 	peekBytes      = 64
+	maxRead        = 64 << 10
 )
 
 const (
@@ -34,16 +36,21 @@ const (
 	schemeHTTPS = "https"
 	notAPage    = "not a web page"
 	silentWords = "did not answer HTTP; it may be a protocol that waits for the client, such as PostgreSQL or Redis"
+	gRPCWords   = "speaks gRPC or HTTP/2, not a browser page"
 )
 
 // Report is what an inspection found and what to do about it.
 type Report struct {
 	// Open says to open the address in the browser.
 	Open bool
-	// Address is the address to open or to hand to another program; https when the port speaks TLS.
+	// Address is where the forward answers: the address to open when Open, an https address when the port speaks TLS, and
+	// for a port that does not speak HTTP just host:port, which another program (psql, grpcurl) can use.
 	Address string
 	// Line is the one line to show.
 	Line string
+	// Page says the port serves a web page: text/html with a status below 400, or a redirect. When several ports are looked
+	// at, the one that serves a page is the one to open.
+	Page bool
 }
 
 // Inspector looks at a forwarded port once, before the browser opens it. The zero value works; tests set Now and Dial.
@@ -52,6 +59,8 @@ type Inspector struct {
 	Now func() time.Time
 	// Dial opens the connection; nil dials TCP.
 	Dial func(ctx context.Context, address string) (net.Conn, error)
+	// GreetWait is how long to wait for a greeting; zero is the default. Tests shorten it.
+	GreetWait time.Duration
 }
 
 func (i Inspector) now() time.Time {
@@ -78,45 +87,70 @@ type outcome struct {
 	err error
 }
 
-// Inspect connects to the loopback address once, listens briefly for a greeting, sends one HEAD (one GET when the server
-// refuses HEAD) with no credential, and says what the port is. declared is the protocol the Service port or its name
-// declares, or "". The address must be a loopback http address; anything else is returned to open unchecked.
+// Inspect connects to a loopback address, listens briefly for a greeting, sends one HEAD (one GET, on a second connection,
+// when the server refuses HEAD) with no credential, and says what the port is. declared is the protocol the Service port
+// or its name declares, or "". The address is a loopback http or https address; its scheme is only a guess, since the
+// probe finds out whether the port speaks TLS. Any other address is returned to open unchecked.
 func (i Inspector) Inspect(ctx context.Context, address, declared string) Report {
-	u := pagecheck.LoopbackURL(address)
+	u := loopback.WebURL(address)
 	if u == nil {
 		return Report{Open: true, Address: address}
 	}
+	plain := *u
+	plain.Scheme = schemeHTTP
 	ctx, cancel := context.WithTimeout(ctx, InspectTimeout)
 	defer cancel()
-	conn, err := i.dial(ctx, u.Host)
+	conn, err := i.connect(ctx, &plain, false)
 	if err != nil {
-		return Report{Address: address, Line: "could not connect to the forwarded port: " + sanitize.Line(err.Error())}
+		return Report{Address: plain.Host, Line: "could not connect to the forwarded port: " + sanitize.Line(err.Error())}
 	}
 	defer func() { _ = conn.Close() }()
 	if greeting, took := i.greeting(ctx, conn); len(greeting) > 0 {
-		return Report{Address: address, Line: bannerLine(greeting, took, declared)}
+		return Report{Address: plain.Host, Line: bannerLine(greeting, took, declared)}
 	}
-	out := i.exchange(ctx, conn, http.MethodHead, u)
-	if out.resp != nil && pagecheck.RefusesHead(out.resp.StatusCode) {
-		out = i.again(ctx, u, http.MethodGet)
-	}
-	return i.judge(ctx, u, out, declared)
+	return i.judge(ctx, &plain, i.headThenGet(ctx, conn, &plain, false), declared)
 }
 
-// again sends one request on a connection of its own.
-func (i Inspector) again(ctx context.Context, u *url.URL, method string) outcome {
+// connect opens a connection to the address, and with secure completes a TLS handshake. The certificate of a forwarded
+// port names another host, so it is not verified: nothing is sent but the request line and headers, and the browser verifies
+// the certificate itself when it opens an https address.
+func (i Inspector) connect(ctx context.Context, u *url.URL, secure bool) (net.Conn, error) {
 	conn, err := i.dial(ctx, u.Host)
+	if err != nil || !secure {
+		return conn, err
+	}
+	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12, ServerName: loopback.Name} //nolint:gosec // classification of the port only; no credential is sent
+	tc := tls.Client(conn, cfg)
+	_ = conn.SetDeadline(deadline(ctx, InspectTimeout))
+	if err := tc.HandshakeContext(ctx); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return tc, nil
+}
+
+// headThenGet sends HEAD on the connection, and when the server refuses it, one GET on a connection of its own.
+func (i Inspector) headThenGet(ctx context.Context, conn net.Conn, u *url.URL, secure bool) outcome {
+	out := i.exchange(ctx, conn, http.MethodHead, u)
+	if out.resp == nil || !loopback.RefusesHead(out.resp.StatusCode) {
+		return out
+	}
+	second, err := i.connect(ctx, u, secure)
 	if err != nil {
 		return outcome{err: err}
 	}
-	defer func() { _ = conn.Close() }()
-	return i.exchange(ctx, conn, method, u)
+	defer func() { _ = second.Close() }()
+	return i.exchange(ctx, second, http.MethodGet, u)
 }
 
 // greeting waits briefly for bytes the server sends before any request.
 func (i Inspector) greeting(ctx context.Context, conn net.Conn) ([]byte, time.Duration) {
+	wait := greetWait
+	if i.GreetWait > 0 {
+		wait = i.GreetWait
+	}
 	start := i.now()
-	_ = conn.SetReadDeadline(deadline(ctx, greetWait))
+	_ = conn.SetReadDeadline(deadline(ctx, wait))
 	buf := make([]byte, maxGreeting)
 	n, _ := conn.Read(buf)
 	return buf[:n], i.now().Sub(start)
@@ -131,17 +165,16 @@ func deadline(ctx context.Context, wait time.Duration) time.Time {
 	return d
 }
 
-// exchange writes one request and reads the start of the answer. The response time runs from the end of the write to
-// the first byte.
+// exchange writes one request and reads the start of the answer: at most maxRead bytes, and never the body, which is
+// left unread (the connection is closed by the caller). The response time runs from the end of the write to the first byte.
 func (i Inspector) exchange(ctx context.Context, conn net.Conn, method string, u *url.URL) outcome {
-	path := u.RequestURI()
 	_ = conn.SetDeadline(deadline(ctx, InspectTimeout))
-	req := fmt.Sprintf("%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: kubectl-deck\r\nAccept: */*\r\nConnection: close\r\n\r\n", method, path, u.Host)
+	req := fmt.Sprintf("%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: kubectl-deck\r\nAccept: */*\r\nConnection: close\r\n\r\n", method, u.RequestURI(), u.Host)
 	if _, err := io.WriteString(conn, req); err != nil {
 		return outcome{err: err}
 	}
 	sent := i.now()
-	br := bufio.NewReader(conn)
+	br := bufio.NewReader(io.LimitReader(conn, maxRead))
 	if _, err := br.Peek(1); err != nil {
 		return outcome{err: err}
 	}
@@ -155,7 +188,6 @@ func (i Inspector) exchange(ctx context.Context, conn net.Conn, method string, u
 	if err != nil {
 		return outcome{raw: append([]byte(nil), head...), elapsed: took, err: err}
 	}
-	_ = resp.Body.Close()
 	return outcome{resp: resp, elapsed: took}
 }
 
@@ -163,9 +195,8 @@ func ms(d time.Duration) string { return fmt.Sprintf("%d ms", d.Milliseconds()) 
 
 // judge turns one outcome into the report, trying TLS once when the answer looks like a TLS port.
 func (i Inspector) judge(ctx context.Context, u *url.URL, out outcome, declared string) Report {
-	address := u.String()
 	if out.resp != nil && out.resp.StatusCode != http.StatusBadRequest {
-		return httpReport(out, address, declared)
+		return httpReport(out, u.String(), declared)
 	}
 	if mayBeTLS(out) {
 		if r, ok := i.overTLS(ctx, u, declared); ok {
@@ -173,9 +204,9 @@ func (i Inspector) judge(ctx context.Context, u *url.URL, out outcome, declared 
 		}
 	}
 	if out.resp != nil {
-		return httpReport(out, address, declared)
+		return httpReport(out, u.String(), declared)
 	}
-	return replyReport(out, address, declared)
+	return replyReport(out, u.Host, declared)
 }
 
 // mayBeTLS says whether the answer to plain HTTP is what a TLS port gives: a 400 (the plain request went to a TLS
@@ -199,43 +230,20 @@ func isTimeout(err error) bool {
 	return errors.As(err, &ne) && ne.Timeout() || errors.Is(err, context.DeadlineExceeded)
 }
 
-// overTLS completes a handshake with the port (the certificate names another host, so it is not verified: nothing is
-// sent but the request line and headers) and describes the page behind it. ok is false when the port does not speak TLS.
+// overTLS completes a handshake with the port and describes the page behind it. ok is false when the port does not speak TLS.
 func (i Inspector) overTLS(ctx context.Context, u *url.URL, declared string) (Report, bool) {
-	conn, err := i.dial(ctx, u.Host)
-	if err != nil {
-		return Report{}, false
-	}
-	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(deadline(ctx, InspectTimeout))
-	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12, ServerName: "localhost"} //nolint:gosec // classification of the port only; no credential is sent
-	tc := tls.Client(conn, cfg)
-	if err := tc.HandshakeContext(ctx); err != nil {
-		return Report{}, false
-	}
 	secure := *u
 	secure.Scheme = schemeHTTPS
-	out := i.exchange(ctx, tc, http.MethodHead, &secure)
-	if out.resp != nil && pagecheck.RefusesHead(out.resp.StatusCode) {
-		out = i.againTLS(ctx, &secure)
-	}
-	if out.resp == nil {
-		return Report{Address: secure.String(), Line: "speaks TLS, but did not answer HTTP over it" + declaredNote(declared)}, true
-	}
-	return httpReport(out, secure.String(), declared), true
-}
-
-func (i Inspector) againTLS(ctx context.Context, u *url.URL) outcome {
-	conn, err := i.dial(ctx, u.Host)
+	conn, err := i.connect(ctx, &secure, true)
 	if err != nil {
-		return outcome{err: err}
+		return Report{}, false
 	}
 	defer func() { _ = conn.Close() }()
-	tc := tls.Client(conn, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12, ServerName: "localhost"}) //nolint:gosec // classification of the port only
-	if err := tc.HandshakeContext(ctx); err != nil {
-		return outcome{err: err}
+	out := i.headThenGet(ctx, conn, &secure, true)
+	if out.resp == nil {
+		return Report{Address: u.Host, Line: "speaks TLS, but did not answer HTTP over it" + declaredNote(declared)}, true
 	}
-	return i.exchange(ctx, tc, http.MethodGet, u)
+	return httpReport(out, secure.String(), declared), true
 }
 
 func declaredNote(declared string) string {
@@ -250,7 +258,7 @@ func httpReport(out outcome, address, declared string) Report {
 	code := out.resp.StatusCode
 	head := fmt.Sprintf("HTTP %d", code)
 	if code >= 300 && code < 400 {
-		return Report{Open: true, Address: address, Line: fmt.Sprintf("%s in %s, redirects to %s", head, ms(out.elapsed), locationOf(out.resp))}
+		return Report{Open: true, Page: true, Address: address, Line: fmt.Sprintf("%s in %s, redirects to %s", head, ms(out.elapsed), locationOf(out.resp))}
 	}
 	ct := out.resp.Header.Get("Content-Type")
 	if ct == "" {
@@ -260,7 +268,7 @@ func httpReport(out outcome, address, declared string) Report {
 	line := fmt.Sprintf("%s %s in %s", head, sanitize.Line(media), ms(out.elapsed)) + notFoundHint(code)
 	switch class {
 	case classPage:
-		return Report{Open: true, Address: address, Line: line}
+		return Report{Open: true, Page: code < http.StatusBadRequest, Address: address, Line: line}
 	case classText:
 		return Report{Open: true, Address: address, Line: line + fmt.Sprintf(": serves %s, %s", sanitize.Line(media), notAPage)}
 	}
@@ -283,19 +291,33 @@ func locationOf(resp *http.Response) string {
 	return sanitize.Line(loc.Host + loc.Path)
 }
 
-// replyReport describes a port whose answer was not HTTP, or was none.
+// replyReport describes a port whose answer was not HTTP, or was none. address is host:port.
 func replyReport(out outcome, address, declared string) Report {
+	kind := classifyReply(out.raw)
+	took := ms(out.elapsed)
+	var line string
 	switch {
-	case classifyReply(out.raw) == replyHTTP2:
-		return Report{Address: address, Line: "speaks gRPC or HTTP/2, not a browser page (answered in " + ms(out.elapsed) + ")" + declaredNote(declared)}
-	case classifyReply(out.raw) == replyRedis:
-		return Report{Address: address, Line: nameLine("Redis", declared, true) + ", " + notAPage + " (answered in " + ms(out.elapsed) + ")"}
+	case kind == replyHTTP2:
+		line = gRPCWords + " (answered in " + took + ")" + declaredNote(declared)
+	case kind == replyRedis:
+		line = nameLine("Redis", declared, true) + ", " + notAPage + " (answered in " + took + ")"
 	case len(out.raw) > 0:
-		return Report{Address: address, Line: fmt.Sprintf("answered %q, which is not HTTP (in %s), %s%s", shownLine(out.raw), ms(out.elapsed), notAPage, declaredNote(declared))}
+		line = "answered " + describeFirst(out.raw) + ", which is not HTTP (in " + took + "), " + notAPage + declaredNote(declared)
 	case isTimeout(out.err):
-		return Report{Address: address, Line: silentWords + declaredNote(declared)}
+		line = silentWords + declaredNote(declared)
+	default:
+		line = closedWords(declared)
 	}
-	return Report{Address: address, Line: "closed the connection on an HTTP request; it likely speaks another protocol" + declaredNote(declared)}
+	return Report{Address: address, Line: line}
+}
+
+// closedWords says a port closed the connection on an HTTP request, and what its declared name suggests.
+func closedWords(declared string) string {
+	const base = "closed the connection on an HTTP request; "
+	if declared == "" {
+		return base + "it likely speaks another protocol"
+	}
+	return base + "it is declared " + sanitize.Line(declared) + ", so it likely speaks " + displayName(declared)
 }
 
 // nameLine says what the port speaks: the declared protocol wins, then a protocol the bytes prove, else a guess.
@@ -309,12 +331,18 @@ func nameLine(inferred, declared string, proven bool) string {
 	return "likely speaks " + inferred
 }
 
-// bannerLine describes a port that spoke first.
+// bannerLine describes a port that spoke first. address is host:port.
 func bannerLine(greeting []byte, took time.Duration, declared string) string {
 	name := classifyBanner(greeting)
-	if name == "" {
-		return fmt.Sprintf("sent %q before any request (in %s), %s%s", shownLine(greeting), ms(took), notAPage, declaredNote(declared))
+	switch name {
+	case protoHTTP2:
+		return gRPCWords + " (first bytes in " + ms(took) + ")" + declaredNote(declared)
+	case "":
+		return fmt.Sprintf("sent %s before any request (in %s), %s%s", describeFirst(greeting), ms(took), notAPage, declaredNote(declared))
 	}
 	line := nameLine(name, declared, name != protoSMTPFTP)
-	return fmt.Sprintf("%s: %q (in %s), %s", line, shownLine(greeting), ms(took), notAPage)
+	if text, ok := textLine(greeting); ok {
+		line += fmt.Sprintf(": %q", text)
+	}
+	return fmt.Sprintf("%s (in %s), %s", line, ms(took), notAPage)
 }

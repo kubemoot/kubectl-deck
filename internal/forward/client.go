@@ -334,7 +334,7 @@ func (r *run) startTargetWatch() {
 		opts.FieldSelector = "metadata.name=" + ref.Name
 		open = func(ctx context.Context) (watch.Interface, error) { return k.CoreV1().Pods(ns).Watch(ctx, opts) }
 	default:
-		open = podsOf(func(ctx context.Context) (string, error) { return r.res.deploymentSelector(ctx, ns, ref.Name) })
+		open = podsOf(func(ctx context.Context) (string, error) { return r.res.workloadSelector(ctx, ns, ref) })
 	}
 	safego.Go(func() { r.watchLoop(r.ctx, open) })
 }

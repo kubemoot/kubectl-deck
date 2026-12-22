@@ -78,8 +78,8 @@ The JSON rows hold only cleaned text: `name`, `group`, `description`, `kind`, `w
 ## `kubectl deck open <name>`
 
 Open one entry. The name matches exactly, then without regard to case; two case-insensitive matches are refused.
-`kubectl deck open <kind>/<name>` opens a Service, Deployment or Pod that is not an entry (see
-[open a resource](#open-a-service-deployment-or-pod)).
+`kubectl deck open <kind>/<name>` opens a Service, Deployment, ReplicaSet, StatefulSet, DaemonSet or Pod that is
+not an entry (see [open a resource](#open-a-service-deployment-replicaset-statefulset-daemonset-or-pod)).
 
 A plain name is looked up in this order, and the first step that finds something wins:
 
@@ -87,7 +87,7 @@ A plain name is looked up in this order, and the first step that finds something
    namespaces) is an error that lists the qualified names; `-n` chooses. This never falls through to step 2.
 2. Only when no entry matches at all, the Service of that name in the namespace `-n` names, else the namespace of your
    kubeconfig context, else `default`. It opens exactly as `svc/<name>` does, including `--port`, `--path`, the check of the
-   forwarded port and a Service deck already lists. A plain name never tries a Deployment or a Pod.
+   forwarded port and a Service deck already lists. A plain name never tries a workload or a Pod.
 
 With `--page`, the name is matched only against that page's entries and no Service is tried. When nothing is found deck says
 `no entry named "foo", and no Service "foo" in namespace "bar"`. `--port` and `--path` are accepted when the name resolves
@@ -112,18 +112,20 @@ page right now, the command says so and opens nothing.
 When deck starts the forward it keeps running until you press Ctrl-C, reports state changes on standard error, and
 then stops the forward. When another terminal already holds the forward, `open` opens the browser and returns.
 
-### Open a Service, Deployment or Pod
+### Open a Service, Deployment, ReplicaSet, StatefulSet, DaemonSet or Pod
 
-`open` also takes `kind/name`, as `kubectl port-forward` does, so you can open the web page of any Service, Deployment or Pod
+`open` also takes `kind/name`, as `kubectl port-forward` does, so you can open the web page of any Service, workload or Pod
 without adding an entry.
 
 ```sh
 kubectl deck open svc/myservice -n foo
 kubectl deck open deploy/myapp -n foo --port 8080
+kubectl deck open sts/mydb -n foo
+kubectl deck open ds/agent -n foo --port 9100
 kubectl deck open pod/mypod --port http --path /admin
 ```
 
-- **Kinds.** `svc`, `service`, `services`; `deploy`, `deployment`, `deployments`; `po`, `pod`, `pods`. The kind is read without
+- **Kinds.** `svc`, `service`, `services`; `deploy`, `deployment`, `deployments`; `rs`, `replicaset`, `replicasets`; `sts`, `statefulset`, `statefulsets`; `ds`, `daemonset`, `daemonsets`; `po`, `pod`, `pods`. The kind is read without
   regard to case; the name is everything after the first `/`. Any other kind that is not the exact name of an entry is
   refused with the list of kinds. A plain name keeps its meaning: it is an entry. The same kinds and aliases are accepted in a
   forward entry's `target` (see [settings](settings.md#entries)).
@@ -134,22 +136,39 @@ kubectl deck open pod/mypod --port http --path /admin
   built-in catalog), deck says so and opens that entry, with its own port, path and credential. `--port` and `--path`
   are then ignored, and deck says so.
 - **Port.** `--port` (a number or a port name) wins. Without it deck takes the only port, else the first port named `http`,
-  `https`, `web`, `ui` or `http-web`, in that order of preference. Otherwise deck stops and lists the ports with their
-  names, so you can pass `--port`. A Service has its Service ports (deck forwards to the target port, as it does for an entry),
-  a Deployment the container ports of its pod template, a Pod its container ports. Only TCP ports count. A Pod or Deployment
-  that declares no ports accepts a port number.
+  `https`, `web`, `ui` or `http-web`, in that order of preference. A Service has its Service ports (deck forwards to the
+  target port, as it does for an entry), a workload the container ports of its pod template, a Pod its container ports. Only
+  TCP ports count. A Pod or workload that declares no ports needs a port number in `--port`, since a container need not
+  declare the ports it listens on. When there are several ports and none has one of those names, deck looks at all of them
+  (see [several ports](#several-ports)).
 - **Path.** `--path`, default `/`. It starts with `/` and holds no control character. The scheme is the same rule entries use:
   `https` for ports 443 and 8443 and for a port whose name contains `https`, `http` otherwise.
-- **Pod and Deployment.** A Pod must be Running and Ready. A Deployment needs a Ready pod, found through its selector, and the
-  forward follows the Deployment to a new pod when one is replaced. A Pod is never replaced: when it goes, deck says so and
+- **Pod and workloads.** A Pod must be Running and Ready. A Deployment, ReplicaSet, StatefulSet or DaemonSet needs a Ready pod,
+  found through its selector (one reader and one resolver for all four), and the forward follows the workload to a new pod when one
+  is replaced. A DaemonSet has a pod on each node: deck picks one (the first Ready pod by name), says which, and notes that
+  `pod/<name>` opens one specific pod, for example the pod on another node. A Pod is never replaced: when it goes, deck says so and
   stops. The local port is the stable one deck derives for entries, so the same resource and port get the same local
   port each day; when another terminal already holds that forward, deck reuses it.
 - **No login.** An ad hoc forward has no credential, so deck prints "no login is configured, so nothing was copied".
 - **Flags.** `--no-browser`, `--context` and `--kubeconfig` work as for entries. `--favorite` and `--page` are errors with a
-  `kind/name` argument, and `--port` and `--path` are errors when the name resolves to an entry.
+  `kind/name` argument, and `--port` and `--path` are errors when the name resolves to an entry. With `--page`, an unknown name
+  keeps the usual `no entry called` message and adds that no Service is tried.
 
-The access it needs is read-only: `get` on the Service, Deployment or Pod, `list` on pods for a Deployment, `list` on
+The access it needs is read-only: `get` on the Service, workload or Pod, `list` on pods for a workload, `list` on
 EndpointSlices for a Service, and `create` on `pods/portforward`. A refusal names the verb and the resource.
+
+#### Several ports
+
+When a Service, workload or Pod has several ports, you gave no `--port`, and none is named `http`, `https`, `web`, `ui` or
+`http-web`, deck forwards to all the TCP ports and looks at each of them in parallel, at most 8 at a time, within the same
+bound of about 2 seconds as one port, and reads the same bounded bytes from each. It looks at 32 ports at most; when there are
+more, it says how many it left out and that `--port` chooses one.
+
+- When exactly one port serves a web page (`text/html` with a 2xx status, or a redirect), deck opens it and prints which port it
+  chose and why, for example `chose port 3000 (http-ui): the only port that serves a web page`. The forwards to the other ports
+  stop at once.
+- Otherwise deck opens nothing, prints one line per port with its number, its name and what it answered, worded as for one
+  port (`port 9090 (metrics): HTTP 200 text/plain in 12 ms`), stops every forward and asks you to pass `--port`.
 
 #### What deck checks before it opens the page
 
@@ -166,17 +185,23 @@ response time, from sending the request (or from the connection, for a greeting)
 | HTTP 3xx | opens the original address | the status and the redirect's host and path |
 | TLS (the handshake succeeds; the certificate is not verified, it names another host) | opens an `https` address | the page's line as above |
 | HTTP/2 only or gRPC | does not open; keeps the forward | `speaks gRPC or HTTP/2, not a browser page` |
-| a server that speaks first (SSH, MySQL, SMTP, FTP, POP3, IMAP, VNC, or anything else) | does not open; keeps the forward | the protocol when the bytes prove it, else the first line, cleaned and cut short |
+| a gRPC or HTTP/2 server that speaks first (it sends a SETTINGS frame) | does not open; keeps the forward | `speaks gRPC or HTTP/2, not a browser page` |
+| a server that speaks first (SSH, MySQL, SMTP, FTP, POP3, IMAP, VNC, or anything else) | does not open; keeps the forward | the protocol when the bytes prove it, else the first line when it is text, cleaned and cut short, else `sent N bytes of binary data first`; binary data is never shown |
 | a Redis error reply | does not open; keeps the forward | `speaks Redis, not a web page` |
 | no answer in time | does not open; keeps the forward | `did not answer HTTP; it may be a protocol that waits for the client, such as PostgreSQL or Redis` |
-| the connection closes or resets | does not open; keeps the forward | `closed the connection on an HTTP request; it likely speaks another protocol` |
+| the connection closes or resets | does not open; keeps the forward | `closed the connection on an HTTP request; it likely speaks another protocol`, or, when the port declares a name, `it is declared postgresql, so it likely speaks PostgreSQL` |
 | nothing listens | does not open; keeps the forward | `could not connect to the forwarded port` |
 
-A protocol the port declares wins as the reported name and is marked `declared`: a Service port's `appProtocol`, or the first word of
-the port name when it is one of `grpc`, `http`, `http2`, `https`, `tcp`, `tls`, `mongo`, `mysql`, `redis`, `postgres` (for
-example `tcp-postgres`). A name deck infers from the bytes is plain when the bytes prove it and `likely` when it is a
-guess. When the browser is not opened, deck keeps the forward running and prints its address, like `kubectl port-forward`, so
-`psql` or `grpcurl` can use it; Ctrl-C stops it. With `--no-browser` deck still looks and reports, and never starts a browser.
+A protocol the port declares wins as the reported name and is marked `declared`. deck takes the most specific name the port gives:
+its `appProtocol` unless that only names a transport (`tcp`, `udp`, `tls`, `http`, `https`; `kubernetes.io/h2c` is reported as `h2c`),
+else the protocol its name carries (`tcp-postgresql` is `postgresql`, `grpc-web` is `grpc`), else the name itself unless it only
+says what the port is for (`web`, `ui`, `metrics`, `admin`, `api`). A name deck infers from the bytes is plain when the bytes prove it and `likely` when it is a
+guess. When the browser is not opened, deck keeps the forward running and prints where it answers, like `kubectl port-forward`:
+`localhost:<port>` for a port that does not speak HTTP, so `psql` or `grpcurl` can use it, and the full address for an HTTP
+answer it did not open (a binary content type). Ctrl-C stops it. The "no login is configured" line is left out when nothing is opened.
+When the browser itself fails to start, deck treats it the same way: it keeps the forward it started, prints the error and the
+address, and waits for Ctrl-C, for an entry as for `kind/name`. client-go writes no log lines of its own to your terminal: deck reports
+a forward that fails in its own words. With `--no-browser` deck still looks and reports, and never starts a browser.
 An entry from the menu is not looked at: this check belongs to `kind/name`.
 
 When two entries share a name in different namespaces, no entry keeps the plain name: the menu shows each as

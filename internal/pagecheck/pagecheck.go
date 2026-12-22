@@ -10,10 +10,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/kubemoot/kubectl-deck/internal/linkstate"
+	"github.com/kubemoot/kubectl-deck/internal/loopback"
 
 	"github.com/kubemoot/kubectl-deck/internal/weburl"
 )
@@ -58,35 +58,19 @@ func loopbackHTTP(address string) bool {
 	return u != nil && u.Scheme == "http"
 }
 
-// LoopbackURL is the parsed address when it is an http or https address on localhost or a loopback IP, else nil. It
-// sends nothing.
-func LoopbackURL(address string) *url.URL { return loopbackURL(address) }
-
-// RefusesHead says whether a status means the server does not take HEAD (405 or 501): ask again with GET. It sends nothing.
-func RefusesHead(code int) bool {
-	return code == http.StatusMethodNotAllowed || code == http.StatusNotImplemented
-}
-
-// Loopback reports whether the address is an http or https address on localhost or a loopback IP. The address is
-// parsed; a prefix test would accept "http://localhost@evil.example".
-func Loopback(address string) bool { return loopbackURL(address) != nil }
-
+// loopbackURL is the parsed address when it is an http or https address on localhost or a loopback IP, else nil. The address
+// is validated first; a prefix test would accept "http://localhost@evil.example".
 func loopbackURL(address string) *url.URL {
 	clean, err := weburl.Validate(address)
 	if err != nil {
 		return nil
 	}
-	u, err := url.Parse(clean)
-	if err != nil {
-		return nil
-	}
-	if host := u.Hostname(); strings.EqualFold(host, "localhost") {
-		return u
-	} else if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		return u
-	}
-	return nil
+	return loopback.HostURL(clean)
 }
+
+// Loopback reports whether the address is an http or https address on localhost or a loopback IP. The address is
+// parsed; a prefix test would accept "http://localhost@evil.example".
+func Loopback(address string) bool { return loopbackURL(address) != nil }
 
 // Status returns the HTTP status the address answers, or 0 when nothing answered. It sends one HEAD, and one GET
 // only when the server refuses HEAD (405 or 501). Only http addresses are checked: an https forward carries a
@@ -103,7 +87,7 @@ func (c Checker) Status(ctx context.Context, address string) int {
 // Each caller applies its own address policy before it calls probe.
 func probe(ctx context.Context, client *http.Client, address string, getOnRefusal bool) int {
 	code := send(ctx, client, http.MethodHead, address)
-	if getOnRefusal && RefusesHead(code) {
+	if getOnRefusal && loopback.RefusesHead(code) {
 		return send(ctx, client, http.MethodGet, address)
 	}
 	return code

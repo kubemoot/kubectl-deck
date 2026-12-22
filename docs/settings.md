@@ -141,7 +141,7 @@ An entry has a `name` and a `kind`. Names are unique in the file.
 | `context` | all | the kubeconfig context this entry forwards into (the Cluster select of the settings page; empty is the cluster deck runs in); when deck runs in another context the entry shows disabled with a reason |
 | `showIn` | all | the contexts that list this entry: a list of names. Omit it to list the entry in every context. A name that is not in your kubeconfig is kept |
 | `hide` | all | hidden from the menu unless you press `a` |
-| `namespace`, `target`, `remotePort` | forward | what to forward: `target` is `svc/<name>`, `deploy/<name>`, `pod/<name>` or a label selector such as `app=grafana` (`service`, `deployment`, `po` and the plural forms work too, in any case; `deploy/<name>` forwards to a ready pod of the Deployment, found through its selector); `remotePort` is a number or a port name |
+| `namespace`, `target`, `remotePort` | forward | what to forward: `target` is `svc/<name>`, `deploy/<name>`, `rs/<name>`, `sts/<name>`, `ds/<name>`, `pod/<name>` or a label selector such as `app=grafana` (the kind is case-insensitive and may be `svc`, `service`, `services`, `deploy`, `deployment`, `deployments`, `po`, `pod` or `pods`; the name must be a valid Kubernetes name, so `svc/a=b` is read as a label selector and `svc/a b` is refused; `deploy/<name>` forwards to a ready pod of the Deployment, found through its selector); `remotePort` is a number or a port name |
 | `localPort` | forward | the local port; omit it to let deck choose a free one |
 | `path` | forward | a path to open, starting with `/` |
 | `url` | url | an `http` or `https` address |
@@ -194,7 +194,7 @@ An override changes a discovered entry, matched by the name it was discovered un
 | `credential` | the credential to use instead of the annotation's; the file is trusted, so this can name any source (see [Security](security.md#the-settings-file-is-trusted)). An annotation's own credential stays in its object's namespace when the override changes the namespace or target |
 
 A discovered entry comes from the [catalog, an annotation or both](discovery.md), and the file wins over both. The
-values are checked by the rules entries follow: a target is `svc/<name>`, `deploy/<name>`, `pod/<name>` or a selector, a `url` is an `http`
+values are checked by the rules entries follow: a target is `svc/<name>`, `deploy/<name>`, `rs/<name>`, `sts/<name>`, `ds/<name>`, `pod/<name>` or a selector, a `url` is an `http`
 or `https` address and a `path` starts with one slash.
 
 Reordering and hiding a discovered entry write an override. Deleting the override from the file puts the entry back.

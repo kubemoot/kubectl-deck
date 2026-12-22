@@ -66,6 +66,7 @@ context once when it starts and never follows a later "kubectl config use-contex
 
 // Execute runs the command line and returns the process exit code.
 func Execute() int {
+	silenceKlog()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	root := NewRoot(Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})

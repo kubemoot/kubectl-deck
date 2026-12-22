@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -21,7 +22,7 @@ import (
 const DefaultPath = "/"
 
 const (
-	protocolTCP = "TCP"
+	protocolTCP = corev1.ProtocolTCP
 )
 
 // Request says what to open.
@@ -50,38 +51,79 @@ func ValidatePath(p string) error {
 // ServiceTarget is the forward target of a Service, the form discovery gives a Service entry.
 func ServiceTarget(name string) string { return Ref{Kind: Service, Name: name}.String() }
 
-// Build reads the object and returns the forward entry that opens it. The error is in words a person can act on.
-// The second result is the protocol the chosen port declares (see Port.Declared), or "".
-func Build(ctx context.Context, client kubernetes.Interface, req Request) (entry.Entry, string, error) {
+// MaxProbePorts is the most ports deck forwards and looks at when the choice is open.
+const MaxProbePorts = 32
+
+// Plan is what Build found: the entry to open, or the candidate ports to look at when the choice is open.
+type Plan struct {
+	// Entry is the forward entry; its RemotePort is set unless Choices is not empty.
+	Entry entry.Entry
+	// Declared is the protocol the chosen port declares (see Port.Declared), or "".
+	Declared string
+	// Note is a line to show before opening, such as the pod deck picked for a DaemonSet; empty when there is none.
+	Note string
+	// Choices are the candidate ports when there are several, none is named like a web page and none was asked for: deck
+	// forwards to each and looks, at most MaxProbePorts of them. More is the number of ports beyond that cap.
+	Choices []Port
+	More    int
+}
+
+// EntryFor is the entry that forwards to one of the candidate ports.
+func (p Plan) EntryFor(port Port) entry.Entry {
+	e := p.Entry
+	e.RemotePort = port.ref()
+	return e
+}
+
+// Build reads the object and returns the plan to open it. The error is in words a person can act on.
+func Build(ctx context.Context, client kubernetes.Interface, req Request) (Plan, error) {
 	path := req.Path
 	if path == "" {
 		path = DefaultPath
 	}
 	if err := ValidatePath(path); err != nil {
-		return entry.Entry{}, "", err
+		return Plan{}, err
 	}
-	var target string
-	var ports []Port
-	var err error
+	source, err := read(ctx, client, req)
+	if err != nil {
+		return Plan{}, err
+	}
+	plan := Plan{Note: source.note, Entry: entry.Entry{
+		Name: req.Ref.String(), Kind: entry.KindForward, Namespace: req.Namespace, Target: source.target, Path: path, Cluster: req.Identity,
+	}}
+	port, err := ChoosePort(source.ports, req.Port, describe(req))
+	var many ManyPortsError
+	if errors.As(err, &many) {
+		plan.Choices = many.Ports
+		if len(plan.Choices) > MaxProbePorts {
+			plan.More = len(plan.Choices) - MaxProbePorts
+			plan.Choices = plan.Choices[:MaxProbePorts]
+		}
+		return plan, nil
+	}
+	if err != nil {
+		return Plan{}, err
+	}
+	plan.Entry.RemotePort, plan.Declared = port.ref(), port.Declared()
+	return plan, nil
+}
+
+// source is what reading the object gave: the forward target and the ports to choose from.
+type source struct {
+	target string
+	ports  []Port
+	note   string
+}
+
+func read(ctx context.Context, client kubernetes.Interface, req Request) (source, error) {
 	switch req.Ref.Kind {
 	case Service:
-		target, ports, err = fromService(ctx, client, req)
-	case Deployment:
-		target, ports, err = fromDeployment(ctx, client, req)
+		return fromService(ctx, client, req)
+	case Pod:
+		return fromPod(ctx, client, req)
 	default:
-		target, ports, err = fromPod(ctx, client, req)
+		return fromWorkload(ctx, client, req)
 	}
-	if err != nil {
-		return entry.Entry{}, "", err
-	}
-	port, err := ChoosePort(ports, req.Port, describe(req))
-	if err != nil {
-		return entry.Entry{}, "", err
-	}
-	return entry.Entry{
-		Name: req.Ref.String(), Kind: entry.KindForward, Namespace: req.Namespace, Target: target,
-		RemotePort: port.ref(), Path: path, Cluster: req.Identity,
-	}, port.Declared(), nil
 }
 
 // NotFoundError says the object does not exist.
@@ -112,52 +154,73 @@ func failure(err error, verb, resource string, req Request) error {
 	return errors.New(msg)
 }
 
-func fromService(ctx context.Context, client kubernetes.Interface, req Request) (string, []Port, error) {
+func fromService(ctx context.Context, client kubernetes.Interface, req Request) (source, error) {
 	svc, err := client.CoreV1().Services(req.Namespace).Get(ctx, req.Ref.Name, metav1.GetOptions{})
 	if err != nil {
-		return "", nil, failure(err, "get", "services", req)
+		return source{}, failure(err, "get", "services", req)
 	}
 	var ports []Port
 	for _, p := range svc.Spec.Ports {
-		if p.Protocol == "" || string(p.Protocol) == protocolTCP {
+		if p.Protocol == "" || p.Protocol == protocolTCP {
 			ports = append(ports, Port{Name: p.Name, Number: p.Port, AppProtocol: deref(p.AppProtocol)})
 		}
 	}
-	return ServiceTarget(svc.Name), ports, nil
+	return source{target: ServiceTarget(svc.Name), ports: ports}, nil
 }
 
-func fromDeployment(ctx context.Context, client kubernetes.Interface, req Request) (string, []Port, error) {
-	dep, err := client.AppsV1().Deployments(req.Namespace).Get(ctx, req.Ref.Name, metav1.GetOptions{})
+// fromWorkload reads a Deployment, ReplicaSet, StatefulSet or DaemonSet the one way: its selector finds the pods, one of
+// which must be ready, and the ports come from the pod template.
+func fromWorkload(ctx context.Context, client kubernetes.Interface, req Request) (source, error) {
+	w, err := forward.ReadWorkload(ctx, client, req.Namespace, req.Ref)
+	if forward.IsNoSelector(err) {
+		return source{}, fmt.Errorf("%s: %w", describe(req), err)
+	}
 	if err != nil {
-		return "", nil, failure(err, "get", "deployments", req)
+		return source{}, failure(err, "get", plural(req.Ref.Kind), req)
 	}
-	sel, err := forward.SelectorOf(dep)
+	pods, err := client.CoreV1().Pods(req.Namespace).List(ctx, metav1.ListOptions{LabelSelector: w.Selector})
 	if err != nil {
-		return "", nil, fmt.Errorf("%s: %w", describe(req), err)
+		return source{}, failure(err, "list", "pods", req)
 	}
-	pods, err := client.CoreV1().Pods(req.Namespace).List(ctx, metav1.ListOptions{LabelSelector: sel})
-	if err != nil {
-		return "", nil, failure(err, "list", "pods", req)
+	picked := firstReady(pods.Items)
+	if picked == "" {
+		return source{}, fmt.Errorf("%s has no ready pod to forward to; check kubectl get pods", describe(req))
 	}
-	ready := false
-	for i := range pods.Items {
-		ready = ready || forward.PodReady(&pods.Items[i])
+	note := ""
+	if req.Ref.Kind == DaemonSet {
+		note = fmt.Sprintf("%s runs a pod on each node; deck picked pod %s. Use pod/%s to name one pod, or another node's pod.",
+			describe(req), sanitize.Line(picked), sanitize.Line(picked))
 	}
-	if !ready {
-		return "", nil, fmt.Errorf("%s has no ready pod to forward to; check kubectl get pods", describe(req))
-	}
-	return sel, containerPorts(dep.Spec.Template.Spec.Containers), nil
+	return source{target: w.Selector, ports: containerPorts(w.Containers), note: note}, nil
 }
 
-func fromPod(ctx context.Context, client kubernetes.Interface, req Request) (string, []Port, error) {
+// plural is the resource name of a kind, as RBAC writes it: deployments, replicasets, statefulsets, daemonsets.
+func plural(k Kind) string { return strings.ToLower(string(k)) + "s" }
+
+// firstReady is the name of the first ready pod by name, which is the one the forward picks, or "".
+func firstReady(pods []corev1.Pod) string {
+	names := make([]string, 0, len(pods))
+	for i := range pods {
+		if forward.PodReady(&pods[i]) {
+			names = append(names, pods[i].Name)
+		}
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return ""
+	}
+	return names[0]
+}
+
+func fromPod(ctx context.Context, client kubernetes.Interface, req Request) (source, error) {
 	pod, err := client.CoreV1().Pods(req.Namespace).Get(ctx, req.Ref.Name, metav1.GetOptions{})
 	if err != nil {
-		return "", nil, failure(err, "get", "pods", req)
+		return source{}, failure(err, "get", "pods", req)
 	}
 	if !forward.PodReady(pod) {
-		return "", nil, fmt.Errorf("%s is not running and ready (phase %s)", describe(req), sanitize.Line(string(pod.Status.Phase)))
+		return source{}, fmt.Errorf("%s is not running and ready (phase %s)", describe(req), sanitize.Line(string(pod.Status.Phase)))
 	}
-	return Ref{Kind: Pod, Name: pod.Name}.String(), containerPorts(pod.Spec.Containers), nil
+	return source{target: Ref{Kind: Pod, Name: pod.Name}.String(), ports: containerPorts(pod.Spec.Containers)}, nil
 }
 
 // containerPorts lists the TCP ports the containers declare, each once.
@@ -167,7 +230,7 @@ func containerPorts(containers []corev1.Container) []Port {
 	for _, c := range containers {
 		for _, p := range c.Ports {
 			port := Port{Name: p.Name, Number: p.ContainerPort}
-			if (p.Protocol == "" || string(p.Protocol) == protocolTCP) && !seen[port] {
+			if (p.Protocol == "" || p.Protocol == protocolTCP) && !seen[port] {
 				seen[port] = true
 				out = append(out, port)
 			}

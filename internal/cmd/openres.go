@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/resource"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
@@ -17,20 +18,20 @@ import (
 
 const defaultNamespace = "default"
 
-// resourceEntry builds the forward entry for a kind/name argument. found is false when the argument is not one: it has
-// no slash, --favorite is set, an entry has exactly this name (entry names may hold a slash, and the entry wins), or the
-// prefix is no kind and an entry matches it in some other way.
-func (a *app) resourceEntry(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, name string) (entry.Entry, string, bool, error) {
+// resourceEntry builds the plan for a kind/name argument. found is false when the argument is not one: it has no slash,
+// --favorite is set, an entry has exactly this name (entry names may hold a slash, and the entry wins), or the prefix is
+// no kind and an entry matches it in some other way.
+func (a *app) resourceEntry(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, name string) (openPlan, bool, error) {
 	ref, ok, err := a.resourceRef(s, m, name)
 	if err != nil || !ok {
-		return entry.Entry{}, "", false, err
+		return openPlan{}, false, err
 	}
 	return a.buildResource(ctx, errOut, s, m, ref)
 }
 
-// buildResource is the one path for a Service, Deployment or Pod: the kind/name argument and the plain-name fallback
-// both come here.
-func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, ref resource.Ref) (entry.Entry, string, bool, error) {
+// buildResource is the one path for every kind: the kind/name argument and the plain-name fallback both come here. A
+// Service deck already lists opens as its entry; anything else is read from the cluster.
+func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, ref resource.Ref) (openPlan, bool, error) {
 	pin := s.Current()
 	ns := pin.Namespace
 	if ns == "" {
@@ -39,11 +40,20 @@ func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Se
 	if ref.Kind == resource.Service {
 		if listed, ok := listedService(m.Entries, ns, ref.Name); ok {
 			a.noteListed(errOut, ref, listed)
-			return listed, "", true, nil
+			return openPlan{e: listed}, true, nil
 		}
 	}
-	e, declared, err := resource.Build(ctx, pin.Client, resource.Request{Ref: ref, Namespace: ns, Port: a.resPort, Path: a.resPath, Identity: pin.Identity})
-	return e, declared, err == nil, err
+	built, err := resource.Build(ctx, pin.Client, resource.Request{Ref: ref, Namespace: ns, Port: a.resPort, Path: a.resPath, Identity: pin.Identity})
+	if err != nil {
+		return openPlan{}, false, err
+	}
+	if built.Note != "" {
+		_, _ = fmt.Fprintln(errOut, built.Note)
+	}
+	if len(built.Choices) > 0 {
+		return openPlan{e: built.Entry, choices: &built}, true, nil
+	}
+	return openPlan{e: built.Entry, gate: a.probeGate(built.Declared, built.Entry), stopOnLost: forward.IsPodTarget(built.Entry.Target)}, true, nil
 }
 
 // resourceRef reads the argument as a resource reference. ok is false when it is an entry's name or not a reference.
@@ -110,19 +120,16 @@ func listedService(entries []entry.Entry, namespace, name string) (entry.Entry, 
 // page's entries, when the name is empty, or when it holds a slash.
 func (a *app) fallbackToService(ctx context.Context, cmd *cobra.Command, s *session.Session, m *session.Menu, name string, noEntry error) (openPlan, error) {
 	if a.page != "" {
-		return openPlan{}, fmt.Errorf("no entry called %q on page %q; --page limits the name to that page's entries, so no Service is tried", sanitize.Line(name), sanitize.Line(a.page))
+		return openPlan{}, fmt.Errorf("%w; --page limits the name to that page's entries, so no Service is tried", noEntry)
 	}
 	if name == "" || strings.Contains(name, "/") || s.Current().Client == nil {
 		return openPlan{}, noEntry
 	}
 	ref := resource.Ref{Kind: resource.Service, Name: name}
-	e, declared, found, err := a.buildResource(ctx, cmd.ErrOrStderr(), s, m, ref)
+	plan, _, err := a.buildResource(ctx, cmd.ErrOrStderr(), s, m, ref)
 	var missing resource.NotFoundError
 	if errors.As(err, &missing) {
 		return openPlan{}, fmt.Errorf("no entry named %q, and no Service %q in namespace %q", sanitize.Line(name), sanitize.Line(name), sanitize.Line(missing.Namespace))
 	}
-	if err != nil || !found {
-		return openPlan{}, err
-	}
-	return openPlan{e: e, gate: a.probeGate(declared, e)}, nil
+	return plan, err
 }

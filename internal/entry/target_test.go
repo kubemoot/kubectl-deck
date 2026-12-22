@@ -11,6 +11,9 @@ func TestParseRefReadsEveryKindAliasInAnyCase(t *testing.T) {
 		"svc": ResService, "service": ResService, "services": ResService,
 		"deploy": ResDeployment, "deployment": ResDeployment, "deployments": ResDeployment,
 		"po": ResPod, "pod": ResPod, "pods": ResPod,
+		"rs": ResReplicaSet, "replicaset": ResReplicaSet, "replicasets": ResReplicaSet,
+		"sts": ResStatefulSet, "statefulset": ResStatefulSet, "statefulsets": ResStatefulSet,
+		"ds": ResDaemonSet, "daemonset": ResDaemonSet, "daemonsets": ResDaemonSet,
 	}
 	for alias, kind := range want {
 		for _, prefix := range []string{alias, strings.ToUpper(alias), strings.ToUpper(alias[:1]) + alias[1:]} {
@@ -46,10 +49,18 @@ func TestParseRefRefusesBadReferencesInWords(t *testing.T) {
 }
 
 func TestRefStringIsTheShortTarget(t *testing.T) {
-	for in, want := range map[string]string{"Services/a": "svc/a", "DEPLOYMENTS/b": "deploy/b", "po/c": "pod/c"} {
+	for in, want := range map[string]string{"Services/a": "svc/a", "DEPLOYMENTS/b": "deploy/b", "po/c": "pod/c", "ReplicaSets/d": "rs/d", "STS/e": "sts/e", "daemonset/f": "ds/f"} {
 		ref, err := ParseRef(in)
 		if err != nil || ref.String() != want {
 			t.Errorf("%s: %q %v", in, ref, err)
+		}
+	}
+}
+
+func TestIsWorkloadIsTheKindsThatRunPodsThroughASelector(t *testing.T) {
+	for kind, want := range map[ResourceKind]bool{ResDeployment: true, ResReplicaSet: true, ResStatefulSet: true, ResDaemonSet: true, ResService: false, ResPod: false} {
+		if kind.IsWorkload() != want {
+			t.Errorf("%s", kind)
 		}
 	}
 }

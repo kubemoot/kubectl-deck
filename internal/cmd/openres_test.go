@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -252,7 +253,7 @@ func TestOpenAnEntryNameWithAnotherCaseStillMatchesWhenThePrefixIsNoKind(t *test
 func TestOpenRefusesWhatIsNeitherAnEntryNorAKnownKind(t *testing.T) {
 	h, _ := resourceHarness(t, nsApps, nil)
 	err := h.run(t, openVerb, "cronjob/nightly")
-	if err == nil || !strings.Contains(err.Error(), "no entry called") || !strings.Contains(err.Error(), "the kinds are deploy, deployment, deployments, po, pod, pods, service, services, svc") {
+	if err == nil || !strings.Contains(err.Error(), "no entry called") || !strings.Contains(err.Error(), "the kinds are daemonset, daemonsets, deploy, deployment, deployments, ds, po, pod, pods, replicaset, replicasets, rs, service, services, statefulset, statefulsets, sts, svc") {
 		t.Fatalf("%v", err)
 	}
 }
@@ -381,7 +382,7 @@ func TestOpenResourceKeepsTheForwardAndTheBrowserClosedWhenTheProbeSaysNotAPage(
 		t.Fatal(err)
 	}
 	out := h.errOut.String()
-	if len(h.br.opened) != 0 || gotDeclared != "grpc" || !strings.Contains(out, "speaks gRPC or HTTP/2") || !strings.Contains(out, "not opened; the forward answers at http://localhost:3000/") {
+	if len(h.br.opened) != 0 || gotDeclared != "grpc" || !strings.Contains(out, "speaks gRPC or HTTP/2") || !strings.Contains(out, "not opened; the forward answers at http://localhost:3000") {
 		t.Fatalf("%q %v %q", out, h.br.opened, gotDeclared)
 	}
 }
@@ -516,7 +517,7 @@ func TestPlainNameWithPageNeverFallsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := h.run(t, openVerb, svcFoo, "--page", pageHome)
-	if err == nil || !strings.Contains(err.Error(), "no Service is tried") || len(fwd.specs) != 0 {
+	if err == nil || !strings.Contains(err.Error(), `no entry called "foo"; run kubectl deck list; --page limits`) || !strings.Contains(err.Error(), "no Service is tried") || len(fwd.specs) != 0 {
 		t.Fatalf("%v", err)
 	}
 }
@@ -561,5 +562,55 @@ func TestPlainNameNeverGuessesADeploymentOrAPod(t *testing.T) {
 	}
 	if len(fwd.specs) != 0 {
 		t.Fatalf("%v", fwd.specs)
+	}
+}
+
+func TestSettingsValidateAndTheTargetRuleAgree(t *testing.T) {
+	for target, valid := range map[string]bool{"SVC/web": true, "Deployments/api": true, "pod/p": true, "app=web": true, "svc/a=b": false, "svc/a b": false, "cronjob/x": false} {
+		h, _ := resourceHarness(t, nsApps, nil)
+		doc := `{"entries":[{"name":"a","kind":"forward","namespace":"n","target":"` + target + `","remotePort":80}]}`
+		if err := os.WriteFile(h.cfg, []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := h.run(t, "settings", "validate")
+		if (err == nil) != valid {
+			t.Errorf("%s: valid=%v, got %v", target, valid, err)
+		}
+	}
+}
+
+func TestBrowserFailureKeepsTheForwardAndPrintsTheAddress(t *testing.T) {
+	for _, args := range [][]string{{svcWeb}, {"grafana"}} {
+		h, _ := resourceHarness(t, nsApps, []runtime.Object{webService(nsApps)}, entry.Entry{Name: "Grafana", Kind: entry.KindForward, Namespace: "mon", Target: "svc/grafana", RemotePort: "http", Source: entry.SourceService, Cluster: fakeIdentity})
+		h.br.err = errors.New("no opener")
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- h.runCtx(ctx, t, append([]string{openVerb}, args...)...) }()
+		h.errOut.waitFor("press Ctrl-C")
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("%v: the forward stays up, and Ctrl-C ends the command cleanly: %v", args, err)
+		}
+		out := h.errOut.String()
+		if !strings.Contains(out, "warning: the browser did not open: no opener") || !strings.Contains(out, "not opened; the forward answers at http://localhost:3000") {
+			t.Errorf("%v: %q", args, out)
+		}
+	}
+}
+
+func TestNoLoginLineIsLeftOutWhenNothingIsOpened(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, []runtime.Object{webService(nsApps)})
+	h.app.inspect = func(context.Context, string, string) portcheck.Report {
+		return portcheck.Report{Address: "localhost:3000", Line: "speaks Redis, not a web page"}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- h.runCtx(ctx, t, openVerb, svcWeb) }()
+	h.errOut.waitFor("press Ctrl-C")
+	cancel()
+	t.Log(<-done)
+	out := h.errOut.String()
+	if strings.Contains(out, "no login is configured") || !strings.Contains(out, "not opened; the forward answers at localhost:3000") {
+		t.Fatalf("%q", out)
 	}
 }

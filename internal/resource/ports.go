@@ -12,7 +12,6 @@ import (
 const (
 	protoHTTP  = "http"
 	protoHTTPS = "https"
-	protoHTTP2 = "http2"
 )
 
 // webPortNames are the port names that usually serve a page, in the order deck prefers them.
@@ -26,20 +25,41 @@ type Port struct {
 	AppProtocol string
 }
 
-// declaredProtocols are the protocols a port may declare, by appProtocol or by the first word of its name (the
-// convention of a name such as tcp-postgres or grpc-web).
-var declaredProtocols = map[string]string{
-	"grpc": "grpc", protoHTTP: protoHTTP, protoHTTP2: protoHTTP2, "h2c": protoHTTP2, "kubernetes.io/h2c": protoHTTP2, protoHTTPS: protoHTTPS,
-	"tcp": "tcp", "tls": "tls", "mongo": "mongo", "mysql": "mysql", "redis": "redis", "postgres": "postgres",
+// transportWords say how bytes travel and nothing about what is spoken: a port declared with one of them only has no
+// protocol to report. A port name may start with one (tcp-postgresql), and the word after it names the protocol.
+var transportWords = map[string]bool{"tcp": true, "udp": true, "tls": true, "http": true, "https": true}
+
+// carriesProtocol are the transport prefixes after which a port name carries the protocol (tcp-postgresql); http-web
+// does not carry one.
+var carriesProtocol = map[string]bool{"tcp": true, "udp": true, "tls": true}
+
+// plainNames are the port names that say what the port is for, not what it speaks.
+var plainNames = map[string]bool{
+	"web": true, "ui": true, "metrics": true, "admin": true, "api": true, "default": true, "main": true, "server": true,
+	"service": true, "port": true,
 }
 
-// Declared is the protocol the port says it speaks: its appProtocol, else the first word of its name, else "".
+// k8sPrefix starts the appProtocol values Kubernetes defines, such as kubernetes.io/h2c.
+const k8sPrefix = "kubernetes.io/"
+
+// Declared is the protocol the port says it speaks, as specifically as it says it: its appProtocol unless that is only a
+// transport (tcp, udp, tls, http, https), else the protocol its name starts with (tcp-postgresql is postgresql), else
+// the name itself unless it only says what the port is for (web, metrics). It is "" when the port says nothing more.
 func (p Port) Declared() string {
-	if d, ok := declaredProtocols[strings.ToLower(p.AppProtocol)]; ok {
-		return d
+	if app := strings.ToLower(p.AppProtocol); app != "" && !transportWords[app] {
+		return strings.TrimPrefix(app, k8sPrefix)
 	}
-	word, _, _ := strings.Cut(strings.ToLower(p.Name), "-")
-	return declaredProtocols[word]
+	first, rest, _ := strings.Cut(strings.ToLower(p.Name), "-")
+	if transportWords[first] {
+		if !carriesProtocol[first] {
+			return ""
+		}
+		first, _, _ = strings.Cut(rest, "-")
+	}
+	if plainNames[first] {
+		return ""
+	}
+	return first
 }
 
 // ref is the port as an entry holds it: the name when there is one, so a named target port resolves per pod and the
@@ -66,7 +86,7 @@ func ChoosePort(ports []Port, asked, what string) (Port, error) {
 	}
 	switch len(ports) {
 	case 0:
-		return Port{}, fmt.Errorf("%s declares no port; pass --port with the port to forward to", what)
+		return Port{}, fmt.Errorf("%s declares no port; pass --port with the port number to forward to (a container need not declare the ports it listens on)", what)
 	case 1:
 		return ports[0], nil
 	}
@@ -77,9 +97,23 @@ func ChoosePort(ports []Port, asked, what string) (Port, error) {
 			}
 		}
 	}
-	return Port{}, fmt.Errorf("%s has several ports and none is named like a web page (%s); pass --port: %s",
-		what, strings.Join(webPortNames, ", "), listPorts(ports))
+	return Port{}, ManyPortsError{What: what, Ports: ports}
 }
+
+// ManyPortsError says the object has several ports, none is named like a web page, and none was asked for. Build turns
+// it into a plan that looks at each port.
+type ManyPortsError struct {
+	What  string
+	Ports []Port
+}
+
+func (e ManyPortsError) Error() string {
+	return fmt.Sprintf("%s has several ports and none is named like a web page (%s); pass --port: %s",
+		e.What, strings.Join(webPortNames, ", "), listPorts(e.Ports))
+}
+
+// ListPorts writes ports for a message: number and name of each.
+func ListPorts(ports []Port) string { return listPorts(ports) }
 
 func askedPort(ports []Port, asked, what string) (Port, error) {
 	n, err := strconv.Atoi(asked)

@@ -11,13 +11,14 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/execx"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/resource"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 )
 
 func (a *app) openCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "open <name | kind/name>",
-		Short: "Open one entry, or a Service, Deployment or Pod",
+		Short: "Open one entry, or a Service, workload or Pod",
 		Long: `Open the entry called <name>: start its port-forward (or reuse the one another terminal runs), copy
 its credential to the clipboard, and open the browser. For a forwarded entry deck keeps running to hold
 the forward and stops it, with its lock, when you press Ctrl-C. A command entry runs its program with no
@@ -25,12 +26,18 @@ shell. Names match exactly, then without regard to case. When two entries share 
 namespaces), the menu shows both as "name (namespace)"; a plain name that fits more than one is refused and the
 qualified names are listed. Give -n <namespace>, or the qualified name, to choose.
 
-A kind/name argument opens any Service, Deployment or Pod, listed or not, the way kubectl port-forward names one:
-svc/name, deploy/name or pod/name (also service, deployment, po, pods and the other plural forms, in any case).
+A kind/name argument opens any Service, Deployment, ReplicaSet, StatefulSet, DaemonSet or Pod, listed or not, the way
+kubectl port-forward names one: svc/name, deploy/name, rs/name, sts/name, ds/name or pod/name (also service, deployment,
+replicaset, statefulset, daemonset, po, the plural forms and any case). A workload opens through one Ready pod its selector
+finds; a DaemonSet has one per node, so deck says which it picked and pod/name opens a specific one.
 An entry whose whole name equals the argument wins over the resource form. The namespace is -n, else the
 context's namespace, else default. --port picks the port (a number or a name); without it deck takes the only
-port, else the first named http, https, web, ui or http-web, else lists the ports. --path is the page to open
-(default /). A Service that deck already lists opens as that entry.
+port, else the first named http, https, web, ui or http-web. With several ports and none named so, deck looks at
+all of them (32 at most, 8 at a time, about 2 seconds) and opens the only one that serves a web page, else lists each
+with what it answered and asks for --port. A Pod or workload that declares no port needs a number in --port. --path is the page to open
+(default /). A Service that deck already lists opens as that entry. For a kind/name argument deck looks once at
+the forwarded port before it opens the browser, prints what it is and how fast it answered, and does not open a port
+that is not a web page (a database, gRPC): it keeps the forward and prints where it answers.
 
 A plain name that matches no entry (and is not ambiguous) is tried as the Service of that name, in -n, else the
 context's namespace, else default; --page limits the name to that page's entries and tries no Service.`,
@@ -44,6 +51,8 @@ context's namespace, else default; --page limits the name to that page's entries
   kubectl deck open --favorite --page Homelab
   kubectl deck open svc/myservice -n foo
   kubectl deck open deploy/myapp -n foo --port 8080
+  kubectl deck open sts/mydb -n foo
+  kubectl deck open ds/agent -n foo --port 9100
   kubectl deck open pod/mypod --port http --path /admin
   kubectl deck open -n bar foo`,
 		Args: openArgs,
@@ -59,8 +68,8 @@ context's namespace, else default; --page limits the name to that page's entries
 	}
 	cmd.Flags().StringVar(&a.page, "page", "", "look for the entry only on this page of the settings file")
 	cmd.Flags().BoolVar(&a.favorite, "favorite", false, "open the favorite entry of the page (--page, else the page open last in this context) instead of naming an entry")
-	cmd.Flags().StringVar(&a.resPort, "port", "", "with a kind/name argument: the port to forward to, a number or a name")
-	cmd.Flags().StringVar(&a.resPath, "path", "", "with a kind/name argument: the path to open, starting with / (default /)")
+	cmd.Flags().StringVar(&a.resPort, "port", "", "with a kind/name argument or a plain name that is a Service: the port to forward to, a number or a name")
+	cmd.Flags().StringVar(&a.resPath, "path", "", "with a kind/name argument or a plain name that is a Service: the path to open, starting with / (default /)")
 	return cmd
 }
 
@@ -109,6 +118,9 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 	if err != nil {
 		return err
 	}
+	if plan.choices != nil {
+		return a.openChoices(ctx, cmd, s, plan)
+	}
 	e := plan.e
 	res, err := s.OpenGated(ctx, e, plan.gate)
 	if err != nil {
@@ -134,19 +146,18 @@ type openPlan struct {
 	e          entry.Entry
 	gate       session.Gate
 	stopOnLost bool
+	// choices is set when the object has several ports to look at: the plan to open one of them (see openChoices).
+	choices *resource.Plan
 }
 
 // openTarget decides what to open. An argument that names a resource builds the entry from the cluster; anything else
 // is an entry of the menu.
 func (a *app) openTarget(ctx context.Context, cmd *cobra.Command, s *session.Session, m *session.Menu, name string) (openPlan, error) {
-	e, declared, found, err := a.resourceEntry(ctx, cmd.ErrOrStderr(), s, m, name)
-	if err != nil {
-		return openPlan{}, err
+	plan, found, err := a.resourceEntry(ctx, cmd.ErrOrStderr(), s, m, name)
+	if err != nil || found {
+		return plan, err
 	}
-	if found {
-		return openPlan{e: e, gate: a.probeGate(declared, e), stopOnLost: forward.IsPodTarget(e.Target)}, nil
-	}
-	e, err = a.entryToOpen(s, m, name)
+	e, err := a.entryToOpen(s, m, name)
 	var none noEntryError
 	if errors.As(err, &none) {
 		return a.fallbackToService(ctx, cmd, s, m, name, err)

@@ -2,8 +2,11 @@ package portcheck
 
 import (
 	"bytes"
+	"fmt"
 	"mime"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
@@ -26,6 +29,7 @@ const (
 	protoIMAP    = "IMAP"
 	protoVNC     = "VNC"
 	protoSMTPFTP = "SMTP or FTP"
+	protoHTTP2   = "HTTP/2"
 )
 
 // contentClass says what a response's content type means for opening it in a browser.
@@ -78,6 +82,7 @@ func mysqlGreeting(b []byte) bool {
 
 // banners are tried in order; the first match names the protocol.
 var banners = []banner{
+	{protoHTTP2, isHTTP2Settings},
 	{protoSSH, hasPrefix("SSH-")},
 	{protoMySQL, mysqlGreeting},
 	{protoSMTP, code220("SMTP")},
@@ -105,20 +110,66 @@ func firstLineBytes(b []byte) []byte {
 	return b
 }
 
-// shownLine is the first line of what a server sent, cleaned and cut short, safe to print. Bytes that clean away
-// entirely (a binary greeting) are said in words.
-func shownLine(b []byte) string {
-	if len(b) > maxGreeting {
-		b = b[:maxGreeting]
+// textLine is the first line of what a server sent, cleaned and cut short, and whether the bytes are printable text. A
+// binary greeting is never shown, not even in part.
+func textLine(b []byte) (string, bool) {
+	line := firstLineBytes(b)
+	if len(line) > maxGreeting {
+		line = line[:maxGreeting]
 	}
-	line := sanitize.Line(string(firstLineBytes(b)))
-	if line == "" {
-		return "binary data"
+	if len(line) == 0 || !printable(line) {
+		return "", false
 	}
-	if r := []rune(line); len(r) > maxShown {
-		line = string(r[:maxShown]) + "..."
+	text := sanitize.Line(string(line))
+	if text == "" {
+		return "", false
 	}
-	return line
+	if r := []rune(text); len(r) > maxShown {
+		text = string(r[:maxShown]) + "..."
+	}
+	return text, true
+}
+
+// printable says whether the bytes are UTF-8 text with no control character but the tab. A rune cut off at the end is
+// not held against it.
+func printable(b []byte) bool {
+	for i := 0; i < len(b); {
+		if !utf8.FullRune(b[i:]) {
+			return true // a rune cut off at the end
+		}
+		r, size := utf8.DecodeRune(b[i:])
+		if r == utf8.RuneError && size == 1 {
+			return false
+		}
+		if unicode.IsControl(r) && r != '\t' {
+			return false
+		}
+		i += size
+	}
+	return true
+}
+
+// describeFirst says what a server sent first: its first line, quoted, or how many bytes of binary data.
+func describeFirst(b []byte) string {
+	if text, ok := textLine(b); ok {
+		return fmt.Sprintf("%q", text)
+	}
+	return fmt.Sprintf("%d bytes of binary data first", len(b))
+}
+
+// displayNames are the names a person knows a declared protocol by.
+var displayNames = map[string]string{
+	"postgres": "PostgreSQL", "postgresql": "PostgreSQL", "mysql": "MySQL", "mariadb": "MariaDB", "redis": "Redis",
+	"mongo": "MongoDB", "mongodb": "MongoDB", "nats": "NATS", "kafka": "Kafka", "amqp": "AMQP", "rabbitmq": "RabbitMQ",
+	"memcached": "Memcached", "grpc": "gRPC", "ssh": "SSH", "smtp": "SMTP", "ldap": "LDAP", "etcd": "etcd",
+}
+
+// displayName is the usual way to write a declared protocol, or the name as declared, cleaned.
+func displayName(declared string) string {
+	if n, ok := displayNames[strings.ToLower(declared)]; ok {
+		return n
+	}
+	return sanitize.Line(declared)
 }
 
 // replyKind is what the first bytes of a reply to an HTTP request are, when they are not HTTP.
