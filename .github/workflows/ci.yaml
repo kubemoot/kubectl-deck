@@ -99,6 +99,15 @@ jobs:
           path: bin
           key: golangci-lint-${{ runner.os }}-${{ hashFiles('Makefile', 'go.mod') }}
 
+      # The race detector needs cgo, so a C compiler. GitHub-hosted runners carry gcc; the cluster runner image
+      # does not yet. Temporary: adding gcc and libc6-dev to kubemoot's arc-runner-image replaces this step.
+      - name: Install a C compiler for the race detector when the runner has none
+        run: |
+          if ! command -v gcc >/dev/null; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends gcc libc6-dev
+          fi
+
       # Tidy check, build, unit tests with coverage and golangci-lint.
       - name: Verify
         env:
