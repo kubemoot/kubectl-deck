@@ -62,9 +62,6 @@ Platform                                                     │ opens   localho
 ```
 <!-- END sample -->
 
-The banner was made with the Text to ASCII Art Generator (TAAG) at <https://patorjk.com/software/taag/>, using
-TheDraw's Neon and Serpent Cyan fonts.
-
 More in [docs/usage.md](docs/usage.md) and [docs/settings.md](docs/settings.md).
 
 ## How deck finds dashboards
@@ -145,6 +142,11 @@ The threat model, what the clipboard cannot protect, and what to do about it are
 [settings](docs/settings.md), [annotations](docs/annotations.md), [platforms](docs/platforms.md),
 [direnv](docs/direnv.md), [troubleshooting](docs/troubleshooting.md), [security](docs/security.md).
 To work on deck: [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md).
+
+## Why the name
+
+A deck is the set of screens an operator watches, and deck is a menu of your cluster's dashboards. It is also short
+to type: `kubectl deck`.
 
 ## License
 

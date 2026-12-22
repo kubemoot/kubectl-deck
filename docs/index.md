@@ -40,8 +40,7 @@ come from the catalog.
 - **Settings.** `s` opens the settings page in your browser.
 - **Contexts.** `x` switches deck's own session to another kubeconfig context.
 
-More in [Usage](usage.md) and the [Settings reference](settings.md). The banner was made with the Text to ASCII Art
-Generator (TAAG) at <https://patorjk.com/software/taag/>, using TheDraw's Neon and Serpent Cyan fonts.
+More in [Usage](usage.md) and the [Settings reference](settings.md).
 
 ## Documentation
 
@@ -56,3 +55,8 @@ Generator (TAAG) at <https://patorjk.com/software/taag/>, using TheDraw's Neon a
 - [Troubleshooting](troubleshooting.md)
 - [Security](security.md)
 - [Roadmap](roadmap.md)
+
+## Why the name
+
+A deck is the set of screens an operator watches, and deck is a menu of your cluster's dashboards. It is also short
+to type: `kubectl deck`.
