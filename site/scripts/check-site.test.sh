@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Tests check-site.sh against small fixture trees: one healthy, and one per failure case, each of
+# which must make the check fail with the message that names the problem.
+#   site/scripts/check-site.test.sh
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+check="$here/check-site.sh"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+readonly TAGLINE="Every dashboard on your cluster, one keystroke away."
+readonly BASE="/kubectl-deck/"
+failures=0
+cases=0
+
+# make_fixture DIR: DIR/docs (the sources) and DIR/public (a healthy build of them).
+make_fixture() {
+  local dir="$1"
+  mkdir -p "$dir/docs/assets" "$dir/public/assets" "$dir/public/docs/install" "$dir/public/docs/usage"
+  echo '# home' >"$dir/docs/index.md"
+  echo '# install' >"$dir/docs/install.md"
+  echo '# usage' >"$dir/docs/usage.md"
+  echo '{"type":"object"}' >"$dir/docs/settings.schema.json"
+  printf 'GIF89a-demo' >"$dir/docs/assets/deck-demo.gif"
+  echo '<svg xmlns="http://www.w3.org/2000/svg"></svg>' >"$dir/docs/assets/deck-icon-color.svg"
+  cp "$dir/docs/settings.schema.json" "$dir/public/settings.schema.json"
+  cp "$dir/docs/assets/"* "$dir/public/assets/"
+  cat >"$dir/public/index.html" <<HTML
+<html><head><link rel="canonical" href="https://kubemoot.github.io/kubectl-deck/"><script src="${BASE}js/app.js"></script></head>
+<body><img src="assets/deck-icon-color.svg"><p><strong>$TAGLINE</strong></p>
+<a href="${BASE}docs/install/#quickstart">Install</a> <a href="https://github.com/kubemoot/kubectl-deck">GitHub</a> <a href="#top">top</a></body></html>
+HTML
+  mkdir -p "$dir/public/js"
+  echo 'console.log(1)' >"$dir/public/js/app.js"
+  echo "<html><body><a href=${BASE}docs/usage/>usage</a></body></html>" >"$dir/public/docs/install/index.html"
+  echo "<html><body><a href=${BASE}>home</a></body></html>" >"$dir/public/docs/usage/index.html"
+  echo '<meta http-equiv=refresh content="0; url=/kubectl-deck/docs/install/">' >"$dir/public/install.html"
+  echo '<meta http-equiv=refresh content="0; url=/kubectl-deck/docs/usage/">' >"$dir/public/usage.html"
+}
+
+# run_case NAME EXPECT_EXIT EXPECT_TEXT MUTATION [ENV...]: builds a fixture, applies the
+# MUTATION (a shell command run with $d set to the fixture directory), runs the check.
+run_case() {
+  local name="$1" want_rc="$2" want_text="$3" mutation="$4" out rc=0 d
+  shift 4
+  d="$work/case-$cases"
+  cases=$((cases + 1))
+  make_fixture "$d"
+  (cd "$d" && eval "$mutation")
+  out="$(env DOCS_DIR="$d/docs" SITE_BASE_PATH="$BASE" "$@" "$check" "$d/public" 2>&1)" || rc=$?
+  if [[ "$rc" != "$want_rc" ]] || ! grep -qF -- "$want_text" <<<"$out"; then
+    echo "FAIL: $name (exit $rc, want $want_rc; want text '$want_text')" >&2
+    while IFS= read -r line; do echo "    $line" >&2; done <<<"$out"
+    failures=$((failures + 1))
+  else
+    echo "ok: $name"
+  fi
+}
+
+run_case "healthy tree passes" 0 "check-site: ok" ":"
+run_case "a docs page missing from the build" 1 "docs/usage.md has no page" 'rm -r public/docs/usage'
+run_case "an old .html URL missing" 1 "/install.html no longer resolves" 'rm public/install.html'
+run_case "the home page missing" 1 "the URL / no longer resolves" 'rm public/index.html'
+run_case "the schema missing" 1 "/settings.schema.json no longer resolves" 'rm public/settings.schema.json'
+run_case "the schema differs from docs" 1 "settings.schema.json differs from docs/" 'echo x >>public/settings.schema.json'
+run_case "the demo GIF differs from docs" 1 "assets/deck-demo.gif differs" 'echo x >>public/assets/deck-demo.gif'
+run_case "the logo missing" 1 "/assets/deck-icon-color.svg no longer resolves" 'rm public/assets/deck-icon-color.svg'
+run_case "the home page lacks the tagline" 1 "lacks the tagline" 'sed -i "s/one keystroke away/one keystroke/" public/index.html'
+run_case "an internal link to no file (quoted)" 1 "resolves to no file" 'sed -i "s#docs/install/#docs/nope/#" public/index.html'
+run_case "an internal link to no file (unquoted, minified)" 1 "resolves to no file" 'sed -i "s#docs/usage/#docs/gone/#" public/docs/install/index.html'
+run_case "a relative image to no file" 1 "assets/missing.gif resolves to no file" 'sed -i "s#assets/deck-icon-color.svg#assets/missing.gif#" public/index.html'
+run_case "a link outside the base path" 1 "is outside the base path" 'sed -i "s#/kubectl-deck/docs/install/#/docs/install/#" public/index.html'
+run_case "a link to kubemoot.org" 1 "links to https://kubemoot.org/docs/" 'sed -i "s#</body>#<a href=\"https://kubemoot.org/docs/\">x</a></body>#" public/index.html'
+run_case "a link to kubemoot.org that is allowed" 0 "check-site: ok" 'sed -i "s#</body>#<a href=\"https://kubemoot.org/docs/community/\">x</a></body>#" public/index.html' ALLOWED_ORG_HREFS="https://kubemoot.org/docs/community/"
+run_case "a script from a CDN" 1 "loads a script from another origin" 'sed -i "s#<script src=\"/kubectl-deck/js/app.js\">#<script src=\"https://unpkg.com/lunr.js\">#" public/index.html'
+run_case "a protocol-relative script" 1 "loads a script from another origin" 'sed -i "s#<script src=\"/kubectl-deck/js/app.js\">#<script src=//code.jquery.com/j.js>#" public/index.html'
+run_case "an absolute script on the site's own origin" 0 "check-site: ok" 'sed -i "s#<script src=\"/kubectl-deck/js/app.js\">#<script src=\"https://kubemoot.github.io/kubectl-deck/js/app.js\">#" public/index.html'
+run_case "a missing public directory" 2 "no such directory" 'rm -r public'
+
+if ((failures > 0)); then
+  echo "check-site.test: $failures of $cases cases failed" >&2
+  exit 1
+fi
+echo "check-site.test: all $cases cases passed"
