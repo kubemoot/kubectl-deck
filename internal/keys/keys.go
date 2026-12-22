@@ -27,6 +27,7 @@ const (
 	Hide       = "h"
 	Hidden     = "a"
 	Delete     = "d"
+	Forwards   = "f"
 )
 
 // Labels the key lines look up.
@@ -69,6 +70,7 @@ var Table = []Group{
 		{"^↵ o", "Favorite", "open the page's favorite entry, whatever is selected; Ctrl+Enter and Shift+Enter work where the terminal tells them from Enter, and o always works", Favorite, true, Favorite},
 		{MarkFav, "Set favorite", "make the selected entry the favorite of this page, or clear it when it already is; the page keeps one", MarkFav, false, MarkFav},
 		{Context, "Context", "switch to another kubeconfig context for this run: the pages and entries follow it, the forwards of the old one keep running, and the kubeconfig is not changed", Context, false, Context},
+		{Forwards, "Forwards", "list every forward that is up in any terminal; s stops one this terminal holds, esc closes it", Forwards, false, Forwards},
 		{Settings, "Settings", "open the settings page in your browser", Settings, true, Settings},
 		{Refresh, "Check", "check the links again", Refresh, false, Refresh},
 		{Duplicate, "Duplicate", "copy the selected entry into a new one in the settings page, named \"<name> copy\", with no hotkey", Duplicate, false, Duplicate},

@@ -185,6 +185,8 @@ type Model struct {
 	pendingDel bool
 	// picker is the list the person is choosing from, or nil.
 	picker *picker
+	// forwards is the overlay of every live forward, or nil.
+	forwards *forwardsView
 	// mouseFlip says the person turned the mouse on or off with m: it inverts Options.Mouse.
 	mouseFlip bool
 	asks      []Event
@@ -324,6 +326,9 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.picker != nil {
 		return m.pickerKey(msg)
 	}
+	if m.forwards != nil {
+		return m.forwardsKey(msg.String())
+	}
 	if m.filtering && !m.busy && !m.help && !m.pendingDel {
 		return m.filterKey(msg)
 	}
@@ -347,6 +352,7 @@ func (m Model) refreshed(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.spin()
 	case changedMsg:
 		before := m.rows
+		m = m.refreshForwards()
 		m.rows = m.ctl.Rows()
 		if say := stateChange(before, m.rows); say != "" && !m.hold {
 			m.message = say
@@ -521,6 +527,8 @@ func (m Model) dispatchAct(k string) (tea.Model, tea.Cmd) {
 	switch k {
 	case keySettings:
 		return m.openSettings()
+	case keyForwards:
+		return m.openForwards()
 	case keyContext:
 		return m.chooseContext()
 	case keyDuplicate:
