@@ -269,8 +269,8 @@ func capRunes(s string) string {
 	return s
 }
 
-// validPort says the port is one a forward can listen on.
-func validPort(p int) bool { return p >= 1 && p <= 65535 }
+// validPort says the port can be in a record: 0 means the forward has no port yet.
+func validPort(p int) bool { return p >= 0 && p <= 65535 }
 
 func writeFileAtomic(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".rec-*.tmp")

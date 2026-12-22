@@ -22,7 +22,7 @@ type LiveForward struct {
 }
 
 // Forwards is every forward deck has a record of, sorted into those that are up and a count of the records that are
-// not: a record whose lock nobody holds is stale, and a forward whose port does not answer yet is starting. Neither is
+// not: a record whose lock nobody holds is stale, and a forward whose port does not answer is starting. Neither is
 // listed as live.
 type Forwards struct {
 	Up       []LiveForward

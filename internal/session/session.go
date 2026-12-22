@@ -576,7 +576,6 @@ func (s *Session) Close() {
 // StopForward stops the forward this deck started for the entry and releases its lock; it does nothing when there is none.
 func (s *Session) StopForward(e entry.Entry) {
 	_ = s.StopForwardStem(forwardKey(s.Current().Identity, e).Name()) // none held here is not an error
-
 }
 
 // RunningForwards is how many forwards this session holds.

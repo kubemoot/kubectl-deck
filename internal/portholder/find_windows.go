@@ -31,8 +31,8 @@ func findWindows(_ context.Context, port int) (Process, bool) {
 	}{{windows.AF_INET, pid4}, {afInet6, pid6}} {
 		table := listenerTable(t.family)
 		if pid, ok := t.pick(table, port); ok {
-			name := imageName(uint32(pid))
-			return Process{PID: pid, Name: name, Foreign: name == ""}, true
+			name, opened := imageName(uint32(pid))
+			return Process{PID: pid, Name: name, Foreign: !opened}, true
 		}
 	}
 	return Process{}, false
@@ -60,23 +60,24 @@ func listenerTable(family uint32) []byte {
 	return nil
 }
 
-// imageName is the program file of a process this user may open, or "".
-func imageName(pid uint32) string {
+// imageName is the program file of a process this user may open. opened is false when the process cannot be opened, which
+// is what makes it another user's.
+func imageName(pid uint32) (name string, opened bool) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	defer func() { _ = windows.CloseHandle(h) }()
 	buf := make([]uint16, windows.MAX_PATH)
 	n := uint32(len(buf))
 	if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) != nil {
-		return ""
+		return "", true
 	}
 	full := windows.UTF16ToString(buf[:n])
 	for i := len(full) - 1; i >= 0; i-- {
 		if full[i] == '\\' {
-			return full[i+1:]
+			return full[i+1:], true
 		}
 	}
-	return full
+	return full, true
 }

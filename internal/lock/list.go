@@ -17,7 +17,7 @@ type RecordState int
 const (
 	// Up means a deck holds the lock and the forward's port answers.
 	Up RecordState = iota
-	// Starting means a deck holds the lock but the port does not answer yet (or any more).
+	// Starting means a deck holds the lock but the port does not answer (it is starting, reconnecting, or has no port yet).
 	Starting
 	// Stale means no deck holds the lock: the deck that wrote the record is gone, so its pid proves nothing.
 	Stale
@@ -83,7 +83,7 @@ func (s Store) stateOf(ctx context.Context, stem string, info Info) RecordState 
 	if !probe(filepath.Join(s.Dir, stem+lockExt)) {
 		return Stale
 	}
-	if loopback.Answering(ctx, info.LocalPort) {
+	if info.LocalPort > 0 && loopback.Answering(ctx, info.LocalPort) { // a record with no port yet is starting
 		return Up
 	}
 	return Starting
