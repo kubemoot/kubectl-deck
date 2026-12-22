@@ -157,6 +157,53 @@ lists from annotations, or when an annotated or configured entry already forward
 entry wins and keeps its plain name. Two different Services of the same app are both listed, as "Grafana (one)" and
 "Grafana (two)".
 
+## Public routes to a Service
+
+A Service that deck forwards to often has a public way in as well, set up for everyone: an HTTPRoute, an Ingress, a
+LoadBalancer address or an Istio VirtualService. deck finds them for every forward entry (from the catalog, an annotation or
+your file) and for `kubectl deck open svc/<name>`, annotated or not. It reads them through the dynamic client with your own
+access; a resource the cluster does not have (no Gateway API, no Istio) or that your account may not list is skipped without
+a word.
+
+| Route | When it is one | Its address |
+|-------|----------------|-------------|
+| HTTPRoute (`gateway.networking.k8s.io/v1`) | a `backendRefs` entry names the Service | `https://` and the first hostname without a wildcard, then the path of the first match of the rule that names the Service when it is a prefix; the other hostnames are listed in the detail pane |
+| Ingress (`networking.k8s.io/v1`) | a path's backend service is the Service, or its default backend | the host of that rule, `https` when a `tls` block names the host and `http` otherwise, and the path when it is a prefix |
+| LoadBalancer Service | the Service is of type LoadBalancer | its `status.loadBalancer.ingress` IP or hostname on the Service port the entry names (else the first TCP port), `https` for 443, 8443 and a port named like `https`, the same rule as for a forward |
+| VirtualService (`networking.istio.io/v1` or `v1beta1`) | an http route's destination host is the Service: the short name, `name.namespace` or the full name | `https://` and the first host that is not a wildcard or a name inside the cluster, and the first `uri.prefix` match |
+
+The entry's own `path` is added after the route's path. A route with no usable hostname has no address and is left out. A
+LoadBalancer with no address yet is listed with that fact.
+
+deck checks that each route answers before it offers it: one HEAD request (one GET when the server refuses HEAD), no
+credential, no redirect followed, at most 64 KiB read and 4 seconds, never a body. A route is **working** when it answers as a
+web page: a 2xx or 3xx with `text/html`, a redirect, or a 401 or 403 with `text/html` (a page behind a login). A route that
+answers as JSON, plain text or not at all is shown with what it said and is never opened by default. The checks run in the
+background after the menu shows, a few at a time, and each row updates as its answer comes in; `r` checks again. `settings.checkLinks: "off"` turns them off, and the
+rest of deck works as before.
+
+**Which one opens.** Enter in the text UI, and `kubectl deck open <name>` or `svc/<name>`, open the first working route in
+place of the port-forward and say so. `p` in the text UI and `--forward` on `open` force the port-forward. When no route
+works, the forward opens as it always did. An annotated HTTPRoute or Ingress is still its own link entry and opens as
+before. `open` with `--port` or `--path` opens the forward, because they name a port of the Service and a path on it.
+
+**What an admin sees.** The detail pane and `list -o wide` and `-o json` give each route with its state and the facts deck can
+read about why a page will not load:
+
+- the Service has no ready endpoints (`0 of 2 pods ready`), from its EndpointSlices;
+- an HTTPRoute that its Gateway did not accept, or whose references do not resolve, with the reason from `status.parents`;
+- an Ingress with no address yet, and a LoadBalancer still pending;
+- the certificate of an `https` route, from the TLS handshake: the issuer, `expires in 6 days (renew soon)` under 14 days,
+  `expired 3 days ago`, a name that does not match the host, and an issuer this machine does not trust;
+- a cert-manager `Certificate` for the route's Secret (the Ingress `tls` block, or the Gateway listener's certificate
+  reference) that is not Ready, with its reason; no word when cert-manager is not installed;
+- a login wall: a redirect to oauth2-proxy (`/oauth2/`), Dex (`/dex/`, or `/auth` with a `client_id`), Keycloak (`/realms/`),
+  Authelia, or Cloudflare Access (`cloudflareaccess.com`, `/cdn-cgi/access/`) is shown as `behind SSO (Dex)` and still counts
+  as working, since it is the real way in for a person. deck reads only the host and the path of the redirect and the names of
+  its query keys.
+
+See [security](security.md#public-routes) for the requests deck makes and the rights it uses.
+
 ## 3. The JSON file
 
 Every field an entry has can be overridden for a discovered entry, whether the catalog or an annotation found it. The

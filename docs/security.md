@@ -189,6 +189,31 @@ your machine send one HEAD request to an address it names; read an entry you do 
 
 When the HEAD fails only because the certificate cannot be verified (a self-signed or private certificate), deck sends one more HEAD with verification off, purely to tell "answers, certificate not trusted here" from "no answer". That request carries nothing, its response is closed unread, and it is never used to open a page: opening hands the address to your browser, which verifies the certificate itself. It follows the same address rules as the first request.
 
+## Public routes
+
+For a forwarded Service, deck lists its HTTPRoutes, Ingresses, VirtualServices and Services (`list`, read only, through the
+dynamic client) and its EndpointSlices, and the cert-manager Certificates and Gateways that hold a route's certificate (`list`
+and `get`). Your RBAC decides: a resource you cannot read, or a cluster without it, is skipped with no error. The rights, in
+RBAC terms: `list` on `httproutes` and `gateways` (gateway.networking.k8s.io), `ingresses` (networking.k8s.io),
+`virtualservices` (networking.istio.io), `certificates` (cert-manager.io), `endpointslices` (discovery.k8s.io) and `services`.
+deck lists across all namespaces when it may, and the Service's own namespace when it may not.
+
+The addresses come from objects someone else wrote, so deck looks at them the way it looks at a forwarded port, and more
+narrowly. It sends one HEAD request (one GET when the server refuses HEAD, on a second connection), never a body, no
+credential or cookie, and follows no redirect. It reads at most 64 KiB of the answer and stops after 4 seconds, whatever the
+server sends. It looks only at an `http` or `https` address with no login in it, and refuses `localhost`, a loopback,
+unspecified or multicast address, a literal link-local address (`169.254.0.0/16`, `fe80::/10`) and the cloud metadata
+addresses. Only literal IPs are checked: no name is resolved for this, so a hostname that points at such an address is not
+caught. A hostile route can therefore make your machine send one HEAD request to the host it names, the same exposure as the
+link check below, so the checks follow `settings.checkLinks`: `"off"` looks at no route. They run only for a Service deck
+forwards to, which is an entry you or the catalog or an annotation put in the menu, and for the Service you name with `open`.
+
+The TLS handshake of an `https` route does not stop on a certificate that fails verification: the facts are read (issuer,
+end date, the names it holds) and the chain is checked against this machine's roots, to tell the person, and nothing but
+the request line and headers is sent. Opening still hands the address to your browser, which verifies the certificate
+itself. Of a login redirect deck reads the host, the path and the names of the query keys, never a value, and prints no query.
+Every text from the cluster that deck prints (a condition reason, a name) is cut short and cleaned.
+
 ## Remaining risks
 
 These are not fixed by deck. You can reduce them.

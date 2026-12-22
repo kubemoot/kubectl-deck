@@ -38,6 +38,9 @@ deck follows [Homepage](https://gethomepage.dev), so a cluster that already anno
 | HTTPRoute | a link to the `href`, or `https://<first hostname>` plus the `path` annotation |
 | Ingress | a link to the `href`, or the first rule's host (https when a TLS block names it) plus the `path` annotation |
 
+An HTTPRoute, an Ingress, a LoadBalancer address or a VirtualService does not need an annotation to be found as a public way in to a Service deck forwards to: deck
+reads them for the Service itself and opens one that answers in place of the forward ([public routes](discovery.md#public-routes-to-a-service)). Annotate one only to give it its own entry, name, group and login.
+
 ## deck annotations
 
 | Annotation | Meaning |
