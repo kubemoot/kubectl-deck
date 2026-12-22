@@ -385,7 +385,10 @@ func TestDeclaredProtocolIsTheMostSpecificNameThePortGives(t *testing.T) {
 		{Port{Name: "web", AppProtocol: "kubernetes.io/h2c"}, "h2c"},
 		{Port{Name: "tcp-db", AppProtocol: "MySQL"}, "mysql"},
 		{Port{Name: "http", AppProtocol: "tcp"}, ""},
-		{Port{Name: "client", AppProtocol: "udp"}, "client"},
+		{Port{Name: "client", AppProtocol: "udp"}, ""},
+		{Port{Name: "tempo-zipkin"}, ""},
+		{Port{Name: "peer-service"}, ""},
+		{Port{Name: "tempo-zipkin", AppProtocol: "zipkin"}, "zipkin"},
 	}
 	for _, c := range cases {
 		if got := c.port.Declared(); got != c.want {

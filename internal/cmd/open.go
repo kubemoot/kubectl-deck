@@ -33,7 +33,7 @@ finds; a DaemonSet has one per node, so deck says which it picked and pod/name o
 An entry whose whole name equals the argument wins over the resource form. The namespace is -n, else the
 context's namespace, else default. --port picks the port (a number or a name); without it deck takes the only
 port, else the first named http, https, web, ui or http-web. With several ports and none named so, deck looks at
-all of them (32 at most, 8 at a time, about 2 seconds) and opens the only one that serves a web page, else lists each
+all of them (32 at most, 8 at a time, 3 seconds in all) and opens the only one that serves a web page, else lists each
 with what it answered and asks for --port. A Pod or workload that declares no port needs a number in --port. --path is the page to open
 (default /). A Service that deck already lists opens as that entry. For a kind/name argument deck looks once at
 the forwarded port before it opens the browser, prints what it is and how fast it answered, and does not open a port
@@ -68,8 +68,8 @@ context's namespace, else default; --page limits the name to that page's entries
 	}
 	cmd.Flags().StringVar(&a.page, "page", "", "look for the entry only on this page of the settings file")
 	cmd.Flags().BoolVar(&a.favorite, "favorite", false, "open the favorite entry of the page (--page, else the page open last in this context) instead of naming an entry")
-	cmd.Flags().StringVar(&a.resPort, "port", "", "with a kind/name argument or a plain name that is a Service: the port to forward to, a number or a name")
-	cmd.Flags().StringVar(&a.resPath, "path", "", "with a kind/name argument or a plain name that is a Service: the path to open, starting with / (default /)")
+	cmd.Flags().StringVar(&a.resPort, "port", "", "the port to forward to, a number or a name (kind/name or a Service name; a listed Service opens as its entry and ignores it, an entry name refuses it)")
+	cmd.Flags().StringVar(&a.resPath, "path", "", "the path to open, starting with / (default /); same scope as --port")
 	return cmd
 }
 

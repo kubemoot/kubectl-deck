@@ -645,6 +645,53 @@ func TestABusyPreferredPortFallsBackToAFreeOneAndSaysSo(t *testing.T) {
 	}
 }
 
+// bindRaceForwarder refuses a named local port as taken, as a bind that lost a race does, and brings up any other.
+type bindRaceForwarder struct {
+	mu     sync.Mutex
+	starts []int
+}
+
+func (f *bindRaceForwarder) Start(_ context.Context, spec forward.Spec) (forward.Handle, error) {
+	f.mu.Lock()
+	f.starts = append(f.starts, spec.LocalPort)
+	f.mu.Unlock()
+	st := forward.Status{State: forward.Up, LocalPort: 41999}
+	if spec.LocalPort != 0 {
+		st = forward.Status{State: forward.Lost, Reason: forward.ErrPortInUse.Error()}
+	}
+	h := &fakeHandle{updates: make(chan forward.Status, 1), done: make(chan struct{}), status: st}
+	h.updates <- st
+	return h, nil
+}
+
+func TestAPreferredPortTakenBeforeTheBindFallsBackToAFreeOne(t *testing.T) {
+	r := newRig(t)
+	r.s.PortFree = func(int) bool { return true }
+	fw := &bindRaceForwarder{}
+	r.s.Forwarder = fw
+	got, err := r.s.Open(context.Background(), fwdEntry())
+	if err != nil || got.URL == "" || !strings.Contains(got.PortNote, "was busy, so port 41999 is used") {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if len(fw.starts) != 2 || fw.starts[0] == 0 || fw.starts[1] != 0 {
+		t.Fatalf("one try on the preferred port, one on any: %v", fw.starts)
+	}
+	if r.s.RunningForwards() != 1 {
+		t.Fatalf("%d running", r.s.RunningForwards())
+	}
+}
+
+func TestAnEntrysOwnLocalPortTakenIsNotRetried(t *testing.T) {
+	r := newRig(t)
+	fw := &bindRaceForwarder{}
+	r.s.Forwarder = fw
+	e := fwdEntry()
+	e.LocalPort = 3000
+	if _, err := r.s.Open(context.Background(), e); err == nil || len(fw.starts) != 1 {
+		t.Fatalf("%v %v", err, fw.starts)
+	}
+}
+
 func TestAnEntryWithItsOwnLocalPortKeepsIt(t *testing.T) {
 	r := newRig(t)
 	e := fwdEntry()

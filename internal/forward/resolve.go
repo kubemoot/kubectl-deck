@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -91,46 +92,66 @@ type workloadParts struct {
 	template corev1.PodTemplateSpec
 }
 
-// workloadGetters read each kind of workload: one table, and one reader (ReadWorkload) for all of them.
-var workloadGetters = map[entry.ResourceKind]func(ctx context.Context, c kubernetes.Interface, ns, name string) (workloadParts, error){
-	entry.ResDeployment: func(ctx context.Context, c kubernetes.Interface, ns, name string) (workloadParts, error) {
-		o, err := c.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
-		if err != nil {
-			return workloadParts{}, err
-		}
-		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+// workloadReader reads one workload by name and gives its selector and pod template.
+type workloadReader interface {
+	read(ctx context.Context, name string) (workloadParts, error)
+}
+
+// getter adapts the typed Get of a workload client to a workloadReader: the one generic reader for all four kinds.
+type getter[T podSpecOwner] func(ctx context.Context, name string, opts metav1.GetOptions) (T, error)
+
+func (g getter[T]) read(ctx context.Context, name string) (workloadParts, error) {
+	return partsOf(g(ctx, name, metav1.GetOptions{}))
+}
+
+// workloadReaders names the typed client of each kind of workload; nothing else differs between them.
+var workloadReaders = map[entry.ResourceKind]func(c kubernetes.Interface, ns string) workloadReader{
+	entry.ResDeployment: func(c kubernetes.Interface, ns string) workloadReader {
+		return getter[*appsv1.Deployment](c.AppsV1().Deployments(ns).Get)
 	},
-	entry.ResReplicaSet: func(ctx context.Context, c kubernetes.Interface, ns, name string) (workloadParts, error) {
-		o, err := c.AppsV1().ReplicaSets(ns).Get(ctx, name, metav1.GetOptions{})
-		if err != nil {
-			return workloadParts{}, err
-		}
-		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+	entry.ResReplicaSet: func(c kubernetes.Interface, ns string) workloadReader {
+		return getter[*appsv1.ReplicaSet](c.AppsV1().ReplicaSets(ns).Get)
 	},
-	entry.ResStatefulSet: func(ctx context.Context, c kubernetes.Interface, ns, name string) (workloadParts, error) {
-		o, err := c.AppsV1().StatefulSets(ns).Get(ctx, name, metav1.GetOptions{})
-		if err != nil {
-			return workloadParts{}, err
-		}
-		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+	entry.ResStatefulSet: func(c kubernetes.Interface, ns string) workloadReader {
+		return getter[*appsv1.StatefulSet](c.AppsV1().StatefulSets(ns).Get)
 	},
-	entry.ResDaemonSet: func(ctx context.Context, c kubernetes.Interface, ns, name string) (workloadParts, error) {
-		o, err := c.AppsV1().DaemonSets(ns).Get(ctx, name, metav1.GetOptions{})
-		if err != nil {
-			return workloadParts{}, err
-		}
-		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+	entry.ResDaemonSet: func(c kubernetes.Interface, ns string) workloadReader {
+		return getter[*appsv1.DaemonSet](c.AppsV1().DaemonSets(ns).Get)
 	},
+}
+
+// podSpecOwner is what the four workload types share: a selector and a pod template in their spec.
+type podSpecOwner interface {
+	*appsv1.Deployment | *appsv1.ReplicaSet | *appsv1.StatefulSet | *appsv1.DaemonSet
+}
+
+// partsOf takes the selector and pod template out of a workload the API returned, or passes its error on. It is the one
+// place that knows where each type keeps them.
+func partsOf[T podSpecOwner](obj T, err error) (workloadParts, error) {
+	if err != nil {
+		return workloadParts{}, err
+	}
+	switch o := any(obj).(type) {
+	case *appsv1.Deployment:
+		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+	case *appsv1.ReplicaSet:
+		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+	case *appsv1.StatefulSet:
+		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+	default:
+		d := any(obj).(*appsv1.DaemonSet)
+		return workloadParts{d.Spec.Selector, d.Spec.Template}, nil
+	}
 }
 
 // ReadWorkload reads a Deployment, ReplicaSet, StatefulSet or DaemonSet. A failed read is the API's own error; a workload
 // with no usable selector is reported as such.
 func ReadWorkload(ctx context.Context, c kubernetes.Interface, namespace string, ref entry.Ref) (Workload, error) {
-	get, ok := workloadGetters[ref.Kind]
+	newReader, ok := workloadReaders[ref.Kind]
 	if !ok {
 		return Workload{}, fmt.Errorf("%s is not a workload deck follows through a selector", ref.Kind)
 	}
-	parts, err := get(ctx, c, namespace, ref.Name)
+	parts, err := newReader(c, namespace).read(ctx, ref.Name)
 	if err != nil {
 		return Workload{}, err
 	}

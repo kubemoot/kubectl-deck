@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
@@ -39,17 +40,22 @@ var plainNames = map[string]bool{
 	"service": true, "port": true,
 }
 
+// protocolWords are the first parts of a port name that name a protocol. A name that starts with any other word
+// (tempo-zipkin, peer-service) names a use or a product, not a protocol, and deck claims nothing from it.
+var protocolWords = map[string]bool{
+	"http2": true, "h2": true, "h2c": true, "grpc": true, "mongo": true, "mongodb": true, "mysql": true, "redis": true,
+	"postgres": true, "postgresql": true, "pgsql": true, "amqp": true, "amqps": true, "kafka": true, "nats": true,
+	"mqtt": true, "mqtts": true, "ws": true, "wss": true, "ssh": true, "smtp": true, "imap": true, "pop3": true, "ftp": true,
+	"ldap": true, "ldaps": true, "memcached": true, "zookeeper": true, "rtsp": true, "sip": true, "dns": true, "syslog": true,
+}
+
 // k8sPrefix starts the appProtocol values Kubernetes defines, such as kubernetes.io/h2c.
 const k8sPrefix = "kubernetes.io/"
 
-// Declared is the protocol the port says it speaks, as specifically as it says it: its appProtocol unless that is only a
-// transport (tcp, udp, tls, http, https), else the protocol its name starts with (tcp-postgresql is postgresql), else
-// the name itself unless it only says what the port is for (web, metrics). It is "" when the port says nothing more.
-func (p Port) Declared() string {
-	if app := strings.ToLower(p.AppProtocol); app != "" && !transportWords[app] {
-		return strings.TrimPrefix(app, k8sPrefix)
-	}
-	first, rest, _ := strings.Cut(strings.ToLower(p.Name), "-")
+// nameWord is the word of the port name that may name a protocol: the first, or the one after tcp-, udp- or tls-. It is
+// "" when the name says only how bytes travel (http, https, http-web, tcp) or what the port is for (web, metrics).
+func nameWord(name string) string {
+	first, rest, _ := strings.Cut(strings.ToLower(name), "-")
 	if transportWords[first] {
 		if !carriesProtocol[first] {
 			return ""
@@ -60,6 +66,31 @@ func (p Port) Declared() string {
 		return ""
 	}
 	return first
+}
+
+// Declared is the protocol the port says it speaks: its appProtocol unless that is only a transport (tcp, udp, tls, http,
+// https), else the protocol its name starts with when that is a known protocol word (tcp-postgresql is postgresql). It is
+// "" when the port says nothing more.
+func (p Port) Declared() string {
+	if app := strings.ToLower(p.AppProtocol); app != "" && !transportWords[app] {
+		return strings.TrimPrefix(app, k8sPrefix)
+	}
+	if word := nameWord(p.Name); protocolWords[word] {
+		return word
+	}
+	return ""
+}
+
+// Said is what the port says about itself for the check of the port: its declared protocol, else, for a name that is
+// neither a protocol nor a plain one (tempo-zipkin), the name alone, marked so that no protocol is claimed from it.
+func (p Port) Said() string {
+	if d := p.Declared(); d != "" {
+		return d
+	}
+	if nameWord(p.Name) != "" {
+		return portcheck.Named(p.Name)
+	}
+	return ""
 }
 
 // ref is the port as an entry holds it: the name when there is one, so a named target port resolves per pod and the

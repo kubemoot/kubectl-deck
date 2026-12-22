@@ -95,7 +95,7 @@ func TestInspectOpensTextButSaysItIsNotAPage(t *testing.T) {
 	for _, ct := range []string{"application/json", "text/plain", "text/css", "application/xml", "image/svg+xml", "application/vnd.api+json"} {
 		addr := webServer(t, func(w http.ResponseWriter, _ *http.Request) { w.Header().Set(contentTyp, ct) })
 		r := inspect(t, addr, "")
-		if !r.Open || !strings.Contains(r.Line, "serves "+ct+", "+notPage) || !strings.Contains(r.Line, took42) {
+		if !r.Open || !strings.Contains(r.Line, ct+" in 42 ms: "+notPage) || !strings.Contains(r.Line, took42) {
 			t.Errorf("%s: %+v", ct, r)
 		}
 	}
@@ -275,6 +275,43 @@ func TestInspectNeverShowsABinaryGreeting(t *testing.T) {
 	r := inspect(t, addr, "")
 	if r.Open || !strings.Contains(r.Line, "sent 6 bytes of binary data first") || strings.ContainsAny(r.Line, "@\x00") {
 		t.Fatalf("%q", r.Line)
+	}
+}
+
+func TestInspectNotFoundOnANonPageIsOneClause(t *testing.T) {
+	addr := webServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(contentTyp, "text/plain")
+		w.WriteHeader(http.StatusNotFound)
+	})
+	want := "HTTP 404 text/plain in 42 ms: not a web page; check the path"
+	if r := inspect(t, addr, ""); !r.Open || r.Page || r.Line != want {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestInspectCountsALoginProtectedHTMLAnswerAsAPage(t *testing.T) {
+	for code, page := range map[int]bool{http.StatusOK: true, http.StatusUnauthorized: true, http.StatusForbidden: true, http.StatusNotFound: false, http.StatusInternalServerError: false} {
+		addr := webServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set(contentTyp, "text/html")
+			w.WriteHeader(code)
+		})
+		if r := inspect(t, addr, ""); r.Page != page {
+			t.Errorf("%d: %+v", code, r)
+		}
+	}
+}
+
+func TestInspectClaimsNoProtocolFromAPortNameThatIsNone(t *testing.T) {
+	addr := rawServer(t, func(c net.Conn) { readRequest(c) })
+	want := "closed the connection on an HTTP request; the port is named tempo-zipkin, and it likely speaks another protocol"
+	if r := inspect(t, addr, Named("tempo-zipkin")); r.Line != want {
+		t.Fatalf("%q", r.Line)
+	}
+	if got := declaredNote(Named("peer-service")); got != " (the port is named peer-service)" {
+		t.Fatal(got)
+	}
+	if got := nameLine("Redis", Named("x"), true); got != "speaks Redis" {
+		t.Fatal(got)
 	}
 }
 

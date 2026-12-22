@@ -104,7 +104,7 @@ func Build(ctx context.Context, client kubernetes.Interface, req Request) (Plan,
 	if err != nil {
 		return Plan{}, err
 	}
-	plan.Entry.RemotePort, plan.Declared = port.ref(), port.Declared()
+	plan.Entry.RemotePort, plan.Declared = port.ref(), port.Said()
 	return plan, nil
 }
 

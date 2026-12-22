@@ -160,11 +160,14 @@ EndpointSlices for a Service, and `create` on `pods/portforward`. A refusal name
 #### Several ports
 
 When a Service, workload or Pod has several ports, you gave no `--port`, and none is named `http`, `https`, `web`, `ui` or
-`http-web`, deck forwards to all the TCP ports and looks at each of them in parallel, at most 8 at a time, within the same
-bound of about 2 seconds as one port, and reads the same bounded bytes from each. It looks at 32 ports at most; when there are
-more, it says how many it left out and that `--port` chooses one.
+`http-web`, deck forwards to all the TCP ports and looks at each of them in parallel, at most 8 at a time, and reads the same bounded
+bytes from each as for one port. One deadline of 3 seconds covers the whole look, forward start-up included, so many silent
+ports do not add up; a port that has not finished by then is listed as `no answer within the time limit`. It looks at 32 ports
+at most; when there are more, it says how many it left out and that `--port` chooses one. Ctrl-C during the look stops every
+forward and ends the command. When the local port deck prefers for one forward is taken at the moment it binds, that forward
+takes a free port instead.
 
-- When exactly one port serves a web page (`text/html` with a 2xx status, or a redirect), deck opens it and prints which port it
+- When exactly one port serves a web page (`text/html` with a 2xx status, a 401 or 403 from a login, or a redirect), deck opens it and prints which port it
   chose and why, for example `chose port 3000 (http-ui): the only port that serves a web page`. The forwards to the other ports
   stop at once.
 - Otherwise deck opens nothing, prints one line per port with its number, its name and what it answered, worded as for one
@@ -179,8 +182,8 @@ response time, from sending the request (or from the connection, for a greeting)
 
 | What answers | What deck does | What it prints |
 |--------------|----------------|----------------|
-| HTTP, `text/html` | opens the page | `HTTP 200 text/html in 42 ms` |
-| HTTP, other `text/*`, `application/json`, `*/xml`, `+json`, `+xml` | opens the address | the status line and `serves <type>, not a web page` |
+| HTTP, `text/html` | opens the page | `HTTP 200 text/html in 42 ms` (a 401 or 403 with `text/html` counts as a page behind a login) |
+| HTTP, other `text/*`, `application/json`, `*/xml`, `+json`, `+xml` | opens the address | the status line and `: not a web page`, for example `HTTP 200 application/json in 42 ms: not a web page`; a 404 adds `; check the path` |
 | HTTP, any other content type | does not open; keeps the forward | the type and the address |
 | HTTP 3xx | opens the original address | the status and the redirect's host and path |
 | TLS (the handshake succeeds; the certificate is not verified, it names another host) | opens an `https` address | the page's line as above |
@@ -189,13 +192,15 @@ response time, from sending the request (or from the connection, for a greeting)
 | a server that speaks first (SSH, MySQL, SMTP, FTP, POP3, IMAP, VNC, or anything else) | does not open; keeps the forward | the protocol when the bytes prove it, else the first line when it is text, cleaned and cut short, else `sent N bytes of binary data first`; binary data is never shown |
 | a Redis error reply | does not open; keeps the forward | `speaks Redis, not a web page` |
 | no answer in time | does not open; keeps the forward | `did not answer HTTP; it may be a protocol that waits for the client, such as PostgreSQL or Redis` |
-| the connection closes or resets | does not open; keeps the forward | `closed the connection on an HTTP request; it likely speaks another protocol`, or, when the port declares a name, `it is declared postgresql, so it likely speaks PostgreSQL` |
+| the connection closes or resets | does not open; keeps the forward | `closed the connection on an HTTP request; it likely speaks another protocol`, or, when the port declares a name, `it is declared postgresql, so it likely speaks PostgreSQL`; a name that is no protocol gives `the port is named tempo-zipkin, and it likely speaks another protocol` |
 | nothing listens | does not open; keeps the forward | `could not connect to the forwarded port` |
 
 A protocol the port declares wins as the reported name and is marked `declared`. deck takes the most specific name the port gives:
 its `appProtocol` unless that only names a transport (`tcp`, `udp`, `tls`, `http`, `https`; `kubernetes.io/h2c` is reported as `h2c`),
-else the protocol its name carries (`tcp-postgresql` is `postgresql`, `grpc-web` is `grpc`), else the name itself unless it only
-says what the port is for (`web`, `ui`, `metrics`, `admin`, `api`). A name deck infers from the bytes is plain when the bytes prove it and `likely` when it is a
+else the protocol its name starts with when that is a known protocol word (`tcp-postgresql` is `postgresql`, `grpc-web` is
+`grpc`, `nats` is `nats`; the words are http2, h2, h2c, grpc, mongo, mongodb, mysql, redis, postgres, postgresql, pgsql, amqp,
+amqps, kafka, nats, mqtt, mqtts, ws, wss, ssh, smtp, imap, pop3, ftp, ldap, ldaps, memcached, zookeeper, rtsp, sip, dns and
+syslog). Any other name (`tempo-zipkin`, `peer-service`) claims no protocol: deck says `the port is named tempo-zipkin`. A name deck infers from the bytes is plain when the bytes prove it and `likely` when it is a
 guess. When the browser is not opened, deck keeps the forward running and prints where it answers, like `kubectl port-forward`:
 `localhost:<port>` for a port that does not speak HTTP, so `psql` or `grpcurl` can use it, and the full address for an HTTP
 answer it did not open (a binary content type). Ctrl-C stops it. The "no login is configured" line is left out when nothing is opened.
