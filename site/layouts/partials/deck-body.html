@@ -3,7 +3,7 @@
        src="assets/..." (the logo in docs/index.md, written for GitHub) served from the site root, as the
        image render hook does for Markdown images. */ -}}
 {{- $lead := "" -}}
-{{- with .Params.description }}{{ $lead = printf "<div class=\"lead\">%s</div>" (. | markdownify) }}{{ end -}}
+{{- with .Description }}{{ $lead = printf "<div class=\"lead\">%s</div>" (. | markdownify) }}{{ end -}}
 {{- $content := .Content | replaceRE `(src="?)assets/` (printf "${1}%s" ("assets/" | relURL | replaceRE `\$` "$$$$")) -}}
 {{- if findRE `^\s*<h1[^>]*>` $content -}}
   {{- $content = replaceRE `(?s)^(\s*<h1[^>]*>.*?</h1>)` (printf "${1}%s" ($lead | replaceRE `\$` "$$$$")) $content 1 -}}

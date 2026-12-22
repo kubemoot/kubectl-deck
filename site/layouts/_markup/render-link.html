@@ -22,3 +22,4 @@
   {{- end -}}
 {{- end -}}
 <a href="{{ $href | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text | safeHTML }}</a>
+{{- /* no newline after the link: it would put a space before punctuation */ -}}

@@ -3,6 +3,9 @@ title: kubectl deck
 description: "kubectl deck is a kubectl plugin with a terminal UI that lists the web dashboards a cluster runs and opens them in your browser."
 ---
 
+<!-- The tagline and the intro below repeat README.md word for word: change README.md first, then
+     here and docs/index.md. -->
+
 {{< blocks/cover image_anchor="top" height="med" color="table" >}}
 <div class="mx-auto">
   <h1 class="deck-hero-title">{{< deck-logo >}}<span class="deck-hero-name">kubectl deck</span></h1>
@@ -41,7 +44,7 @@ your Services, HTTPRoutes and Ingresses. You annotate and configure nothing to s
 
 {{% blocks/feature icon="fa-plug" title="Forwards that stay up" url="docs/usage/" url_text="Usage" %}}
 Forwards you started keep running when you switch context, until you quit. A forward with no chosen port gets
-the same local address every day.
+the same local address every day while that port is free.
 {{% /blocks/feature %}}
 
 {{% blocks/feature icon="fa-key" title="Credentials copied safely" url="docs/platforms/" url_text="Platform notes" %}}

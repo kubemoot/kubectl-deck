@@ -108,3 +108,13 @@ defaultContentLanguage = "en"
     name = "GitHub"
     weight = 30
     url = "https://github.com/kubemoot/kubectl-deck"
+
+# The documentation overview is docs/index.md, which keeps only its title in front matter so GitHub shows it
+# cleanly; its site-only settings are set here. It has its own list of pages, so Docsy's is off.
+[[cascade]]
+  linkTitle = "Documentation"
+  weight = 10
+  no_list = true
+  [cascade.target]
+    path = "/docs"
+    kind = "section"
