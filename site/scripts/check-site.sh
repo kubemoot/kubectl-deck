@@ -11,7 +11,7 @@
 #   4. every internal href and src resolves to a file in PUBLIC_DIR
 #   5. no link to kubemoot.org (deck is not part of Kubemoot) except the allowed ones
 #   6. no script is loaded from another origin
-# Exit: 0 all checks pass, 1 at least one check failed, 2 usage error.
+# Exit: 0 all checks pass, 1 at least one check failed, 2 usage error (no such directory, no docs pages).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,7 +22,9 @@ allowed_org="${ALLOWED_ORG_HREFS:-}"
 readonly TAGLINE="Every dashboard on your cluster, one keystroke away."
 readonly HOME_FILE="index.html"
 readonly SAME_ORIGIN="https://kubemoot.github.io/"
-readonly ORG_HOST_RE='https?://(www\.)?kubemoot\.org[^" <>]*'
+# A link to the Kubemoot host or a subdomain of it, with or without a scheme (not another host that merely ends in the same letters).
+readonly ORG_HOST_RE='(^|//|\.)kubemoot\.org([/:?#]|$)'
+readonly HTML_GLOB='*.html'
 # The URLs that work on the site the Jekyll build served, which the krew manifest, the README and the
 # OpenSSF entry link to. Each must keep working. The page aliases (/<page>.html) are added from docs/*.md,
 # and the three files served as they are must match docs/ byte for byte.
@@ -37,6 +39,9 @@ fail() {
 
 [[ -d "$public" ]] || { echo "check-site: no such directory: $public" >&2; exit 2; }
 [[ -d "$docs" ]] || { echo "check-site: no such docs directory: $docs" >&2; exit 2; }
+# Without a page to check, every per-page check would pass on nothing.
+compgen -G "$docs/*.md" >/dev/null || { echo "check-site: $docs has no *.md pages" >&2; exit 2; }
+public_abs="$(realpath "$public")"
 
 # page_names: the name of each docs page that has a page of its own, one per line.
 page_names() {
@@ -48,7 +53,7 @@ page_names() {
 
 check_pages() {
   local name
-  while read -r name; do
+  while IFS= read -r name; do
     [[ -f "$public/docs/$name/index.html" ]] || fail "docs/$name.md has no page at docs/$name/index.html"
   done < <(page_names)
 }
@@ -62,7 +67,7 @@ url_to_file() {
 
 check_keep_working() {
   local url name
-  while read -r name; do
+  while IFS= read -r name; do
     [[ -f "$public/$name.html" ]] || fail "the old URL /$name.html no longer resolves"
   done < <(page_names)
   for url in "${KEEP_WORKING_URLS[@]}"; do
@@ -78,9 +83,29 @@ check_tagline() {
   grep -qF "$TAGLINE" "$public/$HOME_FILE" 2>/dev/null || fail "the home page lacks the tagline: $TAGLINE"
 }
 
-# link_targets FILE: every href and src value in FILE, one per line, quotes removed (minified HTML has none).
+# html_files: every page in PUBLIC_DIR, one path per line.
+html_files() {
+  find "$public" -name "$HTML_GLOB"
+}
+
+# strip_attr: reads attribute matches (name=value, quoted or not) and prints the values.
+strip_attr() {
+  sed -E 's/^ *[a-zA-Z-]+=//; s/^"//; s/"$//'
+}
+
+# link_targets FILE: every href and src value in FILE, one per line (minified HTML has no quotes).
 link_targets() {
-  grep -oE '(href|src)=("[^"]*"|[^ >]+)' "$1" | sed -E 's/^(href|src)=//; s/^"//; s/"$//' || true
+  grep -oE '(href|src)=("[^"]*"|[^ >]+)' "$1" | strip_attr || true
+}
+
+# script_srcs FILE: the src of every script tag in FILE that names a host (http, https or //).
+script_srcs() {
+  grep -oE '<script[^>]*>' "$1" | grep -oE ' src=("[^"]*"|[^ >]+)' | strip_attr | grep -E '^(https?:)?//' || true
+}
+
+# pct_decode STRING: STRING with its %XX escapes decoded, so a link to "my%20page" finds "my page".
+pct_decode() {
+  printf '%b' "${1//%/\\x}"
 }
 
 # is_external TARGET: succeeds for a link that leaves the site or needs no file.
@@ -88,52 +113,70 @@ is_external() {
   [[ "$1" =~ ^([a-zA-Z][a-zA-Z0-9+.-]*:|//|#|$) ]]
 }
 
-# resolve_target FILE TARGET: prints the path in PUBLIC_DIR that TARGET (found in FILE) points at; returns 1
-# for an absolute path outside the base path, which the published site does not serve.
+# resolve_target FILE TARGET: prints the path in PUBLIC_DIR that TARGET (found in FILE) points at.
+# Returns 1 for an absolute path outside the base path, which the published site does not serve, and
+# 2 for a path that leaves PUBLIC_DIR (a ../ escape).
 resolve_target() {
-  local file="$1" target="${2%%[#?]*}" path
+  local file="$1" target path
+  target="$(pct_decode "${2%%[#?]*}")"
   if [[ "$target" == /* ]]; then
     [[ "$target" == "$base"* ]] || return 1
-    path="$public/${target#"$base"}"
+    path="$(realpath -m "$public/${target#"$base"}")"
   else
     path="$(realpath -m "$(dirname "$file")/$target")"
   fi
-  [[ -d "$path" ]] && path="$path/$HOME_FILE"
+  [[ "$path" == "$public_abs" || "$path" == "$public_abs"/* ]] || return 2
+  if [[ -d "$path" ]]; then
+    path="$path/$HOME_FILE"
+  fi
   echo "$path"
 }
 
 check_one_target() {
-  local file="$1" target="$2" path
+  local file="$1" target="$2" path rc=0 where="${1#"$public"/}"
   is_external "$target" && return 0
-  path="$(resolve_target "$file" "$target")" || { fail "${file#"$public"/}: $target is outside the base path $base"; return 0; }
-  [[ -f "$path" ]] || fail "${file#"$public"/}: $target resolves to no file"
+  path="$(resolve_target "$file" "$target")" || rc=$?
+  case "$rc" in
+    1) fail "$where: $target is outside the base path $base" ;;
+    2) fail "$where: $target leaves the public directory" ;;
+    *) [[ -f "$path" ]] || fail "$where: $target resolves to no file" ;;
+  esac
 }
 
 check_internal_links() {
   local file target
-  while read -r file; do
-    while read -r target; do
+  while IFS= read -r file; do
+    while IFS= read -r target; do
       [[ -n "$target" ]] && check_one_target "$file" "$target"
     done < <(link_targets "$file" | sort -u)
-  done < <(find "$public" -name '*.html')
+  done < <(html_files)
+}
+
+# org_links FILE: every href and src in FILE that points at the Kubemoot host or a subdomain of it.
+# Text that only holds the name (the deck.kubemoot.org/forward annotation keys) is not a link.
+org_links() {
+  local target
+  while IFS= read -r target; do
+    [[ "$target" =~ $ORG_HOST_RE ]] && echo "$target"
+  done < <(link_targets "$1" | sort -u)
 }
 
 check_no_kubemoot_org() {
   local file url
-  while read -r file; do
-    while read -r url; do
-      [[ -z "$url" || " $allowed_org " == *" $url "* ]] || fail "${file#"$public"/}: links to $url (deck is not part of Kubemoot)"
-    done < <(grep -oE "$ORG_HOST_RE" "$file" | sort -u || true)
-  done < <(find "$public" -name '*.html')
+  while IFS= read -r file; do
+    while IFS= read -r url; do
+      [[ " $allowed_org " == *" $url "* ]] || fail "${file#"$public"/}: links to $url (deck is not part of Kubemoot)"
+    done < <(org_links "$file")
+  done < <(html_files)
 }
 
 check_scripts_same_origin() {
   local file src
-  while read -r file; do
-    while read -r src; do
+  while IFS= read -r file; do
+    while IFS= read -r src; do
       [[ "$src" == "$SAME_ORIGIN"* ]] || fail "${file#"$public"/}: loads a script from another origin: $src"
-    done < <(grep -oE '<script[^>]*>' "$file" | grep -oE ' src=("[^"]*"|[^ >]+)' | sed -E 's/^ src=//; s/^"//; s/"$//' | grep -E '^(https?:)?//' || true)
-  done < <(find "$public" -name '*.html')
+    done < <(script_srcs "$file")
+  done < <(html_files)
 }
 
 check_pages
