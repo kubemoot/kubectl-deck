@@ -126,7 +126,7 @@ A plain name is looked up in this order, and the first step that finds something
    forwarded port and a Service deck already lists. A plain name never tries a workload or a Pod.
 
 With `--page`, the name is matched only against that page's entries and no Service is tried. When nothing is found deck says
-`no entry named "foo", and no Service "foo" in namespace "bar"`. `--port` and `--path` are accepted when the name resolves
+`no entry named "foo", and no Service "foo" in namespace "bar"`. When other namespaces you may list have a Service of that name, the message, here and for `svc/<name>`, adds `; found in: nats (use -n nats)`, naming at most three. `--port` and `--path` are accepted when the name resolves
 to a Service, and are errors when it resolves to an entry.
 
 ```sh
