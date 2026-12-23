@@ -158,7 +158,7 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 	e := plan.e
 	res, err := s.OpenGated(ctx, e, plan.gate)
 	if err != nil {
-		explainNotReady(ctx, cmd.ErrOrStderr(), s, e)
+		explainNotReady(ctx, cmd.ErrOrStderr(), s, e, err)
 		return err
 	}
 	errOut := cmd.ErrOrStderr()

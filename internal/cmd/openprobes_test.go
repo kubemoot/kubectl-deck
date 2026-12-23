@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/session"
 )
 
 const probeMessage = "Readiness probe failed: HTTP probe failed with statuscode: 503"
@@ -65,8 +67,18 @@ func apiForward() entry.Entry {
 func TestAFailedForwardOpenSaysWhyNoPodIsReady(t *testing.T) {
 	c := probeSession(t, unreadyAPI(true), apiForward())
 	var out bytes.Buffer
-	explainNotReady(context.Background(), &out, c.s, apiForward())
+	explainNotReady(context.Background(), &out, c.s, apiForward(), session.NoReadyPodError{})
 	if !strings.Contains(out.String(), "0 of 1 pods ready: "+probeMessage) {
+		t.Fatalf("%q", out.String())
+	}
+}
+
+func TestOtherOpenFailuresGetNoReadinessLine(t *testing.T) {
+	c := probeSession(t, unreadyAPI(true), apiForward())
+	var out bytes.Buffer
+	explainNotReady(context.Background(), &out, c.s, apiForward(), errors.New("another deck holds this forward but its port does not answer"))
+	explainNotReady(context.Background(), &out, c.s, apiForward(), nil)
+	if out.Len() != 0 {
 		t.Fatalf("%q", out.String())
 	}
 }
@@ -80,9 +92,20 @@ func TestTheReadinessLineIsSilentWhenAPodIsReadyTheEntryIsNotAForwardOrTheCluste
 	}
 	for name, e := range cases {
 		var out bytes.Buffer
-		explainNotReady(context.Background(), &out, c.s, e)
+		explainNotReady(context.Background(), &out, c.s, e, session.NoReadyPodError{})
 		if out.Len() != 0 {
 			t.Errorf("%s: %q", name, out.String())
 		}
+	}
+}
+
+func TestOpenAPodThatIsNotReadyPrintsTheReadinessLineToo(t *testing.T) {
+	h, _ := resourceHarness(t, nsApps, []runtime.Object{apiPod(podReady1, corev1.PodRunning, false)})
+	err := h.run(t, openVerb, "pod/"+podReady1)
+	if err == nil || !strings.Contains(err.Error(), "not running and ready") {
+		t.Fatalf("%v", err)
+	}
+	if !strings.Contains(h.errOut.String(), "0 of 1 pods ready: pod api-1 ") {
+		t.Fatalf("%s", h.errOut.String())
 	}
 }

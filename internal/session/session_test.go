@@ -748,3 +748,27 @@ func TestAGateThatOpensKeepsTheNoLoginLineAndMayChangeTheAddress(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+func TestAForwardWaitingForAReadyPodEndsWithTheNoReadyPodErrorAndTheUsualText(t *testing.T) {
+	r := newRig(t)
+	r.fw.handle.status = forward.Status{State: forward.Reconnecting, Reason: forward.ReasonNoReadyPod}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := awaitUp(ctx, r.fw.handle)
+	var notReady NoReadyPodError
+	if !errors.As(err, &notReady) || !errors.Is(err, context.Canceled) || err.Error() != "the forward did not come up: context canceled" {
+		t.Fatalf("%T %v", err, err)
+	}
+}
+
+func TestAForwardThatDidNotWaitForAPodEndsWithAnOrdinaryError(t *testing.T) {
+	r := newRig(t)
+	r.fw.handle.status = forward.Status{State: forward.Reconnecting, Reason: "the connection to pod g-0 ended: connection reset"}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := awaitUp(ctx, r.fw.handle)
+	var notReady NoReadyPodError
+	if err == nil || errors.As(err, &notReady) {
+		t.Fatalf("%T %v", err, err)
+	}
+}

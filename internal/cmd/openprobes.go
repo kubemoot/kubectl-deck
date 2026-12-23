@@ -16,12 +16,13 @@ import (
 // readinessTimeout is the safety net on the one read that explains a failed open.
 const readinessTimeout = 10 * time.Second
 
-// explainNotReady prints one line saying why no pod is ready, when an open of a forward failed and none is: the cluster's
-// own record, such as "0 of 3 pods ready: Readiness probe failed: HTTP probe failed with statuscode: 503 (event 2m ago)".
-// It says nothing when a pod is ready, when the entry is not a forward, or when the cluster cannot be read: the open's own
-// error stands alone then.
-func explainNotReady(ctx context.Context, w io.Writer, s *session.Session, e entry.Entry) {
-	if e.Kind == entry.KindForward {
+// explainNotReady prints one line saying why no pod is ready, when the open of a forward failed because it waited for a
+// ready pod and none came: the cluster's own record, such as "0 of 3 pods ready: Readiness probe failed: HTTP probe failed
+// with statuscode: 503 (event 2m ago)". It says nothing for any other failure, when a pod is ready, when the entry is not a
+// forward, or when the cluster cannot be read: the open's own error stands alone then.
+func explainNotReady(ctx context.Context, w io.Writer, s *session.Session, e entry.Entry, openErr error) {
+	var waited session.NoReadyPodError
+	if e.Kind == entry.KindForward && errors.As(openErr, &waited) {
 		sayNotReady(ctx, w, s, sourceOf(e))
 	}
 }
