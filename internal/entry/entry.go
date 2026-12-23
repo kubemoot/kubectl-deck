@@ -159,6 +159,8 @@ type Entry struct {
 	Pod string `json:"-"`
 	// Of is the workload (deploy/web) an ad hoc forward's selector target was built from; set only with Pod.
 	Of string `json:"-"`
+	// As is the target as the person wrote it (deploy/web) when Target is the selector it stands for.
+	As string `json:"-"`
 }
 
 // Override changes a discovered entry, found by its discovered name.

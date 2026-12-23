@@ -125,13 +125,13 @@ func TestListForwardsJSONHasAStableSchema(t *testing.T) {
 // checkForwardKeys says the object has exactly the ten keys of the schema.
 func checkForwardKeys(t *testing.T, row map[string]any) {
 	t.Helper()
-	for _, k := range []string{"entry", "context", "namespace", "target", "remotePort", "localPort", "holder", "pid", "terminal", "started"} {
+	for _, k := range []string{"entry", "context", "namespace", "target", "remotePort", "localPort", "holder", "pid", "terminal", "started", "pod"} {
 		if _, ok := row[k]; !ok {
 			t.Errorf("the key %q is always present", k)
 		}
 	}
-	if len(row) != 10 {
-		t.Errorf("the schema has ten keys: %v", row)
+	if len(row) != 11 {
+		t.Errorf("the schema has eleven keys: %v", row)
 	}
 }
 

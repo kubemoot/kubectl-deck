@@ -85,17 +85,18 @@ func (s *Session) restart(ctx context.Context, c Connection, e entry.Entry, key 
 		h.Stop()
 		return err
 	}
+	moved := &started{handle: h, held: old.held, cluster: old.cluster, note: old.note, pod: pod, info: old.info}
 	s.mu.Lock()
 	placed := s.running[key.Name()] == old
 	if placed {
-		s.running[key.Name()] = &started{handle: h, held: old.held, cluster: old.cluster, note: old.note, pod: pod}
+		s.running[key.Name()] = moved
 	}
 	s.mu.Unlock()
 	if !placed {
 		h.Stop() // the forward was stopped while this one started: nothing holds the new one
 		return errors.New("the forward was stopped while it was being moved")
 	}
-	safego.Go(func() { s.pump(h) })
+	safego.Go(func() { s.pump(moved) })
 	return nil
 }
 

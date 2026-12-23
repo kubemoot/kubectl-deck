@@ -277,6 +277,9 @@ func reportOpen(w interface{ Write([]byte) (int, error) }, res session.Opened) {
 	} else if words := proxiedWords(res, ""); words != "" && !res.NotOpened {
 		_, _ = fmt.Fprintln(w, "the page is served "+words)
 	}
+	if res.Pod != "" {
+		_, _ = fmt.Fprintln(w, "forwarding to pod "+sanitize.Line(res.Pod))
+	}
 	if res.PortNote != "" {
 		_, _ = fmt.Fprintln(w, res.PortNote)
 	}
