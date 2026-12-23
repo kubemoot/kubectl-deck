@@ -97,7 +97,7 @@ func TestAStaleRecordIsCountedAndNeverListedAsUp(t *testing.T) {
 	if err := os.MkdirAll(r.s.Locks.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(stem+".json", []byte(`{"pid":`+strconv.Itoa(os.Getpid())+`,"localPort":`+strconv.Itoa(answering(t))+`}`), 0o600); err != nil {
+	if err := os.WriteFile(stem+".json", []byte(`{"pid":`+strconv.Itoa(gonePid)+`,"localPort":`+strconv.Itoa(answering(t))+`}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(stem+".lock", nil, 0o600); err != nil {

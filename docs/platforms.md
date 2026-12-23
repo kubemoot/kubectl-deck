@@ -75,7 +75,7 @@ deck never uses the name itself: its checks dial `127.0.0.1` or `::1`. For a por
 
 A forward is recorded in `$XDG_RUNTIME_DIR/kubectl-deck/` when that is set, and otherwise in a private folder under
 the temporary directory, `kubectl-deck-<uid>`, mode `0700`. The record is protected by an operating system file
-lock, so a record whose deck is gone is recognised as stale and removed. `kubectl deck list --forwards` and the `f` panel read these records without changing them: a record whose lock nobody holds is shown as stale, never as a forward that is up. Each record holds the pid, the entry, the context and a name for the terminal (a tmux pane, a screen or Windows Terminal session, or the terminal device on Linux).
+lock, so a record whose deck is gone is recognised as stale and removed. `kubectl deck list --forwards` and the `f` panel and the menu read these records without changing them or trying a lock: a record whose process is gone is shown as stale, never as a forward that is up. A process id that the system has given to another process, with the port answering, reads as up there; opening and stopping a forward go by the lock. Each record holds the pid, the entry, the context and a name for the terminal (a tmux pane, a screen or Windows Terminal session, or the terminal device on Linux).
 
 ## What deck can see of a busy port
 

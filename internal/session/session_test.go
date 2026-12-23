@@ -84,6 +84,11 @@ type rig struct {
 	dir string
 }
 
+// alivePids counts every pid as a running process but the one no system gives, so a test can name the deck it likes.
+func alivePids(pid int) bool { return pid != gonePid }
+
+const gonePid = 1 << 30
+
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	dir := t.TempDir()
@@ -94,7 +99,7 @@ func newRig(t *testing.T) *rig {
 		Store:     config.Store{Path: filepath.Join(dir, "settings.json")},
 		Discover:  func(context.Context, discovery.Request) discovery.Result { return discovery.Result{} },
 		Forwarder: r.fw,
-		Locks:     lock.Store{Dir: filepath.Join(dir, "run")},
+		Locks:     lock.Store{Dir: filepath.Join(dir, "run"), Alive: alivePids},
 		Auth:      func(entry.Entry) auth.Authenticator { return r.au },
 		Browser:   r.br,
 	}

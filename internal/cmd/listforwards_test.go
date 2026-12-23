@@ -22,7 +22,9 @@ func forwardsHarness(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t)
 	dir := filepath.Join(h.dir, "run")
-	store := lock.Store{Dir: dir}
+	// The made-up pids are running decks; the stale record's deck is gone.
+	const gone = 1 << 30
+	store := lock.Store{Dir: dir, Alive: func(pid int) bool { return pid != gone }}
 	h.app.liveSession = func() *session.Session { return &session.Session{Locks: store, Terminal: thisTerminalName} }
 	port := func() int {
 		l, err := loopback.ListenFree()
@@ -47,7 +49,7 @@ func forwardsHarness(t *testing.T) *harness {
 		t.Cleanup(held.Release)
 	}
 	dead := lock.Key{Cluster: "c", Namespace: "x", Target: "svc/dead", RemotePort: "80"}
-	if err := os.WriteFile(filepath.Join(dir, dead.Name()+".json"), []byte(`{"pid":`+strconv.Itoa(os.Getpid())+`,"localPort":1}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, dead.Name()+".json"), []byte(`{"pid":`+strconv.Itoa(gone)+`,"localPort":1}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, dead.Name()+".lock"), nil, 0o600); err != nil {
