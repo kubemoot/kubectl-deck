@@ -29,10 +29,6 @@ func TestDiscardKeepsTheRecordOfARunningDeck(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(s.Dir, stem+infoExt)); err != nil {
 		t.Fatal(err)
 	}
-	s.Forget(stem)
-	if _, err := os.Stat(filepath.Join(s.Dir, stem+infoExt)); err == nil {
-		t.Fatal("Forget removes it whatever holds the lock")
-	}
 }
 
 func TestDiscardRemovesTheRecordNobodyHolds(t *testing.T) {
@@ -63,8 +59,18 @@ func TestANameThatIsNoStemTouchesNothing(t *testing.T) {
 	if s.Running("keep") || s.Discard("keep") {
 		t.Fatal("not a stem")
 	}
-	s.Forget("keep")
 	if _, err := os.Stat(other); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAlsoHeldAreTheOtherRecordsOfTheSameDecks(t *testing.T) {
+	record := func(stem string, pid int, state RecordState) Record {
+		return Record{Info: Info{PID: pid}, Stem: stem, State: state}
+	}
+	all := []Record{record("a", 1, Up), record("b", 1, Starting), record("c", 1, Stale), record("d", 2, Up), record("e", 3, Up)}
+	got := AlsoHeld(all, []Record{all[0], record("x", 3, Stale)})
+	if len(got) != 1 || got[0].Stem != "b" {
+		t.Fatalf("%+v", got)
 	}
 }

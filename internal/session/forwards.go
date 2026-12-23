@@ -29,6 +29,8 @@ type Forwards struct {
 	Up       []LiveForward
 	Stale    int
 	Starting int
+	// All are every record that was read, whatever its state.
+	All []lock.Record
 }
 
 // LiveForwards reads the lock records of every terminal. It changes nothing and tries no lock (lock.Store.Peek).
@@ -41,7 +43,8 @@ func (s *Session) LiveForwards(ctx context.Context) Forwards {
 	s.mu.Unlock()
 	self := os.Getpid()
 	var out Forwards
-	for _, r := range s.Locks.Peek(ctx) {
+	out.All = s.Locks.Peek(ctx)
+	for _, r := range out.All {
 		switch r.State {
 		case lock.Stale:
 			out.Stale++

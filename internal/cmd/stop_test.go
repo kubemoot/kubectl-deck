@@ -197,7 +197,7 @@ func TestAStaleRecordIsRemovedAndSaidAndNothingIsSignalled(t *testing.T) {
 	h := r.forward(t, lock.Info{PID: 11, LocalPort: 24001, Namespace: "mon", Target: "svc/grafana", Entry: "Grafana"})
 	records := r.locks.List(context.Background())
 	h.Release()
-	results := r.app.stopperFor(r.locks).Stop(context.Background(), records)
+	results := r.app.newStopper(r.locks).Stop(context.Background(), records)
 	if err := reportStops(io.Discard, results); err != nil {
 		t.Fatal(err)
 	}
@@ -238,21 +238,19 @@ func TestTheOverlayStopsAnotherDecksForward(t *testing.T) {
 	r := newStopRig(t)
 	r.three(t)
 	c := &controller{s: &session.Session{Locks: r.locks}, newStopper: r.app.newStopper}
-	id := r.locks.List(context.Background())[0].Stem
-	text, err := c.StopOtherForward(context.Background(), id)
-	if err != nil || !strings.HasPrefix(text, "stopped ") {
+	stop := func(rec lock.Record) (string, error) {
+		return c.StopOtherForward(context.Background(), rec.Stem, rec.PID, rec.LocalPort)
+	}
+	first := r.locks.List(context.Background())[0]
+	if text, err := stop(first); err != nil || !strings.HasPrefix(text, "stopped ") {
 		t.Fatalf("%q %v", text, err)
 	}
-	if _, err := c.StopOtherForward(context.Background(), id); err == nil || !strings.Contains(err.Error(), "no longer up") {
+	if _, err := stop(first); err == nil || !strings.Contains(err.Error(), "no longer up") {
 		t.Fatalf("%v", err)
 	}
 	r.deaf = true
-	id = r.locks.List(context.Background())[0].Stem
-	if _, err := c.StopOtherForward(context.Background(), id); err == nil || !strings.Contains(err.Error(), "not stopped") {
+	if _, err := stop(r.locks.List(context.Background())[0]); err == nil || !strings.Contains(err.Error(), "not stopped") {
 		t.Fatalf("%v", err)
-	}
-	if c.LiveForwards(context.Background()).Up != nil && len(r.signalled) != 1 {
-		t.Fatalf("%v", r.signalled)
 	}
 }
 
@@ -280,5 +278,69 @@ func TestAnOpenThatWasToldToTerminateSaysSo(t *testing.T) {
 	}
 	if !strings.Contains(h.errOut.String(), stoppedMessage) {
 		t.Fatalf("%q", h.errOut.String())
+	}
+}
+
+// swapping answers yes after the deck that was listed ended and another took its place.
+type swapping struct {
+	swap func()
+	done bool
+}
+
+func (s *swapping) Read(p []byte) (int, error) {
+	if s.done {
+		return 0, io.EOF
+	}
+	s.done = true
+	s.swap()
+	return copy(p, "y\n"), nil
+}
+
+func TestADeckThatTookTheForwardWhileStopAskedIsNotSignalled(t *testing.T) {
+	r := newStopRig(t)
+	info := lock.Info{PID: 11, LocalPort: 24001, Namespace: "mon", Target: "svc/grafana", Entry: "Grafana"}
+	first := r.forward(t, info)
+	in := &swapping{swap: func() {
+		first.Release()
+		info.PID = 13
+		r.forward(t, info)
+	}}
+	root := newRoot(r.app, Streams{In: in, Out: r.out, Err: r.errOut})
+	root.SetArgs([]string{"stop", "Grafana"})
+	err := root.ExecuteContext(context.Background())
+	if err == nil || len(r.signalled) != 0 || r.left() != 1 || !strings.Contains(r.out.String(), "changed since it was read") {
+		t.Fatalf("%v %v %s", err, r.signalled, r.out.String())
+	}
+}
+
+func TestThePanelRefusesADeckThatTookTheForwardAfterItsQuestion(t *testing.T) {
+	r := newStopRig(t)
+	info := lock.Info{PID: 11, LocalPort: 24001, Namespace: "mon", Target: "svc/grafana", Entry: "Grafana"}
+	first := r.forward(t, info)
+	id := r.locks.List(context.Background())[0].Stem
+	first.Release()
+	info.PID = 13
+	r.forward(t, info)
+	c := &controller{s: &session.Session{Locks: r.locks}, newStopper: r.app.newStopper}
+	_, err := c.StopOtherForward(context.Background(), id, 11, 24001)
+	if err == nil || !strings.Contains(err.Error(), "another deck holds that forward now") || len(r.signalled) != 0 || r.left() != 1 {
+		t.Fatalf("%v %v", err, r.signalled)
+	}
+}
+
+func TestThePanelListsWhatStopsWithAForwardAndSaysHowMuchWent(t *testing.T) {
+	r := newStopRig(t)
+	r.forward(t, lock.Info{PID: 11, LocalPort: 24001, Namespace: "mon", Target: "svc/grafana", Entry: "Grafana"})
+	r.forward(t, lock.Info{PID: 11, Namespace: "mon", Target: "svc/loki", Entry: "Loki"})
+	c := &controller{s: &session.Session{Locks: r.locks}, newStopper: r.app.newStopper}
+	id := r.locks.List(context.Background())[0].Stem
+	for _, rec := range r.locks.List(context.Background()) {
+		if rec.LocalPort > 0 {
+			id = rec.Stem
+		}
+	}
+	text, err := c.StopOtherForward(context.Background(), id, 11, 24001)
+	if err != nil || !strings.Contains(text, "and 1 more its deck held") || r.left() != 0 {
+		t.Fatalf("%q %v", text, err)
 	}
 }

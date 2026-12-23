@@ -22,6 +22,8 @@ const (
 	stopYesFlag = "yes"
 	// maxConfirm bounds the answer read from standard input.
 	maxConfirm = 16
+	// confirmWord is the long form of the yes the question takes.
+	confirmWord = "yes"
 	// noStopTerminal is why stop does not run with nobody to ask.
 	noStopTerminal = "kubectl deck stop asks to confirm; with no terminal, pass --yes"
 )
@@ -37,8 +39,8 @@ match to a namespace, and is needed when the name matches forwards in more than 
 of that context. No call goes to the cluster.
 
 deck asks before it stops anything; --yes answers for a script, and with no terminal and no --yes it refuses. It signals
-only a process it has verified: the record's lock is held, the process runs kubectl-deck and it listens on the record's
-port. A record that fails because no deck is behind it is removed, and nothing is signalled. A deck that is signalled stops
+only a process it has verified: the record's lock is held, the process runs kubectl-deck and it listens on the port of
+one of its records. A record whose lock no deck holds is removed, and nothing is signalled. A deck that is signalled stops
 all its forwards and exits (a menu says why in its terminal), and the confirmation names the others that stop with it.
 On Windows the process is ended at once.`,
 		Example: `  kubectl deck stop grafana
@@ -80,14 +82,6 @@ func (a *app) completeForwards(cmd *cobra.Command) []string {
 	return names
 }
 
-// stopperFor is the stopper of the records in the folder.
-func (a *app) stopperFor(locks lock.Store) stopper.Stopper {
-	if a.newStopper != nil {
-		return a.newStopper(locks)
-	}
-	return stopper.New(locks)
-}
-
 // runStop stops the forwards the name matches, or all of them when the name is empty.
 func (a *app) runStop(cmd *cobra.Command, name string, yes bool) error {
 	ctx := cmd.Context()
@@ -105,7 +99,7 @@ func (a *app) runStop(cmd *cobra.Command, name string, yes bool) error {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "nothing was stopped")
 		return nil
 	}
-	return reportStops(cmd.OutOrStdout(), a.stopperFor(locks).Stop(ctx, chosen))
+	return reportStops(cmd.OutOrStdout(), a.newStopper(locks).Stop(ctx, chosen))
 }
 
 // chooseForwards are the records the name means: all of them for an empty name, else those of the entry of that name,
@@ -189,7 +183,7 @@ func confirmStop(in io.Reader, w io.Writer, chosen, all []lock.Record) bool {
 	for _, r := range live {
 		_, _ = fmt.Fprintln(w, "  "+sanitize.Line(recordWords(r)))
 	}
-	if others := alsoStopped(chosen, all); len(others) > 0 {
+	if others := lock.AlsoHeld(all, chosen); len(others) > 0 {
 		_, _ = fmt.Fprintln(w, "The same deck also holds these, which stop with it:")
 		for _, r := range others {
 			_, _ = fmt.Fprintln(w, "  "+sanitize.Line(recordWords(r)))
@@ -205,16 +199,7 @@ func confirmStop(in io.Reader, w io.Writer, chosen, all []lock.Record) bool {
 
 func isYes(answer string) bool {
 	a := strings.ToLower(strings.TrimSpace(answer))
-	return a == "y" || a == stopYesFlag
-}
-
-// alsoStopped are the live forwards that are not chosen and are held by a deck a chosen one names.
-func alsoStopped(chosen, all []lock.Record) []lock.Record {
-	stems, pids := map[string]bool{}, map[int]bool{}
-	for _, r := range chosen {
-		stems[r.Stem], pids[r.PID] = true, pids[r.PID] || r.State != lock.Stale
-	}
-	return keepRecords(all, func(r lock.Record) bool { return r.State != lock.Stale && pids[r.PID] && !stems[r.Stem] })
+	return a == "y" || a == confirmWord
 }
 
 // stopWords says what happened to one forward.

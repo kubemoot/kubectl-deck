@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/kubemoot/kubectl-deck/internal/lock"
@@ -16,6 +17,7 @@ func (c *controller) LiveForwards(ctx context.Context) tui.ForwardList {
 	out := tui.ForwardList{Notes: list.Notes(), Up: make([]tui.ForwardLine, len(list.Up))}
 	for i, f := range list.Up {
 		out.Up[i] = newForwardView(f).line()
+		out.Up[i].StopsWith = len(lock.AlsoHeld(list.All, []lock.Record{f.Record}))
 	}
 	return out
 }
@@ -28,22 +30,29 @@ func (c *controller) StopForward(id string) (string, error) {
 	return "forward stopped", nil
 }
 
-// StopOtherForward stops the forward with the id, which another deck holds, after the person said yes in the panel.
-func (c *controller) StopOtherForward(ctx context.Context, id string) (string, error) {
+// StopOtherForward stops the forward with the id, which another deck holds, after the person said yes in the panel to the
+// deck with the pid and port.
+func (c *controller) StopOtherForward(ctx context.Context, id string, pid, port int) (string, error) {
 	records := c.s.Locks.List(ctx)
 	i := slices.IndexFunc(records, func(r lock.Record) bool { return r.Stem == id })
 	if i < 0 {
 		return "", errors.New("that forward is no longer up")
 	}
-	var s stopper.Stopper
-	if c.newStopper != nil {
-		s = c.newStopper(c.s.Locks)
-	} else {
-		s = stopper.New(c.s.Locks)
+	if records[i].PID != pid || records[i].LocalPort != port {
+		return "", errors.New("another deck holds that forward now, so nothing was stopped; press s again")
 	}
-	result := s.Stop(ctx, records[i:i+1])[0]
-	if result.Outcome == stopper.NotStopped {
-		return "", errors.New(stopWords(result))
+	return stopSummary(c.newStopper(c.s.Locks).Stop(ctx, records[i:i+1]))
+}
+
+// stopSummary is the panel's one line for the stop of a forward and of what its deck held with it; the first forward left
+// running is the error.
+func stopSummary(results []stopper.Result) (string, error) {
+	if i := slices.IndexFunc(results, func(r stopper.Result) bool { return r.Outcome == stopper.NotStopped }); i >= 0 {
+		return "", errors.New(stopWords(results[i]))
 	}
-	return stopWords(result), nil
+	text := stopWords(results[0])
+	if more := len(results) - 1; more > 0 {
+		text += fmt.Sprintf(" (and %d more its deck held)", more)
+	}
+	return text, nil
 }

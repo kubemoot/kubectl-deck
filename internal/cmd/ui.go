@@ -35,7 +35,7 @@ type uiConfig struct {
 	Routes func(pin *cluster.Pinned) *routes.Book
 	// Public looks at the address of a public route; the zero value is the real look.
 	Public portcheck.Inspector
-	// Stopper builds what stops a forward another deck holds; nil uses this machine.
+	// Stopper builds what stops a forward another deck holds.
 	Stopper func(locks lock.Store) stopper.Stopper
 }
 

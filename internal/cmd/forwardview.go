@@ -75,7 +75,7 @@ func (v forwardView) holderCell() string {
 }
 
 func (v forwardView) line() tui.ForwardLine {
-	return tui.ForwardLine{Entry: v.Entry, Target: v.where(), Context: v.Context, LocalPort: v.Port, Holder: v.Holder, Detail: v.detail(), Started: v.Started, Stoppable: v.Stoppable, PID: v.PID, ID: v.ID}
+	return tui.ForwardLine{Entry: v.Entry, Target: v.where(), Context: v.Context, LocalPort: v.Port, Holder: v.Holder, Detail: v.detail(), Started: v.Started, Stoppable: v.Stoppable, ThisTerminal: v.Holder == holderThisTerminal, PID: v.PID, ID: v.ID}
 }
 
 func (v forwardView) json() forwardJSON {

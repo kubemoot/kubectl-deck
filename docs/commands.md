@@ -302,11 +302,12 @@ other forwards. On Windows the process is ended (there is no polite signal for a
 the record.
 
 Before it signals, deck checks that the recorded process is alive, is kubectl-deck (its executable or command line, or
-its image name on Windows) and listens on the recorded port. A record whose lock is free, whose process is gone or whose
-process id now belongs to another program is stale: deck removes it, says so and signals nothing. A process that cannot
-be checked, or that holds the record but does not listen (a forward that is starting or reconnecting), is left alone and
-its record kept. The command then waits until the record and the listener are gone, and says when they are not after 10
-seconds. It exits non-zero when a forward is not stopped.
+its image name on Windows) and listens on the port of one of its records. A record whose lock no deck holds is stale:
+deck removes it, says so and signals nothing. A record whose lock is held is never removed: when its process cannot be
+opened or checked, runs under another name (a renamed or wrapped program) or listens on none of its ports, deck leaves
+it and says why. It also leaves a forward whose record changed after you were asked. Once the deck is verified, the
+command covers all its forwards, the starting ones included, waits until their records and listeners are gone, and says
+when they are not after 10 seconds. It exits non-zero when a forward is not stopped.
 
 ## `kubectl deck routes <svc/name | entry>`
 

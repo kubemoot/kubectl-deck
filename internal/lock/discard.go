@@ -27,10 +27,21 @@ func (s Store) Discard(stem string) bool {
 	return os.Remove(filepath.Join(s.Dir, stem+infoExt)) == nil
 }
 
-// Forget removes a record whatever holds its lock: for a record whose process id is not a deck, which the holder of the
-// lock did not write or rewrites.
-func (s Store) Forget(stem string) {
-	if isStem(stem) {
-		_ = os.Remove(filepath.Join(s.Dir, stem+infoExt))
+// AlsoHeld are the records, among all of them, that the decks of the chosen records hold besides the chosen ones: those
+// that stop with them, the starting ones included. A stale record names no deck.
+func AlsoHeld(all, chosen []Record) []Record {
+	stems, pids := map[string]bool{}, map[int]bool{}
+	for _, r := range chosen {
+		stems[r.Stem] = true
+		if r.State != Stale {
+			pids[r.PID] = true
+		}
 	}
+	var out []Record
+	for _, r := range all {
+		if r.State != Stale && pids[r.PID] && !stems[r.Stem] {
+			out = append(out, r)
+		}
+	}
+	return out
 }
