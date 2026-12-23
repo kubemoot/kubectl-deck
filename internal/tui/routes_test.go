@@ -67,13 +67,15 @@ func TestEnterOpensTheEntryAndPOpensTheForwardOfAForwardedEntry(t *testing.T) {
 	}
 }
 
-func TestPOpensALinkTheWayEnterDoes(t *testing.T) {
+func TestPOnALinkOpensNothingAndSaysThereIsNoForward(t *testing.T) {
 	m, c := routeModel(t)
 	m, _ = press(m, "j")
-	_, cmd := press(m, "p")
-	cmd()
-	if len(c.forwarded) != 0 || len(c.opened) != 1 || c.opened[0] != 1 {
-		t.Fatalf("opened %v forwarded %v", c.opened, c.forwarded)
+	m, cmd := press(m, "p")
+	if cmd != nil && m.busy {
+		t.Fatal("nothing is opening")
+	}
+	if len(c.forwarded) != 0 || len(c.opened) != 0 || !strings.Contains(m.message, "is a link, not a Service, so there is no forward") {
+		t.Fatalf("opened %v forwarded %v message %q", c.opened, c.forwarded, m.message)
 	}
 }
 

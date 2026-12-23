@@ -131,8 +131,10 @@ func (m Model) reportKey(k string) (tea.Model, tea.Cmd) {
 func (m Model) reportLines() []string {
 	w := max(m.width-4, minModalWidth)
 	lines := []string{"", m.th.group.Render("  Report to the kubectl deck repository"), ""}
-	for _, l := range strings.Split(ansi.Wrap(sanitize.Clean(m.reporting.text), w, ""), "\n") {
-		lines = append(lines, "  "+l)
+	for _, field := range strings.Split(strings.TrimRight(m.reporting.text, "\n"), "\n") {
+		for _, l := range strings.Split(ansi.Wrap(sanitize.Clean(field), w, ""), "\n") {
+			lines = append(lines, "  "+l)
+		}
 	}
 	lines = append(lines, m.th.dim.Render("  Nothing is sent by deck: you read the form and submit it on GitHub."), "",
 		"  "+m.th.key.Render("y")+m.th.dim.Render(" open in browser    ")+m.th.key.Render("n")+m.th.dim.Render(" or ")+m.th.key.Render("esc")+m.th.dim.Render(" cancel"))

@@ -11,7 +11,9 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/execx"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/menu"
 	"github.com/kubemoot/kubectl-deck/internal/resource"
+	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 )
 
@@ -219,6 +221,9 @@ func (a *app) targetPlan(ctx context.Context, cmd *cobra.Command, s *session.Ses
 	if a.resPort != "" || a.resPath != "" {
 		return openPlan{}, errors.New("--port and --path apply only to a kind/name argument such as svc/grafana")
 	}
+	if a.forward && e.Kind == entry.KindURL {
+		return openPlan{}, errors.New(menu.NoForward(sanitize.Line(e.Name)))
+	}
 	return openPlan{e: e}, nil
 }
 
@@ -257,7 +262,9 @@ func reportOpen(w interface{ Write([]byte) (int, error) }, res session.Opened) {
 		_, _ = fmt.Fprintln(w, "not opened; the forward answers at "+res.Address)
 	}
 	if res.URL != "" {
-		_, _ = fmt.Fprintf(w, "opened %s\n", res.URL)
+		_, _ = fmt.Fprintf(w, "opened %s%s\n", res.URL, proxiedWords(res, ", "))
+	} else if words := proxiedWords(res, ""); words != "" && !res.NotOpened {
+		_, _ = fmt.Fprintln(w, "the page is served "+words)
 	}
 	if res.PortNote != "" {
 		_, _ = fmt.Fprintln(w, res.PortNote)
@@ -277,6 +284,15 @@ func reportOpen(w interface{ Write([]byte) (int, error) }, res session.Opened) {
 	if res.Warning != "" {
 		_, _ = fmt.Fprintln(w, "warning: "+res.Warning)
 	}
+}
+
+// proxiedWords says the page is served through the service proxy, after sep, when the line of a probe or the note of a
+// fallback does not say it already.
+func proxiedWords(res session.Opened, sep string) string {
+	if !res.Proxied || res.Probe != "" || res.ViaNote != "" {
+		return ""
+	}
+	return sep + throughProxyWords
 }
 
 // holdForward keeps the forward up until Ctrl-C, saying when its state changes. It also ends, saying so, when the forward
