@@ -9,6 +9,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/menu"
 	"github.com/kubemoot/kubectl-deck/internal/podstate"
+	"github.com/kubemoot/kubectl-deck/internal/session"
 	"github.com/kubemoot/kubectl-deck/internal/tui"
 )
 
@@ -31,7 +32,7 @@ func (c *controller) Probes(ctx context.Context, i int, want menu.Row) ([]string
 	if e.Kind != entry.KindForward {
 		return nil, errNotAForward
 	}
-	st, err := podstate.Read(ctx, c.s.Current().Client, sourceOf(e), time.Now())
+	st, err := podstate.Read(ctx, c.s.Current().Client, session.PodSource(e), time.Now())
 	if err != nil {
 		_, words := kubeerr.Explain(err)
 		return nil, errors.New(words)

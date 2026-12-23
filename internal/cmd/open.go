@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 
@@ -144,6 +146,7 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 		return err
 	}
 	defer s.Close()
+	sayWaitOnce(cmd.ErrOrStderr(), s)
 	m, err := s.Load(ctx)
 	if err != nil {
 		return err
@@ -175,6 +178,14 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 		return holdForward(ctx, cmd, s, e, plan.stopOnLost)
 	}
 	return nil
+}
+
+// sayWaitOnce prints what an open waits for when the wait starts.
+func sayWaitOnce(w io.Writer, s *session.Session) {
+	var once sync.Once
+	s.OnWait = func(note string) {
+		once.Do(func() { _, _ = fmt.Fprintln(w, sanitize.Line(note)) })
+	}
 }
 
 // openPlan is what the command opens: the entry, the gate that looks at a forwarded port before the browser opens it

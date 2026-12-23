@@ -33,6 +33,7 @@ Your kubeconfig has no current context. Pass `--context`, or run `kubectl config
 
 - Check the forward state in the menu. `reconnecting` means no ready pod is behind the Service yet; deck waits and
   reforwards on the same port when one appears.
+- `no pod matches its selector` means nothing is there to wait for: scale the workload up, or check the Service's selector.
 - A local port already in use by another program is reported as such. Remove `deck.kubemoot.org/local-port`, or
   pick another.
 - On WSL, see [platform notes](platforms.md#wsl).

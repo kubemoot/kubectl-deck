@@ -22,8 +22,9 @@ const readinessTimeout = 10 * time.Second
 // forward, or when the cluster cannot be read: the open's own error stands alone then.
 func explainNotReady(ctx context.Context, w io.Writer, s *session.Session, e entry.Entry, openErr error) {
 	var waited session.NoReadyPodError
-	if e.Kind == entry.KindForward && errors.As(openErr, &waited) {
-		sayNotReady(ctx, w, s, sourceOf(e))
+	// A wait that ran out of time already says why in its error.
+	if e.Kind == entry.KindForward && errors.As(openErr, &waited) && waited.Line == "" {
+		sayNotReady(ctx, w, s, session.PodSource(e))
 	}
 }
 
@@ -44,9 +45,4 @@ func sayNotReady(ctx context.Context, w io.Writer, s *session.Session, src podst
 		return
 	}
 	_, _ = fmt.Fprintln(w, st.Summary())
-}
-
-// sourceOf is the pods an entry's forward goes to.
-func sourceOf(e entry.Entry) podstate.Source {
-	return podstate.Source{Namespace: e.Namespace, Target: e.Target, Of: e.Of, Remote: e.RemotePort}
 }

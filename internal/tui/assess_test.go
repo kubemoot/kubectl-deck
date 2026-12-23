@@ -29,3 +29,25 @@ func TestCopyOnAnIdleForwardSaysToOpenItFirst(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+type waitingCtl struct {
+	*fakeCtl
+	note string
+}
+
+func (c waitingCtl) WaitingNote() string { return c.note }
+
+func TestTheStatusLineShowsWhatAnOpenWaitsFor(t *testing.T) {
+	c := waitingCtl{fakeCtl: &fakeCtl{}, note: "waiting for a ready pod: 0 of 2 ready"}
+	m := New(t.Context(), c)
+	m.busy = true
+	next, _ := m.changed()
+	if got := next.(Model).message; got != c.note {
+		t.Fatalf("%q", got)
+	}
+	m.busy, m.message = false, "opened x"
+	next, _ = m.changed()
+	if got := next.(Model).message; got != "opened x" {
+		t.Fatalf("%q", got)
+	}
+}
