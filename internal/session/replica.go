@@ -75,9 +75,9 @@ func (s *Session) heldHere(ctx context.Context, e entry.Entry) (*started, error)
 // restart starts a forward for the entry on the port, pinned to the pod, and puts it in place of the one that ended. The
 // lock the old forward held stays held.
 func (s *Session) restart(ctx context.Context, c Connection, e entry.Entry, key lock.Key, old *started, pod string, port int) error {
-	h, err := forwarderOf(c, old).Start(context.WithoutCancel(ctx), forward.Spec{
-		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Pod: pod, Of: e.Of,
-	})
+	spec := specFor(e, port)
+	spec.Pod = pod
+	h, err := forwarderOf(c, old).Start(context.WithoutCancel(ctx), spec)
 	if err != nil {
 		return err
 	}

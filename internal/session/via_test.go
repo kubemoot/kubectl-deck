@@ -372,6 +372,9 @@ func TestAProxyStaysAProxyWhenItsPodIsChosenAgain(t *testing.T) {
 	if len(r.fw.starts) != 0 || len(r.px.starts) != 2 || r.px.starts[1].Pod != "g-9" {
 		t.Fatalf("forward starts %d, proxy starts %+v", len(r.fw.starts), r.px.starts)
 	}
+	if r.px.starts[1].Label != "grafana" || r.px.starts[1].Label != r.px.starts[0].Label {
+		t.Fatalf("a restarted proxy keeps answering to the names of its forward: %+v", r.px.starts)
+	}
 }
 
 func TestForwardURLViaIsPlainHTTPOnlyThroughTheProxy(t *testing.T) {
