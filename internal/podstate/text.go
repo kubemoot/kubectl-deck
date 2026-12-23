@@ -10,6 +10,9 @@ import (
 func (s State) Lines() []string {
 	var out []string
 	out = append(out, s.countLine())
+	if s.PodsReady == 0 {
+		out = append(out, s.Summary())
+	}
 	for _, p := range s.Pods {
 		out = append(out, "pod "+p.Name+": "+p.text())
 	}
@@ -70,13 +73,14 @@ func (s State) eventLine() string {
 	return fmt.Sprintf("latest probe failure: %s, %s: %s", s.Event.Pod, ago(s.Event.Age), s.Event.Message)
 }
 
-// Summary is the one line the open command prints when nothing is ready: "0 of 3 pods ready: Readiness probe failed:
-// HTTP probe failed with statuscode: 503 (event 2m ago)". The cause is the kubelet's latest probe failure, else the first
-// pod's own reason; with no pods it says so (a Service lists only pods its EndpointSlices name, so a pod that is still
-// Pending is not counted).
+// Summary is the one readiness line, used wherever nothing is ready: "0 of 3 pods ready: Readiness probe failed: HTTP
+// probe failed with statuscode: 503 (event 2m ago)". The cause is the kubelet's latest probe failure, else the first
+// pod's own reason; with no pods it says so.
 func (s State) Summary() string {
 	head := fmt.Sprintf("%d of %d pods ready", s.PodsReady, s.PodsTotal)
 	switch {
+	case s.NoPods:
+		return head + ": " + noPodsCause
 	case s.PodsTotal == 0 && s.Service:
 		return head + ": the Service has no endpoints"
 	case s.PodsTotal == 0:

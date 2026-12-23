@@ -7,28 +7,39 @@ import (
 	"strings"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/pagecheck"
 	"github.com/kubemoot/kubectl-deck/internal/routes"
 )
-
-// answerer is a page checker that says what a page answered and where it redirects.
-type answerer interface {
-	Answer(ctx context.Context, address string) (int, *url.URL)
-}
 
 // loginWords are the path parts of an address that is a login form.
 var loginWords = []string{"login", "signin", "sign_in", "sign-in"}
 
-// asksLogin says whether the person has something to sign in to: the catalog knows how the application signs in, or its
-// page answers 401 or 403, or sends to a login.
-func (s *Session) asksLogin(ctx context.Context, e entry.Entry, link string) bool {
-	if e.LoginHint != "" {
-		return true
+// afterOpen looks once at the page the browser was given: whether it asks for the missing login, and whether it is
+// there. The catalog can say the application signs in, and then nothing is asked for that.
+func (s *Session) afterOpen(ctx context.Context, e entry.Entry, link string, out *Opened, ungated bool) {
+	needLogin := out.NoLogin && e.LoginHint == ""
+	// A forward another terminal started is not checked for its path: the person did not just open it.
+	needPath := e.Kind == entry.KindForward && !out.Reused && ungated
+	code, to := s.answerOf(ctx, link, needLogin || needPath)
+	if needLogin && !asksLogin(code, to) {
+		out.dropNoLogin()
 	}
-	a, ok := s.Pages.(answerer)
-	if !ok {
-		return false
+	if needPath && code == http.StatusNotFound {
+		out.PageNote = pagecheck.NotFoundNote
 	}
-	code, to := a.Answer(ctx, link)
+}
+
+// answerOf makes the one request, once the forward is up: no retries, so a slow application is not mistaken for a
+// wrong path. Nothing is sent when nothing is to be learned or no checker is set.
+func (s *Session) answerOf(ctx context.Context, link string, wanted bool) (int, *url.URL) {
+	if !wanted || s.Pages == nil {
+		return 0, nil
+	}
+	return s.Pages.Answer(ctx, link)
+}
+
+// asksLogin says whether a page answers 401 or 403, or sends to a login.
+func asksLogin(code int, to *url.URL) bool {
 	if code == http.StatusUnauthorized || code == http.StatusForbidden {
 		return true
 	}

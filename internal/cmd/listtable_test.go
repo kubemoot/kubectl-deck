@@ -42,7 +42,7 @@ func TestAnUncheckedRouteIsNamedAndALongAddressIsCut(t *testing.T) {
 		"one":        {row("https://a.example"), "found, not checked: https://a.example"},
 		"more":       {row("https://a.example", "https://b.example"), "found, not checked: https://a.example (+1)"},
 		"no address": {row(""), "found, not checked (1)"},
-		"long":       {row(long), "found, not checked: " + long[:maxRouteWidth-1] + "…"},
+		"long":       {row(long), "found, not checked: " + long[:maxRouteWidth-3] + "..."},
 	} {
 		if got := routesCell(c.row); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)

@@ -47,6 +47,11 @@ type Record struct {
 // reported as Stale and left for Inspect to remove. The result is ordered by start time, then stem. A missing folder is
 // an empty list.
 func (s Store) List(ctx context.Context) []Record {
+	return s.records(func(stem string, info Info) RecordState { return s.stateOf(ctx, stem, info) })
+}
+
+// records reads every record, with the state the caller gives it.
+func (s Store) records(state func(stem string, info Info) RecordState) []Record {
 	paths, err := filepath.Glob(filepath.Join(s.Dir, "*"+infoExt))
 	if err != nil {
 		return nil
@@ -61,7 +66,7 @@ func (s Store) List(ctx context.Context) []Record {
 		if err != nil || !validPort(info.LocalPort) {
 			continue
 		}
-		out = append(out, Record{Info: info, Stem: stem, State: s.stateOf(ctx, stem, info)})
+		out = append(out, Record{Info: info, Stem: stem, State: state(stem, info)})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].Started.Equal(out[j].Started) {
@@ -70,6 +75,18 @@ func (s Store) List(ctx context.Context) []Record {
 		return out[i].Stem < out[j].Stem
 	})
 	return out
+}
+
+// Peek is List without trying any lock, for a view that refreshes by itself: trying a lock holds it for a moment, in
+// which another deck would see the forward as held. A record is Up when its process is alive and its port answers, and
+// Stale otherwise; a record still starting is neither.
+func (s Store) Peek(ctx context.Context) []Record {
+	return s.records(func(_ string, info Info) RecordState {
+		if info.LocalPort > 0 && alive(info.PID) && loopback.Answering(ctx, info.LocalPort) {
+			return Up
+		}
+		return Stale
+	})
 }
 
 // isStem says the name is a forward's file stem: lowercase hex of the length Key.Name gives.

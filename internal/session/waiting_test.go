@@ -138,3 +138,31 @@ func (e expiring) Err() error {
 		return nil
 	}
 }
+
+func TestPodsGoneDuringAWaitUpdateTheNoteAndKeepWaiting(t *testing.T) {
+	r := waitRig(t, grafanaService(map[string]string{"app": "g"}), unreadyPod("g-1"))
+	h := waitingFor(r)
+	notes := make(chan string, 4)
+	r.s.OnWait = func(note string) { notes <- note }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.s.Open(ctx, fwdEntry())
+		done <- err
+	}()
+	<-notes
+	if err := r.s.Pin.Client.CoreV1().Pods("mon").Delete(ctx, "g-1", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	h.rechecks <- struct{}{}
+	if got := <-notes; got != "waiting for a ready pod: 0 of 0 ready" {
+		t.Fatalf("%q", got)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("the wait ended: %v", err)
+	default:
+	}
+	cancel()
+	<-done
+}

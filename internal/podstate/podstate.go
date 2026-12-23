@@ -11,6 +11,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
@@ -63,6 +64,8 @@ type State struct {
 	// Service is true when the forward goes to a Service, so Endpoints holds its EndpointSlice counts.
 	Service   bool
 	Endpoints forward.Endpoints
+	// NoPods is true for a Service with no endpoints whose selector matches no pod: nothing is there to wait for.
+	NoPods bool
 	// PodsTotal and PodsReady count every pod behind the forward; Pods lists the first MaxPods, the ones not ready first.
 	PodsTotal, PodsReady int
 	Pods                 []Pod
@@ -105,6 +108,9 @@ func (st *State) collect(ctx context.Context, c kubernetes.Interface, src Source
 		st.Service = true
 		counts, reps, err := forward.ServiceState(ctx, c, src.Namespace, ref.Name, src.Remote)
 		st.Endpoints = counts
+		if err == nil && len(reps) == 0 && counts.Total == 0 {
+			return st.selected(ctx, c, src, ref.Name)
+		}
 		return reps, err
 	case err == nil && ref.Kind == entry.ResPod:
 		p, err := c.CoreV1().Pods(src.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
@@ -114,6 +120,25 @@ func (st *State) collect(ctx context.Context, c kubernetes.Interface, src Source
 		return []forward.Replica{forward.ReplicaOfPod(p, src.Remote)}, nil
 	}
 	return forward.Replicas(ctx, c, src.Namespace, src.Target, src.Of, src.Remote)
+}
+
+// selected is the pods a Service's selector matches when its slices name none: a Pending pod has no endpoint yet. A
+// Service with no selector is left as it is, because its endpoints are written by something else.
+func (st *State) selected(ctx context.Context, c kubernetes.Interface, src Source, name string) ([]forward.Replica, error) {
+	svc, err := c.CoreV1().Services(src.Namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil || len(svc.Spec.Selector) == 0 {
+		return nil, err
+	}
+	pods, err := c.CoreV1().Pods(src.Namespace).List(ctx, metav1.ListOptions{LabelSelector: labels.SelectorFromSet(svc.Spec.Selector).String()})
+	if err != nil {
+		return nil, err
+	}
+	st.NoPods = len(pods.Items) == 0
+	reps := make([]forward.Replica, 0, len(pods.Items))
+	for i := range pods.Items {
+		reps = append(reps, forward.ReplicaOfPod(&pods.Items[i], src.Remote))
+	}
+	return reps, nil
 }
 
 // fillPods reads the pods listed already: their status, and the probes of the first one's serving container.

@@ -44,7 +44,7 @@ func (s *Session) checkBeforeWaiting(ctx context.Context, c Connection, e entry.
 	case !ok || w.Ready > 0:
 		return nil
 	case w.NoPods:
-		return UnreadyError{Line: w.Line()}
+		return UnreadyError{Line: w.Line}
 	}
 	// The service proxy does not wait for a pod: it fails in its own words.
 	if e.Via != entry.ViaProxy && w.Total > 0 {
@@ -53,21 +53,20 @@ func (s *Session) checkBeforeWaiting(ctx context.Context, c Connection, e entry.
 	return nil
 }
 
-// Unready is the error of a Service that has no ready pod, for an open that cannot wait for one, or nil.
-func (s *Session) Unready(ctx context.Context, e entry.Entry) error {
+// Unready says whether an open of the entry has to wait for a ready pod, or has none to wait for.
+func (s *Session) Unready(ctx context.Context, e entry.Entry) bool {
 	if _, isService := entry.ServiceName(e.Target); !isService || e.Pod != "" {
-		return nil
+		return false
 	}
-	// A Service with no selector has no pods of its own to count, so nothing is said about it.
-	if w, ok := readWait(ctx, s.conn(), e); ok && w.Ready == 0 && (w.NoPods || w.Total > 0) {
-		return UnreadyError{Line: w.Line()}
-	}
-	return nil
+	// A Service with no selector has no pods of its own to count, so there is nothing to say about it.
+	w, ok := readWait(ctx, s.conn(), e)
+	return ok && w.Ready == 0 && (w.NoPods || w.Total > 0)
 }
 
-// lookAgain reads the pods once more, because the forward saw them change and still has none to go to.
+// lookAgain reads the pods once more, because the forward saw them change and still has none to go to. Pods that are all
+// gone update a wait that is on; they do not start one.
 func (s *Session) lookAgain(ctx context.Context, c Connection, e entry.Entry) {
-	if w, ok := readWait(ctx, c, e); ok && w.Ready == 0 && w.Total > 0 {
+	if w, ok := readWait(ctx, c, e); ok && w.Ready == 0 && (w.Total > 0 || s.WaitingNote() != "") {
 		s.setWaiting(w.Note())
 	}
 }
@@ -98,7 +97,7 @@ func (s *Session) WaitingNote() string {
 // readinessLine is the readiness line of a wait that ended, or "" when it cannot be read.
 func readinessLine(ctx context.Context, c Connection, e entry.Entry) string {
 	if w, ok := readWait(ctx, c, e); ok && w.Ready == 0 {
-		return w.Line()
+		return w.Line
 	}
 	return ""
 }

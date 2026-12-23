@@ -91,14 +91,17 @@ func plural(n int, one, many string) string {
 }
 
 // HeldElsewhere says, for the entries of the current cluster, whether a forward this deck did not start is up for one.
-// It reads the lock records once and changes nothing.
+// It reads the lock records once, tries no lock and changes nothing.
 func (s *Session) HeldElsewhere(ctx context.Context) func(entry.Entry) bool {
+	records := s.Locks.Peek(ctx)
+	s.mu.Lock()
 	stems := map[string]bool{}
-	for _, f := range s.LiveForwards(ctx).Up {
-		if !f.Stoppable {
-			stems[f.Stem] = true
+	for _, r := range records {
+		if r.State == lock.Up && s.running[r.Stem] == nil {
+			stems[r.Stem] = true
 		}
 	}
+	s.mu.Unlock()
 	identity := ""
 	if len(stems) > 0 {
 		identity = s.Current().Identity

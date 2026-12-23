@@ -9,7 +9,6 @@ import (
 )
 
 type answeringPages struct {
-	fakePages
 	code     int
 	location string
 }

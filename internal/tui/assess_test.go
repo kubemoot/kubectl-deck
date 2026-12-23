@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -64,4 +65,27 @@ func TestAForwardUpInAnotherTerminalHasItsOwnDotAndWords(t *testing.T) {
 		}
 	}
 	t.Fatal("the legend does not explain it")
+}
+
+type refreshingCtl struct {
+	*fakeCtl
+	reads *int
+}
+
+func (c refreshingCtl) RefreshElsewhere(context.Context) { *c.reads++ }
+
+func TestOtherTerminalsForwardsAreReadInACommandNotInTheUpdate(t *testing.T) {
+	reads := 0
+	m := New(t.Context(), refreshingCtl{fakeCtl: &fakeCtl{}, reads: &reads})
+	cmd := m.elsewhereCmd()
+	if reads != 0 {
+		t.Fatal("read on the update loop")
+	}
+	msg := cmd()
+	if _, ok := msg.(elsewhereMsg); !ok || reads != 1 {
+		t.Fatalf("%T %d", msg, reads)
+	}
+	if New(t.Context(), &fakeCtl{}).elsewhereCmd() != nil {
+		t.Fatal("a controller that cannot read them has no command")
+	}
 }
