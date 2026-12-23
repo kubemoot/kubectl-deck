@@ -156,12 +156,17 @@ PATH="${work}/bin:${PATH}" kubectl deck open "${entry_name}" >"${work}/open.out"
 deck_pid=$!
 until_true "${WAIT_SECONDS}" test -s "${DECK_E2E_OPENED}" || { cat "${work}/open.err" >&2; fail "the browser was never given an address"; }
 address="$(head -n 1 "${DECK_E2E_OPENED}")"
-case "${address}" in http://localhost:*) ;; *) fail "the address ${address} is not on localhost" ;; esac
+# A forward opens on the entry's own name under localhost (its own cookies) or on localhost itself; both are loopback.
+case "${address}" in http://localhost:* | http://*.localhost:*) ;; *) fail "the address ${address} is not on localhost" ;; esac
+host_port="${address#http://}"
+host_port="${host_port%%/*}"
+rest="${address#http://"${host_port}"}"
+port="${host_port##*:}"
 serves() { [ "$(curl -fsS --max-time 5 "${address}" 2>/dev/null)" = "$1" ]; }
 until_true "${WAIT_SECONDS}" serves "${first_pod}" || fail "${address} does not reach ${first_pod}"
 # The forward listens on both loopback addresses: the same port answers on 127.0.0.1, and on ::1 where the machine has it.
-v4_address="${address/localhost/127.0.0.1}"
-v6_address="${address/localhost/[::1]}"
+v4_address="http://127.0.0.1:${port}${rest}"
+v6_address="http://[::1]:${port}${rest}"
 [ "$(curl -fsS --max-time 5 "${v4_address}" 2>/dev/null)" = "${first_pod}" ] || fail "${v4_address} does not reach ${first_pod}"
 if curl -fsS --max-time 2 -g "${v6_address}" >/dev/null 2>&1; then
   echo "== ::1 answers too"
