@@ -39,6 +39,12 @@ with what it answered and asks for --port. A Pod or workload that declares no po
 the forwarded port before it opens the browser, prints what it is and how fast it answered, and does not open a port
 that is not a web page (a database, gRPC): it keeps the forward and prints where it answers.
 
+--pod <name> forwards to that pod of the Service or workload (a pod that is not Ready is allowed, with a warning; one
+that is not Running or not of the object is refused). --pick lists the pods (name, ready, node, restarts, age, IP) and
+asks for a number when standard input is a terminal; otherwise it prints the list and exits with an error asking for
+--pod. The pod is chosen for this run only: the local port and the forward's lock are the usual ones, and a forward
+another terminal already runs is not changed.
+
 A plain name that matches no entry (and is not ambiguous) is tried as the Service of that name, in -n, else the
 context's namespace, else default; --page limits the name to that page's entries and tries no Service.`,
 		Example: `  kubectl deck open grafana
@@ -54,12 +60,17 @@ context's namespace, else default; --page limits the name to that page's entries
   kubectl deck open sts/mydb -n foo
   kubectl deck open ds/agent -n foo --port 9100
   kubectl deck open pod/mypod --port http --path /admin
+  kubectl deck open deploy/myapp -n foo --pod myapp-6d9f7c-x2k4p
+  kubectl deck open deploy/myapp -n foo --pick
   kubectl deck open -n bar foo`,
 		Args: openArgs,
 		ValidArgsFunction: func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 			return a.completeNames(cmd), cobra.ShellCompDirectiveNoFileComp
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := a.checkPodFlags(); err != nil {
+				return err
+			}
 			if a.favorite {
 				return a.runOpen(cmd, "")
 			}
@@ -69,6 +80,8 @@ context's namespace, else default; --page limits the name to that page's entries
 	cmd.Flags().StringVar(&a.page, "page", "", "look for the entry only on this page of the settings file")
 	cmd.Flags().BoolVar(&a.favorite, "favorite", false, "open the favorite entry of the page (--page, else the page open last in this context) instead of naming an entry")
 	cmd.Flags().StringVar(&a.resPort, "port", "", "the port to forward to, a number or a name (kind/name or a Service name; a listed Service opens as its entry and ignores it, an entry name refuses it)")
+	cmd.Flags().StringVar(&a.pod, "pod", "", "forward to this pod of the Service or workload (it must belong to it and be Running; one that is not Ready is allowed, with a warning)")
+	cmd.Flags().BoolVar(&a.pick, "pick", false, "list the pods of the Service or workload and choose one by number (needs a terminal; otherwise the list is printed and --pod is asked for)")
 	cmd.Flags().StringVar(&a.resPath, "path", "", "the path to open, starting with / (default /); same scope as --port")
 	return cmd
 }
@@ -157,6 +170,15 @@ type openPlan struct {
 // openTarget decides what to open. An argument that names a resource builds the entry from the cluster; anything else
 // is an entry of the menu.
 func (a *app) openTarget(ctx context.Context, cmd *cobra.Command, s *session.Session, m *session.Menu, name string) (openPlan, error) {
+	plan, err := a.targetPlan(ctx, cmd, s, m, name)
+	if err != nil {
+		return openPlan{}, err
+	}
+	return plan, a.applyReplica(ctx, cmd, s, &plan)
+}
+
+// targetPlan is the plan for the entry or resource the argument names, before a chosen pod is applied.
+func (a *app) targetPlan(ctx context.Context, cmd *cobra.Command, s *session.Session, m *session.Menu, name string) (openPlan, error) {
 	plan, found, err := a.resourceEntry(ctx, cmd.ErrOrStderr(), s, m, name)
 	if err != nil || found {
 		return plan, err
