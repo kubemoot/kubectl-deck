@@ -2,9 +2,11 @@ package cmd
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -99,7 +101,28 @@ func (a *app) runStop(cmd *cobra.Command, name string, yes bool) error {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "nothing was stopped")
 		return nil
 	}
-	return reportStops(cmd.OutOrStdout(), a.newStopper(locks).Stop(ctx, chosen))
+	return reportStops(cmd.OutOrStdout(), a.stopForwards(ctx, locks, chosen))
+}
+
+// stopForwards stops the records. From the menu's prompt the menu ends its own forwards itself, since a deck never
+// signals itself; the others are stopped as ever.
+func (a *app) stopForwards(ctx context.Context, locks lock.Store, chosen []lock.Record) []stopper.Result {
+	var done []stopper.Result
+	others := chosen
+	if a.menu != nil {
+		others = nil
+		for _, r := range chosen {
+			if r.PID == os.Getpid() && a.menu.ownStop(r.Stem) == nil {
+				done = append(done, stopper.Result{Record: r, Outcome: stopper.Stopped})
+			} else {
+				others = append(others, r)
+			}
+		}
+	}
+	if len(others) == 0 {
+		return done
+	}
+	return append(done, a.newStopper(locks).Stop(ctx, others)...)
 }
 
 // chooseForwards are the records the name means: all of them for an empty name, else those of the entry of that name,

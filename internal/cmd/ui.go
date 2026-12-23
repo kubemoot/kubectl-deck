@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"os"
 
 	"golang.org/x/term"
@@ -13,6 +14,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/routes"
+	"github.com/kubemoot/kubectl-deck/internal/session"
 	"github.com/kubemoot/kubectl-deck/internal/stopper"
 	"github.com/kubemoot/kubectl-deck/internal/tui"
 	"github.com/kubemoot/kubectl-deck/internal/version"
@@ -37,6 +39,8 @@ type uiConfig struct {
 	Public portcheck.Inspector
 	// Stopper builds what stops a forward another deck holds.
 	Stopper func(locks lock.Store) stopper.Stopper
+	// Run runs a line of the menu's command prompt.
+	Run func(ctx context.Context, s *session.Session, line string) tui.CommandOutput
 }
 
 // colorEnabled reports whether the UI uses color: not with --no-color, NO_COLOR set (to anything), TERM=dumb, or

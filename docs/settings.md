@@ -150,7 +150,7 @@ An entry has a `name` and a `kind`. Names are unique in the file.
 | `url` | url | an `http` or `https` address |
 | `command` | command | the program and its arguments as an array, run with no shell and no variable expansion |
 | `user` | all | the user name to show with the credential hint |
-| `key` | all | one letter or digit that opens the entry from the text UI; unique, and not a key the menu reserves: `j k J K g G h a d m M x c D y p r o s v q f R` and `1` to `9` (the keys of the text UI's [key table](usage.md); the validation message names the key and what it does). `f` opens the list of live forwards and `R` chooses the pod of a forward. `p` opens the port-forward of an entry that has public routes. `R` is reserved: a settings file whose entry or override has the hotkey `f`, `p` or `R` is refused with a message naming the key, so pick another key for that entry; `e` is free |
+| `key` | all | one letter or digit that opens the entry from the text UI; unique, and not a key the menu reserves: `j k J K g G h a d m M x c D y p r o s v q f R A` and `1` to `9` (the keys of the text UI's [key table](usage.md); the validation message names the key and what it does). `f` opens the list of live forwards and `R` chooses the pod of a forward. `p` opens the port-forward of an entry that has public routes. `R` is reserved: a settings file whose entry or override has the hotkey `f`, `p` or `R` is refused with a message naming the key, so pick another key for that entry; `e` is free |
 | `credential` | forward, url | where the credential is read, below |
 
 ```json
@@ -206,5 +206,7 @@ or `https` address and a `path` starts with one slash.
 Reordering and hiding a discovered entry write an override. Deleting the override from the file puts the entry back.
 
 ## Upgrade notes
+
+The text UI binds `A` to show the annotations of the selected entry, so `A` is reserved: a settings file whose entry or override has `key` `A` is refused with a message that names it. Change that `key` to a free letter or digit, or remove it.
 
 The text UI binds `p` to open the selected entry through its port-forward, so `p` is reserved and an entry or override whose `key` is `p` is refused. deck names the key and what it does and never rewrites the file for you: `kubectl deck settings validate` shows the message. Change that `key` to a free letter or digit, or remove it, and the file loads again.

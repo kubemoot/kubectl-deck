@@ -184,6 +184,10 @@ func (m Model) activePanel() (panelSpec, bool) {
 		return m.forwardsPanel(), true
 	case m.details != nil:
 		return m.detailsPanel(), true
+	case m.prompt != nil:
+		return m.promptPanel(), true
+	case m.output != nil:
+		return m.outputPanel(), true
 	}
 	return panelSpec{}, false
 }

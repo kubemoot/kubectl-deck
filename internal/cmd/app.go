@@ -80,6 +80,8 @@ type app struct {
 	routeBook func(pin *cluster.Pinned) *routes.Book
 	// publicInspect looks at the address of a public route; the zero value is the real look, and tests give it a connection.
 	publicInspect portcheck.Inspector
+	// menu is set for a command run from the menu's prompt.
+	menu *menuHold
 	// forward is --forward of open: the forward even when a public route answers.
 	forward bool
 	// openTUI runs the text UI; tests replace it.

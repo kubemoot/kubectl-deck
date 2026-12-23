@@ -29,6 +29,8 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `g`, `G`, Home, End, PgUp, PgDn | the first row, the last row, a screenful up or down. The pickers and the forwards panel take the same keys (in a picker's filter `g`, `G`, `j` and `k` are text, and PgUp, PgDn, Home and End still move) |
 | `h` | hide the entry, or unhide it when hidden rows are shown; saved to the settings file |
 | `a` | show or hide the hidden entries |
+| `:` | a command line: type a command as after `kubectl deck` (`open`, `routes`, `status`, `annotate` or `stop`), Enter runs it and the output shows in a panel that scrolls; up and down walk the history of this run; Esc cancels (see [CLI and menu](#cli-and-menu)) |
+| `A` | the annotations of the selected entry's Service, as `annotate` prints them |
 | `/` | filter the page by name, group or description (fuzzy), and by tag with `tag:<t>` words; Enter keeps the filter, Esc clears it |
 | a hotkey | the letter or digit an entry's `key` names opens that entry |
 | `f` | open a panel over the menu listing every forward that is up, in any terminal (see [Live forwards](#live-forwards)) |
@@ -480,6 +482,31 @@ menu is short, in the header area of the text UI and on standard error of `kubec
 ```sh
 kubectl deck -n monitoring -n delivery
 ```
+
+## CLI and menu
+
+Every task has a way from the command line and a way in the menu. The menu's `:` prompt takes the same command line as
+`kubectl deck`, read by the same commands.
+
+| Task | Command line | Menu |
+|------|--------------|------|
+| List the entries | `list` | the menu itself; `/` filters, also by `tag:<t>` |
+| Open an entry, a Service or a Pod | `open <target>` | Enter, `p`, or `:open <target> [--port N] [--via proxy] [-n ns]` |
+| Hold several forwards for a script | `up` | none: the menu holds the forwards you open |
+| Readiness of the pods | `status <target>` | space, or `:status <target>` |
+| Public routes of a Service | `routes <svc/name>` | space, or `:routes <svc/name>` |
+| Annotations for a Service | `annotate <svc/name>` | `A`, or `:annotate <svc/name>` |
+| Forwards that are up | `list --forwards` | `f` |
+| Stop a forward | `stop <target>` | `s` in the `f` panel, or `:stop <target> --yes` |
+| Switch the context | `--context` | `x` |
+| Settings | `settings` | `s` |
+| Version and completion | `version`, `completion` | none |
+
+The prompt runs only `open`, `routes`, `status`, `annotate` and `stop`. It keeps the menu's context, kubeconfig and
+settings, so global flags other than `-n` are refused (`stop` also takes `--context` to choose among forwards). A
+forward that `:open` starts stays in the menu. A command entry runs with Enter, not from the prompt. There is no terminal
+to answer a question, so `:stop` needs `--yes`, and `--pick` prints the pods and asks for `--pod`. Esc closes the panel
+and ends a command still running.
 
 ## Scripts
 
