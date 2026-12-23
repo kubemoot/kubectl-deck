@@ -45,7 +45,7 @@ func replicaFleet() []runtime.Object {
 	stranger.Labels = map[string]string{"app": "web"}
 	dep := apiDeployment()
 	dep.UID = "api-uid"
-	rs := &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "api-rs", Namespace: nsApps, UID: "api-rs-uid",
+	rs := &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "api-rs", Namespace: nsApps, UID: "api-rs-uid", Labels: map[string]string{"app": "api"},
 		OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", UID: dep.UID, Controller: ptr(true)}}}}
 	bare := apiPod(podBare, corev1.PodRunning, true) // the labels match, nothing owns it
 	return []runtime.Object{dep, rs, ownedByRS(apiPod(podReady1, corev1.PodRunning, true)), ownedByRS(apiPod(podLoose2, corev1.PodRunning, false)),

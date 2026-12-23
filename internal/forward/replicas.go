@@ -102,7 +102,7 @@ func (r resolver) ofWorkload(ctx context.Context, namespace string, ref entry.Re
 	}
 	owners := map[types.UID]bool{w.UID: true}
 	if ref.Kind == entry.ResDeployment {
-		if owners, err = r.replicaSetsOf(ctx, namespace, w.UID); err != nil {
+		if owners, err = r.replicaSetsOf(ctx, namespace, w.UID, w.Selector); err != nil {
 			return nil, err
 		}
 	}
@@ -118,11 +118,11 @@ func (r resolver) ofWorkload(ctx context.Context, namespace string, ref entry.Re
 	return out, nil
 }
 
-// replicaSetsOf is the set of ReplicaSets whose controller is the Deployment.
-func (r resolver) replicaSetsOf(ctx context.Context, namespace string, deployment types.UID) (map[types.UID]bool, error) {
-	sets, err := r.client.AppsV1().ReplicaSets(namespace).List(ctx, metav1.ListOptions{})
+// replicaSetsOf is the set of ReplicaSets whose controller is the Deployment; the Deployment's selector narrows the list.
+func (r resolver) replicaSetsOf(ctx context.Context, namespace string, deployment types.UID, selector string) (map[types.UID]bool, error) {
+	sets, err := r.client.AppsV1().ReplicaSets(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
-		return nil, classify(err, "the ReplicaSets of the Deployment")
+		return nil, classify(err, "the ReplicaSets of the Deployment (list replicasets)")
 	}
 	out := map[types.UID]bool{}
 	for i := range sets.Items {

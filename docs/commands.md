@@ -191,7 +191,7 @@ kubectl deck open deploy/myapp -n foo --pick
   keeps the usual `no entry called` message and adds that no Service is tried.
 
 The access it needs is read-only: `get` on the Service, workload or Pod, `list` on pods for a workload, `list` on
-EndpointSlices for a Service, and `create` on `pods/portforward`. A refusal names the verb and the resource.
+EndpointSlices for a Service, `list` on replicasets for a Deployment with `--pod` or `--pick` (to tell its pods from others with the same labels), and `create` on `pods/portforward`. A refusal names the verb and the resource.
 
 #### Choosing the pod
 

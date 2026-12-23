@@ -44,7 +44,7 @@ func fleetClient() *fake.Clientset {
 	yes := true
 	dep := deployment(corev1.ContainerPort{Name: "http", ContainerPort: 8080})
 	dep.UID = "dep-uid"
-	rs := &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "rs", Namespace: nsFoo, UID: "rs-uid",
+	rs := &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "rs", Namespace: nsFoo, UID: "rs-uid", Labels: map[string]string{appLabel: appName},
 		OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", UID: dep.UID, Controller: &yes}}}}
 	cs := fake.NewSimpleClientset(dep, rs)
 	for _, p := range appPods() {
