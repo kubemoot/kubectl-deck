@@ -69,6 +69,9 @@ type Info struct {
 	Entry    string `json:"entry,omitempty"`
 	Context  string `json:"context,omitempty"`
 	Terminal string `json:"terminal,omitempty"`
+	// Via is "proxy" when the forward is a page served through the Kubernetes API's service proxy, so another terminal
+	// opens it as plain HTTP; empty for a port-forward.
+	Via string `json:"via,omitempty"`
 }
 
 // State is what Inspect found.
@@ -256,7 +259,7 @@ var (
 
 // cleaned removes control characters from the text fields and cuts each to maxFieldRunes.
 func cleaned(in Info) Info {
-	for _, f := range []*string{&in.RemotePort, &in.Namespace, &in.Target, &in.Entry, &in.Context, &in.Terminal} {
+	for _, f := range []*string{&in.RemotePort, &in.Namespace, &in.Target, &in.Entry, &in.Context, &in.Terminal, &in.Via} {
 		*f = capRunes(sanitize.Line(*f))
 	}
 	return in

@@ -39,6 +39,11 @@ type Status struct {
 	Pod       string
 	// Note is set by the session, not the forwarder: why the forward is on a port other than the usual one.
 	Note string
+	// Via is "proxy" for a page served through the Kubernetes API's service proxy, and empty for a port-forward.
+	Via string
+	// Denied says the cluster refused this account the access the forward needs (Forbidden): it cannot come up until the
+	// account's rights change, which the session reads as the moment to try another way in.
+	Denied bool
 }
 
 // Spec says what to forward.

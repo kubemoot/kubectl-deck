@@ -61,3 +61,25 @@ func TestAForbiddenCallGetsRBACAdviceNotRenewCredentials(t *testing.T) {
 		t.Fatalf("%q", adv)
 	}
 }
+
+func TestIsForbiddenReadsAStatusAndTheTextOfOneInsideATunnelError(t *testing.T) {
+	gr := schema.GroupResource{Resource: "pods"}
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"status", apierrors.NewForbidden(gr, "p", errors.New("no")), true},
+		{"wrapped status", fmt.Errorf("x: %w", apierrors.NewForbidden(gr, "p", errors.New("no"))), true},
+		{"flattened by the tunnel", errors.New(`error upgrading connection: pods "p" is forbidden: User "u" cannot create resource "pods/portforward"`), true},
+		{"not found", apierrors.NewNotFound(gr, "p"), false},
+		{"plain", errors.New("connection refused"), false},
+		{"the word alone", errors.New("forbidden"), false},
+	}
+	for _, c := range cases {
+		if got := IsForbidden(c.err); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}

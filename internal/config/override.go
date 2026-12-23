@@ -110,6 +110,9 @@ func applyForwardFields(d entry.Entry, o entry.Override) entry.Entry {
 	if o.Host != "" {
 		d.Host = o.Host
 	}
+	if o.Via != "" {
+		d.Via = o.Via
+	}
 	return withPath(d, o)
 }
 

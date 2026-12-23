@@ -66,7 +66,7 @@ func Replicas(ctx context.Context, c kubernetes.Interface, namespace, target, of
 	case ref.Kind == entry.ResService:
 		out, err = r.ofService(ctx, namespace, ref.Name, remote)
 	case ref.Kind == entry.ResPod:
-		return nil, errUnforwardable{"pod/" + ref.Name + " names one pod; it has no replicas to choose from"}
+		return nil, errUnforwardable{reason: "pod/" + ref.Name + " names one pod; it has no replicas to choose from"}
 	default:
 		out, err = r.ofWorkload(ctx, namespace, ref, remote)
 	}

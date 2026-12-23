@@ -13,6 +13,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
@@ -94,6 +95,8 @@ type run struct {
 	watchWarn string
 	// notReady is true while the chosen pod is Running but not Ready: the forward is Up with that as its reason.
 	notReady bool
+	// denied is true while the last thing that went wrong was the cluster refusing this account (Forbidden).
+	denied bool
 }
 
 func (r *run) Status() Status {
@@ -126,7 +129,7 @@ func (r *run) set(state State, reason string) {
 	} else if state == Up && r.notReady {
 		reason = "pod " + r.current + " is not Ready; forwarding to it as chosen"
 	}
-	s := Status{State: state, Reason: reason, LocalPort: r.local, Pod: r.current}
+	s := Status{State: state, Reason: reason, LocalPort: r.local, Pod: r.current, Denied: r.denied}
 	changed := s != r.status
 	r.status = s
 	r.mu.Unlock()
@@ -185,6 +188,7 @@ func (r *run) reconcile() {
 		r.set(Reconnecting, "waiting for a Ready pod")
 	case errors.As(err, &bad):
 		r.stopForward()
+		r.deny(bad.denied)
 		r.set(Lost, bad.reason)
 	default:
 		r.set(Reconnecting, err.Error())
@@ -249,6 +253,7 @@ func (r *run) startForward(pk pick) {
 	r.fwdCancel, r.fwdDone = cancel, finished
 	local := r.local
 	r.mu.Unlock()
+	r.deny(false)
 	r.set(Reconnecting, "connecting to pod "+pk.Pod)
 	r.watchCurrentPod(pk.Pod)
 	safego.Go(func() {
@@ -265,6 +270,7 @@ func (r *run) ready(gen, localPort int) {
 		return
 	}
 	r.local = localPort
+	r.denied = false
 	r.mu.Unlock()
 	r.set(Up, "")
 }
@@ -295,8 +301,16 @@ func (r *run) ended(fctx context.Context, gen int, err error) {
 	if err != nil {
 		reason += ": " + describe(err)
 	}
+	r.deny(kubeerr.IsForbidden(err))
 	r.set(Reconnecting, reason)
 	time.AfterFunc(r.c.retryDelay(), r.poke)
+}
+
+// deny records whether the last failure was the cluster refusing this account, for the next status.
+func (r *run) deny(v bool) {
+	r.mu.Lock()
+	r.denied = v
+	r.mu.Unlock()
 }
 
 // describe keeps an error to one line without the text of the wrapped transport.
