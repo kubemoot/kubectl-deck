@@ -53,7 +53,8 @@ On a terminal 100 columns wide or more, the list is on the left and a detail pan
 vertical divider and no borders. The pane shows the selected entry's kind and target, its local and remote port, the
 address it opens, the login (the user, and where the credential is read from, for example "admin, password from
 sonarqube/sonarqube-admin"; the secret itself is never shown), where it came from (`catalog`, `annotation` with the object it sits on, such as "annotation on HTTPRoute grafana", `settings` or `override`),
-its state and its last result. Under 100 columns the pane is gone and the details are the two dim lines under the list.
+its state and its last result. For a forward to a Service or a workload it also shows why its pods are or are not ready
+(see [Why a pod is not ready](#why-a-pod-is-not-ready)). Under 100 columns the pane is gone and the details are the two dim lines under the list.
 
 Each row starts with a dot for its state:
 
@@ -153,6 +154,30 @@ Press `f` to open an overlay of every forward that is up, in any terminal: the e
 | Esc, `f`, `q` | close the overlay |
 
 A deck stops only the forwards it started. For a forward another terminal holds, `s` says who holds it and that it has to be stopped in that terminal. The same list, without the overlay, is `kubectl deck list --forwards` (see [Commands](commands.md#live-forwards)). On the help screen `f` still means request a feature.
+
+### Why a pod is not ready
+
+"The page will not load" is often "no pod is ready". When a forward to a Service or a workload stays selected for a moment, the detail pane reads the cluster's record of its pods and shows it under the usual lines. Moving through the list reads nothing; a read is cancelled when the selection moves on, kept for 15 seconds for its row, and read again when you select the row again after that or press `r`. Nothing is read for a link or a command entry, and nothing on a screen under 100 columns.
+
+```text
+endpoints: 1 of 2 ready (1 serving, 0 terminating)
+pod web-2: started no, not ready (ContainersNotReady: containers with unready status: [app]), restarts 3 (last OOMKilled 2h ago)
+pod web-1: started yes, ready, restarts 0
+probes of container app
+startup: none
+readiness: GET /healthz :8080 every 10s
+liveness: tcp :8080 every 10s
+latest probe failure: web-2, 2m ago: Readiness probe failed: HTTP probe failed with statuscode: 503
+```
+
+- **endpoints** counts the endpoints of the Service's EndpointSlices for the port the forward goes to: those ready, those serving (able to take traffic, which a terminating pod may still be) and those terminating. A forward to a workload has no endpoints, so the line reads `pods: 2 of 3 ready` and counts the Ready condition of its pods.
+- **pod** lines list the pods that are not ready first, and at most four; `and N more` counts the rest. `started` is the serving container's `started` flag (`unknown` when the status has none). When the pod is not ready, the reason and message of its Ready condition follow. `restarts` is the total over the containers, with how the latest container end was told and how long ago.
+- **probes** are the definitions in the pod spec of the serving container, the one that exposes the forward's port, else the first: `GET /healthz :8080 every 10s`, `tcp :5432 every 10s`, `grpc :9090 every 10s`, `exec every 10s` (the command is not shown), or `none`.
+- **latest probe failure** is the newest `Unhealthy` event of those pods, with the kubelet's message cut to one line. Without the right to list events the line reads `probe events need list events`; the rest of the pane is unaffected.
+
+deck never calls a probe endpoint. It only reads what the kubelet and the API server already recorded. When the pods cannot be read at all, the pane says `pods: could not be read` and why, on one line.
+
+`kubectl deck open` prints the same cause in one line when it cannot start a forward and no pod is ready, for example `0 of 3 pods ready: Readiness probe failed: HTTP probe failed with statuscode: 503 (event 2m ago)` (see [Commands](commands.md#open-a-service-deployment-replicaset-statefulset-daemonset-or-pod)). With no event, the line gives the first pod's own reason.
 
 ### Choosing the pod of a forward
 
