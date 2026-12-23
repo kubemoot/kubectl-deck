@@ -1,0 +1,280 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/safego"
+	"github.com/kubemoot/kubectl-deck/internal/sanitize"
+	"github.com/kubemoot/kubectl-deck/internal/session"
+)
+
+// The states of an entry that up reports.
+const (
+	upUp      = "up"
+	upReused  = "up (held by another deck)"
+	upLink    = "link"
+	upFailed  = "failed"
+	upSkipped = "skipped"
+	upReady   = "ready"
+)
+
+const upNeedsContext = "up needs --context <name>: it is made for scripts, and a script must never act on whatever context happens to be current"
+
+// upLine is one entry as up reports it.
+type upLine struct {
+	Name    string `json:"name,omitempty"`
+	Address string `json:"address,omitempty"`
+	State   string `json:"state"`
+	Error   string `json:"error,omitempty"`
+}
+
+// errUpFailed ends an up whose forwards did not all start; the lines already said which.
+var errUpFailed = errors.New("not every forward started; see the failed lines")
+
+func (a *app) upCmd() *cobra.Command {
+	var tags []string
+	var output string
+	cmd := &cobra.Command{
+		Use:   "up [name...]",
+		Short: "Start the forwards of entries for a script, with no menu and no browser",
+		Long: `Start the port-forwards of the named entries, and of every entry that has all the tags given with --tag, and hold
+them until Ctrl-C or SIGTERM. It opens no menu and no browser and copies nothing to the clipboard. --context is
+required: a script must never act on whatever context is current.
+
+up waits for the state of each forward (up or failed), then prints one line per entry on standard output, with its name,
+address and state separated by tabs, and a last line "ready". A script waits for that line. -o json prints the same as one
+JSON object per line. A forward another deck already holds is used as it is. A link entry is only printed, and a command
+entry is not run. Changes of a forward's state after "ready" go to standard error.
+
+Exit status: 0 after a clean stop, 1 when a forward failed to start (the others stay up until you stop up; when none
+started, up ends at once), 2 for a usage error, 3 when nothing matched.`,
+		Example: `  kubectl deck up grafana --context homelab
+  kubectl deck up --tag lab --context homelab -o json
+  kubectl deck up grafana prometheus --context staging -n monitoring`,
+		Args: cobra.ArbitraryArgs,
+		ValidArgsFunction: func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+			return a.completeNames(cmd), cobra.ShellCompDirectiveNoFileComp
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			want, err := a.checkUp(args, tags, output)
+			if err != nil {
+				return err
+			}
+			return a.runUp(cmd, args, want, output == outputJSON)
+		},
+	}
+	addTagFlag(cmd, &tags, "also start every entry that has all the given tags (repeat the flag, or separate with commas)")
+	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
+	cmd.SetFlagErrorFunc(usageFlagError)
+	return cmd
+}
+
+// usageFlagError makes a bad flag a usage error, so it exits with status 2.
+func usageFlagError(_ *cobra.Command, err error) error { return usageError{err.Error()} }
+
+func (a *app) checkUp(names, tags []string, output string) ([]string, error) {
+	switch {
+	case *a.flags.Context == "":
+		return nil, usageError{upNeedsContext}
+	case len(names) == 0 && len(tags) == 0:
+		return nil, usageError{"up needs at least one entry name, or --tag"}
+	case output != outputText && output != outputJSON:
+		return nil, usageError{fmt.Sprintf("--output must be %s or %s", outputText, outputJSON)}
+	}
+	return tagFlag(tags)
+}
+
+func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON bool) error {
+	ctx := cmd.Context()
+	s, err := a.newSession(ctx, cmd.ErrOrStderr())
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	sayWaitOnce(cmd.ErrOrStderr(), s)
+	m, err := s.Load(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range m.Notes {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "note: %s\n", n)
+	}
+	entries, err := a.upEntries(m, names, tags)
+	if err != nil {
+		return err
+	}
+	lines := startAll(ctx, s, entries)
+	if ctx.Err() != nil {
+		return a.endUp(cmd, s, nil)
+	}
+	// The states are read before the lines are printed: whatever reacts to "ready" may change one at once, and that
+	// change must not be taken as the starting state.
+	last := statuses(s, entries)
+	if err := writeUpLines(cmd.OutOrStdout(), append(lines, upLine{State: upReady}), asJSON); err != nil {
+		return err
+	}
+	failed := failedStart(lines)
+	if failed != nil && s.RunningForwards() == 0 {
+		return failed
+	}
+	watchUp(ctx, cmd.ErrOrStderr(), s, entries, last)
+	return a.endUp(cmd, s, failed)
+}
+
+// endUp stops the forwards, releases their locks and says so when a termination signal ended the run.
+func (a *app) endUp(cmd *cobra.Command, s *session.Session, result error) error {
+	s.Close()
+	a.sayTerminated(cmd.ErrOrStderr())
+	return result
+}
+
+func failedStart(lines []upLine) error {
+	if slices.ContainsFunc(lines, func(l upLine) bool { return l.State == upFailed }) {
+		return errUpFailed
+	}
+	return nil
+}
+
+// upEntries are the named entries, then the entries that have every tag and are not hidden. A name that matches no
+// entry, and nothing matching at all, end up before anything is started.
+func (a *app) upEntries(m *session.Menu, names, tags []string) ([]entry.Entry, error) {
+	var out []entry.Entry
+	add := func(e entry.Entry) {
+		if !slices.ContainsFunc(out, func(x entry.Entry) bool { return x.Name == e.Name }) {
+			out = append(out, e)
+		}
+	}
+	for _, name := range names {
+		e, err := find(m.Entries, name, *a.flags.Namespace)
+		var none noEntryError
+		if errors.As(err, &none) {
+			return nil, notFoundError{err.Error()}
+		}
+		if err != nil {
+			return nil, err
+		}
+		add(e)
+	}
+	if len(tags) > 0 {
+		for _, e := range withTags(m.Entries, tags) {
+			if !e.Hide {
+				add(e)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil, notFoundError{"no entry has the tags " + sanitize.Line(strings.Join(tags, ", "))}
+	}
+	return out, nil
+}
+
+// startAll starts the entries and returns their lines in the order given. Entries that share a forward start one after
+// another, so the second finds the first; the others start together.
+func startAll(ctx context.Context, s *session.Session, entries []entry.Entry) []upLine {
+	groups := map[string][]int{}
+	for i, e := range entries {
+		key := strings.Join([]string{e.Namespace, e.Target, string(e.RemotePort), fmt.Sprint(e.LocalPort)}, "\x00")
+		groups[key] = append(groups[key], i)
+	}
+	lines := make([]upLine, len(entries))
+	var wg sync.WaitGroup
+	for _, group := range groups {
+		wg.Add(1)
+		safego.Go(func() {
+			defer wg.Done()
+			for _, i := range group {
+				lines[i] = startOneUp(ctx, s, entries[i])
+			}
+		})
+	}
+	wg.Wait()
+	return lines
+}
+
+// startOneUp starts the forward of one entry. It opens no browser and reads no credential.
+func startOneUp(ctx context.Context, s *session.Session, e entry.Entry) upLine {
+	line := upLine{Name: e.Name}
+	switch {
+	case e.Disabled != "":
+		line.State, line.Error = upFailed, e.Disabled
+		return line
+	case e.Kind == entry.KindURL:
+		line.State, line.Address = upLink, e.URL
+		return line
+	case e.Kind != entry.KindForward:
+		line.State, line.Error = upSkipped, "a command entry is not run by up"
+		return line
+	}
+	e.Credential, e.LoginHint, e.User = nil, "", ""
+	res, err := s.OpenGated(ctx, e, func(context.Context, string) session.Verdict { return session.Verdict{} })
+	switch {
+	case err != nil:
+		line.State, line.Error = upFailed, err.Error()
+	case res.Reused:
+		line.State, line.Address = upReused, res.Address
+	default:
+		line.State, line.Address = upUp, res.Address
+	}
+	return line
+}
+
+// writeUpLines prints the lines: tab-separated text, or one JSON object to a line.
+func writeUpLines(w io.Writer, lines []upLine, asJSON bool) error {
+	for _, l := range lines {
+		if err := writeUpLine(w, l, asJSON); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeUpLine(w io.Writer, l upLine, asJSON bool) error {
+	if asJSON {
+		return writeJSONLine(w, l)
+	}
+	if l.State == upReady {
+		_, err := fmt.Fprintln(w, upReady)
+		return err
+	}
+	state := l.State
+	if l.Error != "" {
+		state += ": " + sanitize.Line(l.Error)
+	}
+	_, err := fmt.Fprintf(w, "%s\t%s\t%s\n", cell(l.Name), cell(l.Address), state)
+	return err
+}
+
+func statuses(s *session.Session, entries []entry.Entry) []forward.Status {
+	out := make([]forward.Status, len(entries))
+	for i, e := range entries {
+		out[i] = s.Status(e)
+	}
+	return out
+}
+
+// watchUp says on w when the state of a forward changes, until the context ends.
+func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, last []forward.Status) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.Changes():
+		}
+		for i, e := range entries {
+			if st := s.Status(e); st != last[i] {
+				last[i] = st
+				_, _ = fmt.Fprintf(w, "%s: %s\n", sanitize.Line(e.Name), statusLine(st))
+			}
+		}
+	}
+}

@@ -226,6 +226,17 @@ func (h *harness) runCtx(ctx context.Context, t *testing.T, args ...string) erro
 	return root.ExecuteContext(ctx)
 }
 
+// sessionWith changes each session the harness makes.
+func (h *harness) sessionWith(build func(context.Context, io.Writer) (*session.Session, error), change func(*session.Session)) func(context.Context, io.Writer) (*session.Session, error) {
+	return func(ctx context.Context, errOut io.Writer) (*session.Session, error) {
+		s, err := build(ctx, errOut)
+		if err == nil {
+			change(s)
+		}
+		return s, err
+	}
+}
+
 func sample() []entry.Entry {
 	return []entry.Entry{
 		{Name: "Grafana", Kind: entry.KindForward, Namespace: "mon", Target: "svc/grafana", RemotePort: "http", Source: entry.SourceService, Cluster: fakeIdentity, Group: "Monitoring"},

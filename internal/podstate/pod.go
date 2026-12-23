@@ -12,7 +12,7 @@ import (
 
 // podOf reads one pod's readiness. container is the serving container.
 func podOf(p *corev1.Pod, container corev1.Container, now time.Time) Pod {
-	out := Pod{Name: sanitize.Line(p.Name)}
+	out := Pod{Name: sanitize.Line(p.Name), Phase: sanitize.Line(string(p.Status.Phase))}
 	out.Started, out.StartedKnown = startedOf(p, container.Name)
 	out.Ready, out.Why = readiness(p)
 	for _, cs := range p.Status.ContainerStatuses {

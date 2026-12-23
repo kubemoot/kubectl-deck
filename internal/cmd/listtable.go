@@ -162,6 +162,9 @@ func writeJSON(w io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
+// writeJSONLine writes the value as one line of JSON.
+func writeJSONLine(w io.Writer, v any) error { return json.NewEncoder(w).Encode(v) }
+
 // showInCell is where the entry is listed: the contexts it names, or "All" when it names none.
 func showInCell(showIn []string) string {
 	if len(showIn) == 0 {

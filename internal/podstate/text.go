@@ -8,13 +8,32 @@ import (
 // Lines is the state as the detail pane shows it, one plain line each: the endpoints, the pods, the probe definitions and
 // the latest probe failure. The lines are clean text with no styling.
 func (s State) Lines() []string {
-	var out []string
-	out = append(out, s.countLine())
+	out := []string{s.countLine()}
 	if s.PodsReady == 0 {
 		out = append(out, s.Summary())
 	}
+	return append(out, s.podLines(Pod.text)...)
+}
+
+// StatusLines is Lines for a status report, which puts the readiness line first itself and names each pod's phase.
+func (s State) StatusLines() []string {
+	return append([]string{s.countLine()}, s.podLines(func(p Pod) string {
+		return "phase " + orUnknown(p.Phase) + ", " + p.text()
+	})...)
+}
+
+func orUnknown(s string) string {
+	if s == "" {
+		return "unknown"
+	}
+	return s
+}
+
+// podLines are the pods, the probes and the latest probe failure; text words one pod.
+func (s State) podLines(text func(Pod) string) []string {
+	var out []string
 	for _, p := range s.Pods {
-		out = append(out, "pod "+p.Name+": "+p.text())
+		out = append(out, "pod "+p.Name+": "+text(p))
 	}
 	if more := s.PodsTotal - len(s.Pods); more > 0 {
 		out = append(out, fmt.Sprintf("and %d more", more))
