@@ -603,6 +603,9 @@ func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, lin
 		out.dropNoLogin()
 		return out, nil
 	}
+	if out.NoLogin && !s.asksLogin(ctx, e, link) {
+		out.dropNoLogin()
+	}
 	if e.Kind == entry.KindForward && !out.Reused && s.Pages != nil && gate == nil {
 		// One request, once the forward is up: no retries, so a slow application is not mistaken for a wrong path.
 		// A forward another terminal started is not checked: the person did not just open it, and its page is theirs.

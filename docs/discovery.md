@@ -39,7 +39,7 @@ has no credential: deck does not know where an application keeps its password, a
 
 Some rows carry a login hint: plain text on how the application signs in (for example that Headlamp asks for a service
 account token). The detail pane shows it as "login" while the entry has no credential, and it is never a credential and
-never a command deck runs. When an entry has no login, opening it says "no login is configured, so nothing was copied"
+never a command deck runs. When an entry has no login and the application asks for one, opening it says "no login is configured, so nothing was copied"
 and leaves your clipboard alone. Each row below names where it was confirmed: the application's Helm chart rendered with
 `helm template`, its official manifests, or the minikube addon manifests.
 

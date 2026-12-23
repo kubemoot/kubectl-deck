@@ -191,7 +191,7 @@ kubectl deck open deploy/myapp -n foo --pick
   stops. The local port is the stable one deck derives for entries, so the same resource and port get the same local
   port each day; when another terminal already holds that forward, deck reuses it.
 - **Choosing the pod.** `--pod` and `--pick` send the forward to a particular pod (see [Choosing the pod](#choosing-the-pod)).
-- **No login.** An ad hoc forward has no credential, so deck prints "no login is configured, so nothing was copied".
+- **No login.** An ad hoc forward has no credential. When the page asks for a login (401, 403 or a redirect to one), deck prints "no login is configured, so nothing was copied"; otherwise it says nothing about logins.
 - **Flags.** `--no-browser`, `--context` and `--kubeconfig` work as for entries. `--favorite` and `--page` are errors with a
   `kind/name` argument, and `--port` and `--path` are errors when the name resolves to an entry. With `--page`, an unknown name
   keeps the usual `no entry called` message and adds that no Service is tried.

@@ -197,3 +197,34 @@ func reachUntrusted(ctx context.Context, address string) int {
 // WebAddress reports whether the address is one deck may send a request to besides a loopback forward: an http or https
 // address with a host, no login in it, and no literal link-local or metadata IP. It sends nothing.
 func WebAddress(address string) bool { return webAddress(address) }
+
+// Answer sends the same request as Status and also gives the address a redirect points to. It answers 0 for an address
+// that is not asked.
+func (c Checker) Answer(ctx context.Context, address string) (int, *url.URL) {
+	if !loopbackHTTP(address) {
+		return 0, nil
+	}
+	target := probeURL(address).String()
+	code, location := redirectOf(ctx, c.client(), http.MethodHead, target)
+	if loopback.RefusesHead(code) {
+		return redirectOf(ctx, c.client(), http.MethodGet, target)
+	}
+	return code, location
+}
+
+func redirectOf(ctx context.Context, client *http.Client, method, address string) (int, *url.URL) {
+	req, err := http.NewRequestWithContext(ctx, method, address, http.NoBody)
+	if err != nil {
+		return 0, nil
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil
+	}
+	_ = resp.Body.Close()
+	location, err := resp.Location()
+	if err != nil {
+		return resp.StatusCode, nil
+	}
+	return resp.StatusCode, location
+}

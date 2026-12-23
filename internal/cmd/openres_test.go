@@ -139,7 +139,8 @@ func TestOpenAServiceByKindAndName(t *testing.T) {
 	if len(h.br.opened) != 1 || h.br.opened[0] != "http://svc-web.localhost:3000/" {
 		t.Fatalf("%v", h.br.opened)
 	}
-	if !strings.Contains(h.errOut.String(), "no login is configured, so nothing was copied") {
+	// The page asks for no login, so no login is spoken of.
+	if strings.Contains(h.errOut.String(), "no login is configured") {
 		t.Fatalf("%q", h.errOut.String())
 	}
 }

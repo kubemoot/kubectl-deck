@@ -47,7 +47,7 @@ func (s *Session) checkBeforeWaiting(ctx context.Context, c Connection, e entry.
 		return UnreadyError{Line: w.Line()}
 	}
 	// The service proxy does not wait for a pod: it fails in its own words.
-	if e.Via != entry.ViaProxy {
+	if e.Via != entry.ViaProxy && w.Total > 0 {
 		s.setWaiting(w.Note())
 	}
 	return nil
@@ -67,7 +67,7 @@ func (s *Session) Unready(ctx context.Context, e entry.Entry) error {
 
 // lookAgain reads the pods once more, because the forward saw them change and still has none to go to.
 func (s *Session) lookAgain(ctx context.Context, c Connection, e entry.Entry) {
-	if w, ok := readWait(ctx, c, e); ok && w.Ready == 0 {
+	if w, ok := readWait(ctx, c, e); ok && w.Ready == 0 && w.Total > 0 {
 		s.setWaiting(w.Note())
 	}
 }
