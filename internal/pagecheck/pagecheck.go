@@ -84,43 +84,52 @@ func probeURL(address string) *url.URL {
 // parsed; a prefix test would accept "http://localhost@evil.example".
 func Loopback(address string) bool { return loopbackURL(address) != nil }
 
-// Status returns the HTTP status the address answers, or 0 when nothing answered. It sends one HEAD, and one GET
-// only when the server refuses HEAD (405 or 501). Only http addresses are checked: an https forward carries a
-// certificate for another name, and deck does not turn verification off to look at it.
+// Status returns the HTTP status the address answers, or 0 when nothing answered; see Answer.
 func (c Checker) Status(ctx context.Context, address string) int {
 	if !loopbackHTTP(address) {
 		return 0
 	}
+	code, _ := c.Answer(ctx, address)
+	return code
+}
+
+// Answer returns the status the address answers, or 0 when nothing answered, and where a redirect points. It sends one
+// HEAD, and one GET only when the server refuses HEAD (405 or 501). Only loopback http addresses are asked: an https
+// forward carries a certificate for another name, and deck does not turn verification off to look at it.
+func (c Checker) Answer(ctx context.Context, address string) (int, *url.URL) {
+	if !loopbackHTTP(address) {
+		return 0, nil
+	}
 	return probe(ctx, c.client(), probeURL(address).String(), true)
 }
 
-// probe sends one HEAD to the address and returns the status, or 0 when nothing answered. With getOnRefusal it sends
-// one GET when the server refuses HEAD (405 or 501). It sends no credential and the client decides about redirects.
-// Each caller applies its own address policy before it calls probe.
-func probe(ctx context.Context, client *http.Client, address string, getOnRefusal bool) int {
-	code := send(ctx, client, http.MethodHead, address)
+// probe sends one HEAD to the address. With getOnRefusal it sends one GET when the server refuses HEAD (405 or 501). It
+// sends no credential and the client decides about redirects. Each caller applies its own address policy before it
+// calls probe.
+func probe(ctx context.Context, client *http.Client, address string, getOnRefusal bool) (int, *url.URL) {
+	code, location, _ := send(ctx, client, http.MethodHead, address)
 	if getOnRefusal && loopback.RefusesHead(code) {
-		return send(ctx, client, http.MethodGet, address)
+		code, location, _ = send(ctx, client, http.MethodGet, address)
 	}
-	return code
+	return code, location
 }
 
-func send(ctx context.Context, client *http.Client, method, address string) int {
-	code, _ := sendErr(ctx, client, method, address)
-	return code
-}
-
-func sendErr(ctx context.Context, client *http.Client, method, address string) (int, error) {
+// send makes the one request: the status, and the address a redirect points to (nil without one).
+func send(ctx context.Context, client *http.Client, method, address string) (int, *url.URL, error) {
 	req, err := http.NewRequestWithContext(ctx, method, address, http.NoBody)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	_ = resp.Body.Close()
-	return resp.StatusCode, nil
+	location, err := resp.Location()
+	if err != nil {
+		location = nil // no Location header, or one that is not an address
+	}
+	return resp.StatusCode, location, nil
 }
 
 // certProblem reports whether the error is a failed certificate verification: the server answered the handshake, and
@@ -174,7 +183,7 @@ func Reach(ctx context.Context, address string) int {
 	}
 	client := newClient(ReachTimeout, false)
 	defer client.CloseIdleConnections()
-	code, err := sendErr(ctx, client, http.MethodHead, address)
+	code, _, err := send(ctx, client, http.MethodHead, address)
 	if err != nil && certProblem(err) {
 		return reachUntrusted(ctx, address)
 	}
@@ -188,7 +197,7 @@ func Reach(ctx context.Context, address string) int {
 func reachUntrusted(ctx context.Context, address string) int {
 	client := newClient(ReachTimeout, true)
 	defer client.CloseIdleConnections()
-	if code, err := sendErr(ctx, client, http.MethodHead, address); err == nil && code > 0 {
+	if code, _, err := send(ctx, client, http.MethodHead, address); err == nil && code > 0 {
 		return linkstate.Untrusted // any status, 405 and 501 included, is an answer
 	}
 	return 0
@@ -197,34 +206,3 @@ func reachUntrusted(ctx context.Context, address string) int {
 // WebAddress reports whether the address is one deck may send a request to besides a loopback forward: an http or https
 // address with a host, no login in it, and no literal link-local or metadata IP. It sends nothing.
 func WebAddress(address string) bool { return webAddress(address) }
-
-// Answer sends the same request as Status and also gives the address a redirect points to. It answers 0 for an address
-// that is not asked.
-func (c Checker) Answer(ctx context.Context, address string) (int, *url.URL) {
-	if !loopbackHTTP(address) {
-		return 0, nil
-	}
-	target := probeURL(address).String()
-	code, location := redirectOf(ctx, c.client(), http.MethodHead, target)
-	if loopback.RefusesHead(code) {
-		return redirectOf(ctx, c.client(), http.MethodGet, target)
-	}
-	return code, location
-}
-
-func redirectOf(ctx context.Context, client *http.Client, method, address string) (int, *url.URL) {
-	req, err := http.NewRequestWithContext(ctx, method, address, http.NoBody)
-	if err != nil {
-		return 0, nil
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, nil
-	}
-	_ = resp.Body.Close()
-	location, err := resp.Location()
-	if err != nil {
-		return resp.StatusCode, nil
-	}
-	return resp.StatusCode, location
-}

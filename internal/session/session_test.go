@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -449,9 +451,13 @@ type fakePages struct {
 	calls []string
 }
 
-func (f *fakePages) Note(_ context.Context, address string) string {
+// Answer is a 404 when the test expects a note, and a page otherwise.
+func (f *fakePages) Answer(_ context.Context, address string) (int, *url.URL) {
 	f.calls = append(f.calls, address)
-	return f.note
+	if f.note != "" {
+		return http.StatusNotFound, nil
+	}
+	return http.StatusOK, nil
 }
 
 func TestAForwardedPageIsCheckedOnceAfterTheBrowserOpens(t *testing.T) {
@@ -475,7 +481,7 @@ func TestOnlyForwardedEntriesAreChecked(t *testing.T) {
 	r := newRig(t)
 	pg := &fakePages{note: "x"}
 	r.s.Pages = pg
-	got, err := r.s.Open(context.Background(), entry.Entry{Name: "pve", Kind: entry.KindURL, URL: "https://pve.example.org"})
+	got, err := r.s.Open(context.Background(), entry.Entry{Name: "pve", Kind: entry.KindURL, URL: "https://pve.example.org", LoginHint: "a login form"})
 	if err != nil || got.PageNote != "" || len(pg.calls) != 0 {
 		t.Fatalf("%+v %v %v", got, err, pg.calls)
 	}
@@ -544,7 +550,10 @@ func TestAnotherTerminalsForwardIsNotCheckedForA404(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Release()
-	got, err := r.s.Open(context.Background(), fwdEntry())
+	// The catalog says it has a login, so nothing is asked about that either.
+	e := fwdEntry()
+	e.LoginHint = "a login form"
+	got, err := r.s.Open(context.Background(), e)
 	if err != nil || !got.Reused || got.PageNote != "" || len(pg.calls) != 0 {
 		t.Fatalf("%+v %v calls=%v", got, err, pg.calls)
 	}

@@ -382,6 +382,24 @@ func (r *run) startTargetWatch() {
 		open = podsOf(func(ctx context.Context) (string, error) { return r.res.workloadSelector(ctx, ns, ref) })
 	}
 	safego.Go(func() { r.watchLoop(r.ctx, open) })
+	if err == nil && ref.Kind == entry.ResService {
+		// A Pending pod is in no slice, and a probe's result shows on the pod first.
+		safego.Go(func() { r.watchLoop(r.ctx, r.servicePods(ref.Name)) })
+	}
+}
+
+// servicePods watches the pods a Service selects; a Service with no selector has none to watch.
+func (r *run) servicePods(name string) func(context.Context) (watch.Interface, error) {
+	return func(ctx context.Context) (watch.Interface, error) {
+		svc, err := r.c.Kubernetes.CoreV1().Services(r.spec.Namespace).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return nil, err
+		}
+		if len(svc.Spec.Selector) == 0 {
+			return watch.NewFake(), nil // nothing ever arrives
+		}
+		return r.c.Kubernetes.CoreV1().Pods(r.spec.Namespace).Watch(ctx, metav1.ListOptions{LabelSelector: selectorOf(svc)})
+	}
 }
 
 // watchCurrentPod watches the pod being forwarded to, so its deletion or a change of readiness is

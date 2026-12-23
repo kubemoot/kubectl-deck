@@ -269,7 +269,7 @@ func TestAPodTargetIsItsOwnSinglePod(t *testing.T) {
 
 func TestAServiceWithNoEndpointsSaysSo(t *testing.T) {
 	st := readSvc(t, fake.NewSimpleClientset(webService()))
-	if st.Summary() != "0 of 0 pods ready: the Service has no endpoints" || st.PodsTotal != 0 {
+	if st.Summary() != "0 of 0 pods ready: the Service has no endpoints and no pod matches its selector" || st.PodsTotal != 0 {
 		t.Fatalf("%q", st.Summary())
 	}
 	if got := st.Lines(); got[len(got)-1] != "probe failures: none recorded" {

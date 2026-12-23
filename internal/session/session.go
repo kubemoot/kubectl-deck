@@ -43,7 +43,8 @@ type Opener interface {
 
 // PageChecker says what is wrong with a page just opened, or "" when nothing is.
 type PageChecker interface {
-	Note(ctx context.Context, address string) string
+	// Answer is the status the address answers and where a redirect points.
+	Answer(ctx context.Context, address string) (int, *url.URL)
 }
 
 // Session is deck running against one pinned cluster.
@@ -94,8 +95,9 @@ type started struct {
 	note string
 	// pod is the pod the person chose for this run; empty follows the target to a Ready pod.
 	pod string
-	// info is the record other terminals read, rewritten when the forward moves to another pod.
-	info lock.Info
+	// record is what other terminals read, rewritten when the forward moves to another pod. It is shared by every handle
+	// that holds the same lock, so what was written last is known after a restart.
+	record *podRecord
 }
 
 // Connection is everything that belongs to one pinned cluster: what a switch of context replaces.
@@ -480,7 +482,7 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 		held.Release()
 		return launch{}, err
 	}
-	up, err := awaitUpLooking(ctx, h, func() { s.lookAgain(ctx, c, e) })
+	up, err := awaitUpLooking(ctx, h, func(within context.Context) { s.lookAgain(within, c, e) })
 	if err != nil {
 		var notReady NoReadyPodError
 		if errors.As(err, &notReady) && errors.Is(err, context.DeadlineExceeded) {
@@ -500,7 +502,7 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 	if s.running == nil {
 		s.running = map[string]*started{}
 	}
-	st := &started{handle: h, held: held, cluster: key.Cluster, pod: e.Pod, info: info}
+	st := &started{handle: h, held: held, cluster: key.Cluster, pod: e.Pod, record: &podRecord{held: held, info: info}}
 	s.running[key.Name()] = st
 	s.mu.Unlock()
 	safego.Go(func() { s.pump(st) })
@@ -534,7 +536,7 @@ func awaitUp(ctx context.Context, h forward.Handle) (int, error) {
 type rechecker interface{ Rechecks() <-chan struct{} }
 
 // awaitUpLooking is awaitUp that calls look each time the forward saw the pods change while it waits.
-func awaitUpLooking(ctx context.Context, h forward.Handle, look func()) (int, error) {
+func awaitUpLooking(ctx context.Context, h forward.Handle, look func(context.Context)) (int, error) {
 	var rechecks <-chan struct{}
 	if r, ok := h.(rechecker); ok && look != nil {
 		rechecks = r.Rechecks()
@@ -549,7 +551,7 @@ func awaitUpLooking(ctx context.Context, h forward.Handle, look func()) (int, er
 	for {
 		select {
 		case <-rechecks:
-			look()
+			look(ctx) // within the safety net of the wait
 		case st := <-h.Updates():
 			waiting = waitsForPod(st)
 			if port, done, err := settled(st); done {
@@ -633,18 +635,6 @@ func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, lin
 	}
 	s.afterOpen(ctx, e, link, &out, gate == nil)
 	return out, nil
-}
-
-// afterOpen looks at the page the browser was given: whether it asks for the missing login, and whether it is there.
-func (s *Session) afterOpen(ctx context.Context, e entry.Entry, link string, out *Opened, ungated bool) {
-	if out.NoLogin && !s.asksLogin(ctx, e, link) {
-		out.dropNoLogin()
-	}
-	if e.Kind == entry.KindForward && !out.Reused && s.Pages != nil && ungated {
-		// One request, once the forward is up: no retries, so a slow application is not mistaken for a wrong path.
-		// A forward another terminal started is not checked: the person did not just open it, and its page is theirs.
-		out.PageNote = s.Pages.Note(ctx, link)
-	}
 }
 
 // prepareLogin copies the credential and records what was done, or why nothing was.
@@ -783,7 +773,7 @@ func (s *Session) changeChan() chan struct{} {
 
 // pump turns the updates of a forward into change signals until the forward ends.
 func (s *Session) pump(st *started) {
-	h, info := st.handle, st.info
+	h := st.handle
 	ch := s.changeChan()
 	for {
 		select {
@@ -795,11 +785,7 @@ func (s *Session) pump(st *started) {
 			}
 			return
 		}
-		if pod := h.Status().Pod; st.held != nil && pod != "" && pod != info.Pod {
-			info.Pod = pod
-			// A record that cannot be rewritten keeps the pod it had: the forward is not affected.
-			_ = st.held.Update(info)
-		}
+		st.record.follow(h.Status().Pod)
 		select {
 		case ch <- struct{}{}:
 		default:

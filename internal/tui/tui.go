@@ -131,6 +131,28 @@ type WaitReporter interface {
 	WaitingNote() string
 }
 
+// ElsewhereRefresher is the part of a controller that knows the forwards of other terminals: it reads them, and Rows
+// then shows what it read.
+type ElsewhereRefresher interface {
+	RefreshElsewhere(ctx context.Context)
+}
+
+// elsewhereMsg says the forwards of other terminals were read again.
+type elsewhereMsg struct{}
+
+// elsewhereCmd reads them off the update loop.
+func (m Model) elsewhereCmd() tea.Cmd {
+	r, ok := m.ctl.(ElsewhereRefresher)
+	if !ok {
+		return nil
+	}
+	ctx := m.ctx
+	return tea.Cmd(safego.Cmd(func() tea.Msg {
+		r.RefreshElsewhere(ctx)
+		return elsewhereMsg{}
+	}, func(error) tea.Msg { return nil }))
+}
+
 // ErrSavedNotReloaded wraps a failure that came after the file was saved: the edit is in place, only the
 // menu could not be rebuilt from it.
 var ErrSavedNotReloaded = errors.New("the settings file was saved but the menu could not be rebuilt")
@@ -260,7 +282,7 @@ func clampPage(i, n int) int {
 
 // Init waits for the first forward change.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(waitForChange(m.ctl), waitForSettings(m.ctl), tick(), m.checkCmd(), m.watchSelection())
+	return tea.Batch(waitForChange(m.ctl), waitForSettings(m.ctl), tick(), m.checkCmd(), m.watchSelection(), m.elsewhereCmd())
 }
 
 // checkedMsg says the reachability check finished.
@@ -308,12 +330,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return next, cmd
 }
 
-func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if _, ok := msg.(tickMsg); ok {
+// background takes the messages the menu sends itself on a timer: handled is false for any other.
+func (m Model) background(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
+	switch msg.(type) {
+	case tickMsg:
 		m.header = m.ctl.Header()
-		// Another terminal may have started or stopped a forward: the rows say which are up there.
-		m.rows = m.ctl.Rows()
-		return m, tick()
+		return m, tea.Batch(tick(), m.elsewhereCmd()), true
+	case elsewhereMsg:
+		m.header, m.rows = m.ctl.Header(), m.ctl.Rows()
+		return m, nil, true
+	}
+	return m, nil, false
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if next, cmd, handled := m.background(msg); handled {
+		return next, cmd
 	}
 	m.header = m.ctl.Header()
 	switch msg := msg.(type) {

@@ -38,8 +38,7 @@ func TestOpenAServiceWithSeveralPortsAndNoPodBlamesThePodsAndNotThePort(t *testi
 		objects []runtime.Object
 		want    string
 	}{
-		"no pod":        {[]runtime.Object{unreadyWeb(two...)}, noPodsWords},
-		"none is ready": {[]runtime.Object{unreadyWeb(two...), apiPod(podReady1, corev1.PodPending, false)}, "0 of 1 pods ready: pod api-1 "},
+		"no pod": {[]runtime.Object{unreadyWeb(two...)}, noPodsWords},
 	} {
 		h, fwd := resourceHarness(t, nsApps, c.objects)
 		err := h.run(t, openVerb, svcWeb)
@@ -61,5 +60,21 @@ func TestOpenPrintsWhatItWaitsForOnce(t *testing.T) {
 	}
 	if got := strings.Count(h.errOut.String(), "waiting for a ready pod: 0 of 1 ready"); got != 1 {
 		t.Fatalf("%d times:\n%s", got, h.errOut.String())
+	}
+}
+
+func TestOpenAServiceWithSeveralPortsWaitsForAPodLikeOnePort(t *testing.T) {
+	two := []corev1.ServicePort{{Name: "a", Port: 1000}, {Name: "b", Port: 2000}}
+	h, fwd := resourceHarness(t, nsApps, []runtime.Object{unreadyWeb(two...), apiPod(podReady1, corev1.PodPending, false)})
+	h.handle.status = forward.Status{State: forward.Reconnecting, Reason: forward.ReasonNoReadyPod}
+	<-h.handle.updates
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	err := h.runCtx(ctx, t, openVerb, svcWeb)
+	if err == nil || !strings.HasPrefix(err.Error(), "no pod became ready: 0 of 1 pods ready: pod api-1 ") || len(fwd.specs) != 1 {
+		t.Fatalf("%v, %v", err, fwd.specs)
+	}
+	if !strings.Contains(h.errOut.String(), "waiting for a ready pod: 0 of 1 ready") {
+		t.Fatalf("%q", h.errOut.String())
 	}
 }

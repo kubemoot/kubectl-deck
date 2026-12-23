@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"net"
+	"os"
 	"testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/lock"
@@ -18,7 +19,7 @@ func TestAForwardAnotherDeckHoldsIsUpElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = l.Close() }()
-	held, err := r.s.Locks.Acquire(forwardKey(identity, fwdEntry()), lock.Info{PID: 4312, LocalPort: l.Addr().(*net.TCPAddr).Port})
+	held, err := r.s.Locks.Acquire(forwardKey(identity, fwdEntry()), lock.Info{PID: os.Getpid(), LocalPort: l.Addr().(*net.TCPAddr).Port})
 	if err != nil {
 		t.Fatal(err)
 	}

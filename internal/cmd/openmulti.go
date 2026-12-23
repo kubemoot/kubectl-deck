@@ -58,8 +58,7 @@ func (l looked) line() string {
 // Otherwise nothing opens, every port is listed with what it answered, and the person passes --port.
 func (a *app) openChoices(ctx context.Context, cmd *cobra.Command, s *session.Session, plan openPlan) error {
 	errOut := cmd.ErrOrStderr()
-	// With no ready pod no port can answer, and blaming the port would send the person the wrong way.
-	if err := s.Unready(ctx, plan.choices.EntryFor(plan.choices.Choices[0])); err != nil {
+	if err := a.awaitPod(ctx, s, plan.choices); err != nil {
 		return err
 	}
 	results := a.lookAtAll(ctx, s, plan.choices)
@@ -87,6 +86,18 @@ func (a *app) openChoices(ctx context.Context, cmd *cobra.Command, s *session.Se
 	pick := results[chosen]
 	_, _ = fmt.Fprintf(errOut, "chose %s: the only port that serves a web page\n", label(pick.port))
 	return a.openLooked(ctx, cmd, s, pick)
+}
+
+// awaitPod waits for a ready pod before the ports are looked at, the way a single-port open waits: with none ready no
+// port can answer. The first port's forward waits and stays up for the look that follows.
+func (a *app) awaitPod(ctx context.Context, s *session.Session, plan *resource.Plan) error {
+	first := plan.Choices[0]
+	e := plan.EntryFor(first)
+	if !s.Unready(ctx, e) {
+		return nil
+	}
+	_, err := a.lookAt(ctx, s, e, first)
+	return err
 }
 
 // onlyPage is the index of the one port that serves a web page, or -1 when none or several do.

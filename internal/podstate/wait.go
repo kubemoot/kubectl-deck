@@ -6,9 +6,6 @@ import (
 	"strings"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
@@ -27,20 +24,8 @@ type Wait struct {
 	Ready, Total int
 	// NoPods is true for a Service whose selector matches no pod and that has no endpoints: nothing is there to wait for.
 	NoPods bool
-	// Why is the short cause while no pod is ready; summary is the cause as Summary words it.
-	Why, summary string
-}
-
-// Line is the readiness line of a wait that ended: "0 of 2 pods ready: <cause>".
-func (w Wait) Line() string {
-	head := fmt.Sprintf("%d of %d pods ready", w.Ready, w.Total)
-	switch {
-	case w.NoPods:
-		return head + ": " + noPodsCause
-	case w.summary != "":
-		return head + ": " + w.summary
-	}
-	return head
+	// Why is the short cause while no pod is ready, and Line the readiness line (State.Summary).
+	Why, Line string
 }
 
 // Note is the line shown while the wait goes on: "waiting for a ready pod: 0 of 2 ready (readiness GET /healthz failing)".
@@ -62,12 +47,7 @@ func ReadWait(ctx context.Context, c kubernetes.Interface, src Source, now time.
 	if err != nil {
 		return Wait{}, err
 	}
-	w := Wait{Ready: st.PodsReady, Total: st.PodsTotal, Why: st.cause()}
-	_, w.summary, _ = strings.Cut(st.Summary(), ": ")
-	if st.Service && st.PodsTotal == 0 && st.Endpoints.Total == 0 {
-		err = w.matchSelector(ctx, c, src)
-	}
-	return w, err
+	return Wait{Ready: st.PodsReady, Total: st.PodsTotal, NoPods: st.NoPods, Why: st.cause(), Line: st.Summary()}, nil
 }
 
 // readyBehindService counts the ready pods of a Service source, and nothing for any other source.
@@ -91,32 +71,6 @@ func serviceOf(src Source) (string, bool) {
 		return "", false
 	}
 	return ref.Name, true
-}
-
-// matchSelector looks for the pods the Service selects when its slices name none: a Pending pod has no endpoint yet. A
-// Service with no selector is left as it is, because its endpoints are written by something else.
-func (w *Wait) matchSelector(ctx context.Context, c kubernetes.Interface, src Source) error {
-	name, _ := serviceOf(src)
-	svc, err := c.CoreV1().Services(src.Namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil || len(svc.Spec.Selector) == 0 {
-		return err
-	}
-	pods, err := c.CoreV1().Pods(src.Namespace).List(ctx, metav1.ListOptions{LabelSelector: labels.SelectorFromSet(svc.Spec.Selector).String()})
-	if err != nil {
-		return err
-	}
-	if len(pods.Items) == 0 {
-		w.NoPods = true
-		return nil
-	}
-	w.Total, w.Why = len(pods.Items), phaseWhy(&pods.Items[0])
-	w.summary = "pod " + pods.Items[0].Name + " " + w.Why
-	return nil
-}
-
-func phaseWhy(p *corev1.Pod) string {
-	_, why := readiness(p)
-	return why
 }
 
 // cause is the short reason no pod is ready: the readiness probe that the kubelet says failed, else the first pod's own.

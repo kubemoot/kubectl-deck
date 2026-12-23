@@ -78,6 +78,8 @@ func runTUI(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfi
 
 // controller adapts the session to what the text UI calls.
 type controller struct {
+	// elsewhere is what the last refresh found held by other terminals; nil before the first.
+	elsewhere func(entry.Entry) bool
 	// contextFlag is true when --context chose the context deck started in.
 	contextFlag bool
 	s           *session.Session
@@ -206,15 +208,10 @@ func (c *controller) Notes() []string { return c.cur().Notes }
 
 func (c *controller) Rows() []menu.Row {
 	cur := c.cur()
-	elsewhere := c.s.HeldElsewhere(context.Background())
 	rows := menu.Rows(cur.Entries, c.s.Status)
-	for i, e := range cur.Entries {
-		if rows[i].Status == "" && elsewhere(e) {
-			rows[i].Status = menu.StatusElsewhere
-		}
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	overlayElsewhere(rows, cur.Entries, c.elsewhere)
 	for i, e := range cur.Entries {
 		if code, ok := c.checks[e.Name]; ok && i < len(rows) {
 			rows[i].Check = code
@@ -225,6 +222,15 @@ func (c *controller) Rows() []menu.Row {
 }
 
 func (c *controller) Changes() <-chan struct{} { return c.s.Changes() }
+
+// RefreshElsewhere reads which forwards other terminals hold and keeps the answer for Rows. It reads files and dials
+// ports, so the text UI runs it in a command.
+func (c *controller) RefreshElsewhere(ctx context.Context) {
+	held := c.s.HeldElsewhere(ctx)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.elsewhere = held
+}
 
 // WaitingNote is what the open in progress waits for.
 func (c *controller) WaitingNote() string { return c.s.WaitingNote() }

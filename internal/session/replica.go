@@ -85,7 +85,7 @@ func (s *Session) restart(ctx context.Context, c Connection, e entry.Entry, key 
 		h.Stop()
 		return err
 	}
-	moved := &started{handle: h, held: old.held, cluster: old.cluster, note: old.note, pod: pod, info: old.info}
+	moved := &started{handle: h, held: old.held, cluster: old.cluster, note: old.note, pod: pod, record: old.record}
 	s.mu.Lock()
 	placed := s.running[key.Name()] == old
 	if placed {
@@ -96,6 +96,8 @@ func (s *Session) restart(ctx context.Context, c Connection, e entry.Entry, key 
 		h.Stop() // the forward was stopped while this one started: nothing holds the new one
 		return errors.New("the forward was stopped while it was being moved")
 	}
+	// The wait above took the handle's updates, so the pod is written here.
+	moved.record.follow(h.Status().Pod)
 	safego.Go(func() { s.pump(moved) })
 	return nil
 }

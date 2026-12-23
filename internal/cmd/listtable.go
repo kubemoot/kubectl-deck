@@ -31,6 +31,7 @@ const (
 	maxRouteWidth    = 48 // the widest address the ROUTES column shows; -o json has it in full
 	glyphUp          = "●"
 	glyphIdle        = "○"
+	glyphElsewhere   = "◉"
 	glyphLost        = "◍"
 	glyphStart       = "◌"
 )
@@ -139,7 +140,7 @@ func uncheckedCell(rows []menu.RouteRow) string {
 	if i < 0 {
 		return fmt.Sprintf("found, not checked (%d)", len(rows))
 	}
-	text := "found, not checked: " + ansi.Truncate(cell(rows[i].URL), maxRouteWidth, "…")
+	text := "found, not checked: " + ansi.Truncate(cell(rows[i].URL), maxRouteWidth, "...")
 	if len(rows) > 1 {
 		text += fmt.Sprintf(" (+%d)", len(rows)-1)
 	}
@@ -182,6 +183,8 @@ func stateCell(r menu.Row, glyphs bool) string {
 		return listNone
 	case r.Status == "up":
 		glyph, words = glyphUp, "up"
+	case r.Status == menu.StatusElsewhere:
+		glyph, words = glyphElsewhere, menu.StatusElsewhere
 	case r.Status == "starting" || r.Status == "reconnecting":
 		glyph, words = glyphStart, r.Status
 	case r.Status == "lost":
