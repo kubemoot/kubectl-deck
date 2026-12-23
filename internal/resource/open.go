@@ -100,6 +100,24 @@ func Build(ctx context.Context, client kubernetes.Interface, req Request) (Plan,
 	return plan, nil
 }
 
+// entryFor is the forward of the request to the target, with no port chosen yet.
+func entryFor(req Request, target, path string) entry.Entry {
+	e := entry.Entry{
+		Name: req.Ref.String(), Kind: entry.KindForward, Namespace: req.Namespace, Target: target, Path: path, Cluster: req.Identity,
+		Pod: req.Pod,
+	}
+	if req.Ref.Kind == Service {
+		return e
+	}
+	if req.chooses() {
+		e.Of = req.Ref.String()
+	}
+	if target != req.Ref.String() {
+		e.As = req.Ref.String()
+	}
+	return e
+}
+
 func buildPlan(ctx context.Context, client kubernetes.Interface, req Request) (Plan, error) {
 	path := req.Path
 	if path == "" {
@@ -112,16 +130,7 @@ func buildPlan(ctx context.Context, client kubernetes.Interface, req Request) (P
 	if err != nil {
 		return Plan{}, err
 	}
-	plan := Plan{Note: source.note, Entry: entry.Entry{
-		Name: req.Ref.String(), Kind: entry.KindForward, Namespace: req.Namespace, Target: source.target, Path: path, Cluster: req.Identity,
-		Pod: req.Pod,
-	}}
-	if req.chooses() && req.Ref.Kind != Service {
-		plan.Entry.Of = req.Ref.String()
-	}
-	if req.Ref.Kind != Service && source.target != req.Ref.String() {
-		plan.Entry.As = req.Ref.String()
-	}
+	plan := Plan{Note: source.note, Entry: entryFor(req, source.target, path)}
 	port, err := ChoosePort(source.ports, req.Port, describe(req))
 	var many ManyPortsError
 	if errors.As(err, &many) {

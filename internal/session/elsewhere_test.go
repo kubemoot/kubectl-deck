@@ -17,7 +17,7 @@ func TestAForwardAnotherDeckHoldsIsUpElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
+	defer func() { _ = l.Close() }()
 	held, err := r.s.Locks.Acquire(forwardKey(identity, fwdEntry()), lock.Info{PID: 4312, LocalPort: l.Addr().(*net.TCPAddr).Port})
 	if err != nil {
 		t.Fatal(err)

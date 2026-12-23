@@ -266,38 +266,48 @@ func (a *app) entryToOpen(s *session.Session, m *session.Menu, name string) (ent
 }
 
 func reportOpen(w interface{ Write([]byte) (int, error) }, res session.Opened) {
-	if res.Probe != "" {
-		_, _ = fmt.Fprintln(w, res.Probe)
+	for _, line := range append(addressLines(res), noteLines(res)...) {
+		if line != "" {
+			_, _ = fmt.Fprintln(w, line)
+		}
 	}
+}
+
+// addressLines say what the look found and where the page is; an empty line says nothing.
+func addressLines(res session.Opened) []string {
+	lines := []string{res.Probe}
 	if res.NotOpened {
-		_, _ = fmt.Fprintln(w, "not opened; the forward answers at "+res.Address)
+		lines = append(lines, "not opened; the forward answers at "+res.Address)
 	}
-	if res.URL != "" {
-		_, _ = fmt.Fprintf(w, "opened %s%s\n", res.URL, proxiedWords(res, ", "))
-	} else if words := proxiedWords(res, ""); words != "" && !res.NotOpened {
-		_, _ = fmt.Fprintln(w, "the page is served "+words)
+	words := proxiedWords(res, "")
+	switch {
+	case res.URL != "":
+		lines = append(lines, "opened "+res.URL+proxiedWords(res, ", "))
+	case words != "" && !res.NotOpened:
+		lines = append(lines, "the page is served "+words)
 	}
+	return lines
+}
+
+// noteLines are what there is to tell beside the address.
+func noteLines(res session.Opened) []string {
+	lines := make([]string, 0, 7)
 	if res.Pod != "" {
-		_, _ = fmt.Fprintln(w, "forwarding to pod "+sanitize.Line(res.Pod))
+		lines = append(lines, "forwarding to pod "+sanitize.Line(res.Pod))
 	}
-	if res.PortNote != "" {
-		_, _ = fmt.Fprintln(w, res.PortNote)
-	}
+	lines = append(lines, res.PortNote)
 	if res.ViaNote != "" {
-		_, _ = fmt.Fprintln(w, "note: "+res.ViaNote)
+		lines = append(lines, "note: "+res.ViaNote)
 	}
-	if res.PageNote != "" {
-		_, _ = fmt.Fprintln(w, res.PageNote)
-	}
+	lines = append(lines, res.PageNote)
 	if res.Reused {
-		_, _ = fmt.Fprintln(w, "using the forward another terminal already runs")
+		lines = append(lines, "using the forward another terminal already runs")
 	}
-	if res.Hint != "" {
-		_, _ = fmt.Fprintln(w, res.Hint)
-	}
+	lines = append(lines, res.Hint)
 	if res.Warning != "" {
-		_, _ = fmt.Fprintln(w, "warning: "+res.Warning)
+		lines = append(lines, "warning: "+res.Warning)
 	}
+	return lines
 }
 
 // proxiedWords says the page is served through the service proxy, after sep, when the line of a probe or the note of a

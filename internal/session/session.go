@@ -349,18 +349,28 @@ func (s *Session) OpenGated(ctx context.Context, e entry.Entry, gate Gate) (Open
 	}
 }
 
-func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, gate Gate) (Opened, error) {
-	key := forwardKey(c.Pin.Identity, e)
+// openExisting opens the forward that is up already, in this deck or another. found is false when there is none.
+func (s *Session) openExisting(ctx context.Context, c Connection, e entry.Entry, key lock.Key, gate Gate) (Opened, bool, error) {
 	if st := s.runningFor(key); st != nil {
 		now := st.handle.Status()
-		return s.openLink(ctx, c, e, forwardURLVia(e, now.LocalPort, now.Via), Opened{Held: true, Proxied: now.Via == entry.ViaProxy, Pod: now.Pod}, gate)
+		out, err := s.openLink(ctx, c, e, forwardURLVia(e, now.LocalPort, now.Via), Opened{Held: true, Proxied: now.Via == entry.ViaProxy, Pod: now.Pod}, gate)
+		return out, true, err
 	}
 	state, info := s.Locks.Inspect(ctx, key)
 	switch state {
 	case lock.Live:
-		return s.reuseForward(ctx, c, e, info, gate)
+		out, err := s.reuseForward(ctx, c, e, info, gate)
+		return out, true, err
 	case lock.NotServing:
-		return Opened{}, errors.New("another deck holds this forward but its port does not answer; it may be starting, try again")
+		return Opened{}, true, errors.New("another deck holds this forward but its port does not answer; it may be starting, try again")
+	}
+	return Opened{}, false, nil
+}
+
+func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, gate Gate) (Opened, error) {
+	key := forwardKey(c.Pin.Identity, e)
+	if out, found, err := s.openExisting(ctx, c, e, key, gate); found {
+		return out, err
 	}
 	defer s.setWaiting("")
 	if err := s.checkBeforeWaiting(ctx, c, e); err != nil {
@@ -542,21 +552,34 @@ func awaitUpLooking(ctx context.Context, h forward.Handle, look func()) (int, er
 			look()
 		case st := <-h.Updates():
 			waiting = waitsForPod(st)
-			switch {
-			case st.State == forward.Up:
-				return st.LocalPort, nil
-			case st.State == forward.Lost || st.Denied:
-				// A refusal of the account does not clear by waiting: the session may try the service proxy.
-				return 0, &deniedError{reason: st.Reason, denied: st.Denied}
+			if port, done, err := settled(st); done {
+				return port, err
 			}
 		case <-ctx.Done():
-			err := fmt.Errorf("the forward did not come up: %w", ctx.Err())
-			if waiting {
-				return 0, NoReadyPodError{err: err}
-			}
-			return 0, err
+			return 0, gaveUp(ctx.Err(), waiting)
 		}
 	}
+}
+
+// settled says whether a state ends the wait for a forward, with the port it is up on or why it will not come up.
+func settled(st forward.Status) (port int, done bool, err error) {
+	switch {
+	case st.State == forward.Up:
+		return st.LocalPort, true, nil
+	case st.State == forward.Lost || st.Denied:
+		// A refusal of the account does not clear by waiting: the session may try the service proxy.
+		return 0, true, &deniedError{reason: st.Reason, denied: st.Denied}
+	}
+	return 0, false, nil
+}
+
+// gaveUp is the error of a wait whose context ended.
+func gaveUp(cause error, waiting bool) error {
+	err := fmt.Errorf("the forward did not come up: %w", cause)
+	if waiting {
+		return NoReadyPodError{err: err}
+	}
+	return err
 }
 
 // waitsForPod says the forward is waiting because its target has no Ready pod.
@@ -608,15 +631,20 @@ func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, lin
 		out.dropNoLogin()
 		return out, nil
 	}
+	s.afterOpen(ctx, e, link, &out, gate == nil)
+	return out, nil
+}
+
+// afterOpen looks at the page the browser was given: whether it asks for the missing login, and whether it is there.
+func (s *Session) afterOpen(ctx context.Context, e entry.Entry, link string, out *Opened, ungated bool) {
 	if out.NoLogin && !s.asksLogin(ctx, e, link) {
 		out.dropNoLogin()
 	}
-	if e.Kind == entry.KindForward && !out.Reused && s.Pages != nil && gate == nil {
+	if e.Kind == entry.KindForward && !out.Reused && s.Pages != nil && ungated {
 		// One request, once the forward is up: no retries, so a slow application is not mistaken for a wrong path.
 		// A forward another terminal started is not checked: the person did not just open it, and its page is theirs.
 		out.PageNote = s.Pages.Note(ctx, link)
 	}
-	return out, nil
 }
 
 // prepareLogin copies the credential and records what was done, or why nothing was.
