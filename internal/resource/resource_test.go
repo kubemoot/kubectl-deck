@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -489,5 +490,41 @@ func TestParseReadsTheWorkloadAliases(t *testing.T) {
 	}
 	if !strings.Contains(KindList(), "daemonsets") || !strings.Contains(KindList(), "sts") || !strings.Contains(KindList(), "rs") {
 		t.Fatal(KindList())
+	}
+}
+
+func TestNotReadyErrorsKeepTheirExactWordsAndCarryTheObjectThroughWrapping(t *testing.T) {
+	port := corev1.ContainerPort{Name: "http", ContainerPort: 8080}
+	down := readyPod("q", nil, port)
+	down.Status.Conditions = nil
+	cases := map[string]struct {
+		objects []runtime.Object
+		kind    Kind
+		name    string
+		want    string
+	}{
+		"workload": {[]runtime.Object{deployment(port)}, Deployment, appName,
+			"Deployment myapp in namespace foo has no ready pod to forward to; check kubectl get pods"},
+		"pod": {[]runtime.Object{down}, Pod, "q", "Pod q in namespace foo is not running and ready (phase Running)"},
+	}
+	for name, c := range cases {
+		_, err := Build(context.Background(), fake.NewSimpleClientset(c.objects...), request(c.kind, c.name))
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%s: got %v", name, err)
+			continue
+		}
+		wrapped := fmt.Errorf("opening: %w", err)
+		var notReady NotReadyError
+		if !errors.As(wrapped, &notReady) || notReady.Ref.Kind != c.kind || notReady.Ref.Name != c.name || notReady.Namespace != nsFoo {
+			t.Errorf("%s: %+v", name, notReady)
+		}
+	}
+}
+
+func TestOtherBuildFailuresAreNotNotReadyErrors(t *testing.T) {
+	_, err := Build(context.Background(), fake.NewSimpleClientset(), request(Deployment, appName))
+	var notReady NotReadyError
+	if err == nil || errors.As(err, &notReady) {
+		t.Fatalf("%v", err)
 	}
 }

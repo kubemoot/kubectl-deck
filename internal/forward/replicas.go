@@ -30,6 +30,9 @@ type Replica struct {
 	Terminating bool
 	Port        int
 	PortOK      bool
+	// Pod is the pod object the list read, so a caller that wants its status or spec needs no second read; nil for a
+	// Replica built by hand.
+	Pod *corev1.Pod
 }
 
 // Forwardable says whether a forward can go to the replica: it is Running and not being deleted. A replica that is not
@@ -144,36 +147,75 @@ func controllerUID(refs []metav1.OwnerReference) types.UID {
 }
 
 func (r resolver) ofService(ctx context.Context, namespace, name string, remote entry.PortRef) ([]Replica, error) {
+	_, reps, err := r.serviceState(ctx, namespace, name, remote)
+	return reps, err
+}
+
+// serviceRead is what one read of a Service gives: the Service, its EndpointSlices and the name of the port the forward
+// goes to.
+type serviceRead struct {
+	svc      *corev1.Service
+	slices   []discoveryv1.EndpointSlice
+	portName string
+	hasPort  bool
+}
+
+// readService reads the Service and its EndpointSlices once.
+func (r resolver) readService(ctx context.Context, namespace, name string, remote entry.PortRef) (serviceRead, error) {
 	svc, err := r.client.CoreV1().Services(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return nil, classify(err, "Service "+name)
+		return serviceRead{}, classify(err, "Service "+name)
 	}
 	slices, err := r.client.DiscoveryV1().EndpointSlices(namespace).List(ctx, metav1.ListOptions{LabelSelector: serviceNameLabel + "=" + name})
 	if err != nil {
-		return nil, classify(err, "the EndpointSlices of Service "+name)
+		return serviceRead{}, classify(err, "the EndpointSlices of Service "+name)
 	}
-	portName := ""
-	port, hasPort := servicePort(svc, remote)
-	if hasPort {
-		portName = port.Name
+	sr := serviceRead{svc: svc, slices: slices.Items}
+	if port, ok := servicePort(svc, remote); ok {
+		sr.portName, sr.hasPort = port.Name, true
 	}
-	behind := endpointPods(slices.Items, portName, namespace)
-	if len(behind) == 0 {
-		return nil, nil
-	}
-	pods, err := r.client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: selectorOf(svc)})
+	return sr, nil
+}
+
+// serviceState is the endpoint counts of the Service for the port and the pods its EndpointSlices name, from one read of
+// the Service and its slices.
+func (r resolver) serviceState(ctx context.Context, namespace, name string, remote entry.PortRef) (Endpoints, []Replica, error) {
+	sr, err := r.readService(ctx, namespace, name, remote)
 	if err != nil {
-		return nil, classify(err, "the pods of Service "+name)
+		return Endpoints{}, nil, err
+	}
+	counts := countEndpoints(sr.slices, sr.portName, namespace)
+	behind := endpointPods(sr.slices, sr.portName, namespace)
+	if len(behind) == 0 {
+		return counts, nil, nil
+	}
+	pods, err := r.client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: selectorOf(sr.svc)})
+	if err != nil {
+		return Endpoints{}, nil, classify(err, "the pods of Service "+name)
 	}
 	var out []Replica
 	for i := range pods.Items {
 		if p, ok := behind[pods.Items[i].Name]; ok {
 			rep := replicaOf(&pods.Items[i])
-			rep.Port, rep.PortOK = p, hasPort && p > 0
+			rep.Port, rep.PortOK = p, sr.hasPort && p > 0
 			out = append(out, rep)
 		}
 	}
-	return out, nil
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return counts, out, nil
+}
+
+// ServiceState reads a Service once and returns the counts of its endpoints for the port the forward goes to and the pods
+// those endpoints name, sorted by name, each with its pod object.
+func ServiceState(ctx context.Context, c kubernetes.Interface, namespace, name string, remote entry.PortRef) (Endpoints, []Replica, error) {
+	return resolver{client: c}.serviceState(ctx, namespace, name, remote)
+}
+
+// ReplicaOfPod is the replica a Pod target is: the pod itself, with the port on it a forward to the remote port reaches.
+func ReplicaOfPod(p *corev1.Pod, remote entry.PortRef) Replica {
+	rep := replicaOf(p)
+	rep.Port, rep.PortOK = containerPort(p, remote)
+	return rep
 }
 
 // selectorOf is the label selector of a Service's pods as text; a Service with none selects every pod in the namespace
@@ -205,6 +247,6 @@ func replicaOf(p *corev1.Pod) Replica {
 	}
 	return Replica{
 		Name: p.Name, Phase: string(p.Status.Phase), Node: p.Spec.NodeName, IP: p.Status.PodIP, Ready: podReady(p),
-		Restarts: restarts, Created: p.CreationTimestamp.Time, Terminating: p.DeletionTimestamp != nil,
+		Restarts: restarts, Created: p.CreationTimestamp.Time, Terminating: p.DeletionTimestamp != nil, Pod: p,
 	}
 }

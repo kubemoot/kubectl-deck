@@ -16,23 +16,29 @@ import (
 // reasonUnhealthy is the reason of the event the kubelet records when a probe fails.
 const reasonUnhealthy = "Unhealthy"
 
-// fillEvents finds the newest Unhealthy event of the pods. Without the right to list events it only records that, so the
-// reader can say so in one line; it is never an error.
-func (st *State) fillEvents(ctx context.Context, c kubernetes.Interface, namespace string, reps []forward.Replica, now time.Time) {
-	if len(reps) == 0 {
-		return
+// maxEvents is the most events one pod's list returns; a pod with more than this many Unhealthy events is read as far as it
+// goes.
+const maxEvents = 100
+
+// fillEvents finds the newest Unhealthy event of the shown pods, one list per pod by the pod's name, so the server does the
+// selecting. Without the right to list events it only records that, so the reader can say so in one line; it is never an
+// error.
+func (st *State) fillEvents(ctx context.Context, c kubernetes.Interface, namespace string, shown []forward.Replica, now time.Time) {
+	var best *corev1.Event
+	for _, r := range shown {
+		list, err := c.CoreV1().Events(namespace).List(ctx, metav1.ListOptions{
+			FieldSelector: "reason=" + reasonUnhealthy + ",involvedObject.kind=Pod,involvedObject.name=" + r.Name, Limit: maxEvents,
+		})
+		if err != nil {
+			st.EventsDenied = kubeerr.IsForbidden(err)
+			st.EventsFailed = !st.EventsDenied
+			return
+		}
+		if ev := newest(list.Items, map[string]bool{r.Name: true}); ev != nil && (best == nil || eventTime(ev).After(eventTime(best))) {
+			best = ev
+		}
 	}
-	list, err := c.CoreV1().Events(namespace).List(ctx, metav1.ListOptions{FieldSelector: "reason=" + reasonUnhealthy + ",involvedObject.kind=Pod"})
-	if err != nil {
-		st.EventsDenied = kubeerr.IsForbidden(err)
-		st.EventsFailed = !st.EventsDenied
-		return
-	}
-	names := make(map[string]bool, len(reps))
-	for _, r := range reps {
-		names[r.Name] = true
-	}
-	if best := newest(list.Items, names); best != nil {
+	if best != nil {
 		st.Event = &Event{Pod: sanitize.Line(best.InvolvedObject.Name), Message: cut(sanitize.Line(best.Message)), Age: now.Sub(eventTime(best))}
 	}
 }
