@@ -30,7 +30,7 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `a` | show or hide the hidden entries |
 | `/` | filter the page by name, group or description (fuzzy); Enter keeps the filter, Esc clears it |
 | a hotkey | the letter or digit an entry's `key` names opens that entry |
-| `f` | open the list of every forward that is up, in any terminal (see [Live forwards](#live-forwards)) |
+| `f` | open a panel over the menu listing every forward that is up, in any terminal (see [Live forwards](#live-forwards)) |
 | `R` | choose the pod the selected forward goes to (see [Choosing the pod of a forward](#choosing-the-pod-of-a-forward)) |
 | `r` | check the links again |
 | `c` | set the login of the selected entry, in the settings page |
@@ -41,7 +41,9 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `y` | copy the selected entry's address (never its credential) |
 | `m` | turn mouse capture off or on, so the terminal can select text |
 | Shift+Left, Shift+Right | move the current page left or right in the tab bar; the order is saved |
-| `?` | list every key, the hotkeys and the repository; any key closes it, and `o` opens the repository in the browser |
+| `?` | list every key, the hotkeys and the repository. The help scrolls when it does not fit: up, down, `j`, `k`, PgUp, PgDn, `g`, `G`, Home, End and the wheel; a dim line shows where you are ("lines 1-30 of 62, ↓ for more"). `?`, Esc or `q` closes it, and other keys do nothing (Ctrl+C still quits). `o` opens the repository in the browser and `v` its releases |
+| `!` | report a bug or request a feature, from anywhere: a small panel asks which (`b` or `f`, Esc cancels), then deck shows what it would fill in (see [Report a bug or request a feature](#report-a-bug-or-request-a-feature)) |
+| Esc | cancel a picker, a panel or a question; in the filter, clear it |
 | `q` | quit, and stop every forward this deck started |
 
 `d` deletes only entries that live in your settings file. A discovered entry cannot be deleted from here,
@@ -109,7 +111,7 @@ key hints, with the hotkeys of your entries after them; the right is the banner.
 the page tabs: the open page with the number of rows it shows, the others dimmed. The status line is at the bottom.
 
 The header changes with the terminal. Under 121 columns the banner leaves it, and under 90 the key hints shrink to
-`? help`. Under 24 rows the header is one line (context, page, `? help`). `?` always shows every key.
+`? help`. Under 24 rows the header is one line (context, page, `? help`). `?` always shows every key, and scrolls when the terminal is too short for all of it.
 
 ### Mouse
 
@@ -145,15 +147,15 @@ Under WSL the sentence adds that a Windows program may hold the port and that de
 
 ### Live forwards
 
-Press `f` to open an overlay of every forward that is up, in any terminal: the entry, where it goes, the local port, who holds it (this terminal, or another deck with its pid and terminal) and since when. The list follows forwards that come up or end while it is open. Records of decks that ended are counted at the bottom and never listed as up.
+Press `f` to open a panel over the menu listing every forward that is up, in any terminal (the menu stays visible around it, dimmed when the terminal has color; under 100 columns the panel takes the full width with a one-column margin, and with `NO_COLOR` or `TERM=dumb` its border is ASCII): the entry, where it goes, the local port, who holds it (this terminal, or another deck with its pid and terminal) and since when. The list follows forwards that come up or end while it is open. Records of decks that ended are counted at the bottom and never listed as up.
 
 | Key | Action |
 |-----|--------|
-| up, down, `j`, `k` | select a forward |
+| up, down, `j`, `k`, PgUp, PgDn, the wheel | select a forward; the list scrolls and a dim line shows the position when it does not fit |
 | `s` | stop the selected forward, when this deck started it |
-| Esc, `f`, `q` | close the overlay |
+| Esc, `f`, `q` | close the panel |
 
-A deck stops only the forwards it started. For a forward another terminal holds, `s` says who holds it and that it has to be stopped in that terminal. The same list, without the overlay, is `kubectl deck list --forwards` (see [Commands](commands.md#live-forwards)). On the help screen `f` still means request a feature.
+A deck stops only the forwards it started. For a forward another terminal holds, `s` says who holds it and that it has to be stopped in that terminal. The same list, without the panel, is `kubectl deck list --forwards` (see [Commands](commands.md#live-forwards)).
 
 ### Why a pod is not ready
 
@@ -181,7 +183,7 @@ deck never calls a probe endpoint. It only reads what the kubelet and the API se
 
 ### Choosing the pod of a forward
 
-A forward to a Service or a workload goes to one Ready pod. To send it to a particular replica, for example the one that misbehaves, select the forward, which must be up in this terminal, and press `R`. An overlay lists the pods behind that Service or workload, ready or not, with each pod's node, restarts, age and IP, and marks the pod the forward uses now. Up and down move, type `/` to filter, Enter restarts this terminal's forward to the chosen pod on the same local port, and Esc cancels.
+A forward to a Service or a workload goes to one Ready pod. To send it to a particular replica, for example the one that misbehaves, select the forward, which must be up in this terminal, and press `R`. A panel over the menu lists the pods behind that Service or workload, ready or not, with each pod's node, restarts, age and IP, and marks the pod the forward uses now. Up and down move, type `/` to filter, Enter restarts this terminal's forward to the chosen pod on the same local port, and Esc cancels.
 
 - The detail pane shows the pod a running forward uses, on the `pod` line.
 - A pod that is not Ready is listed and marked, and can be chosen: deck forwards to it and the detail pane says it is not Ready. A pod that is not Running cannot be forwarded to, and deck says so.
@@ -289,7 +291,7 @@ A hidden entry leaves the menu, so the screen tells you how to bring it back. Af
 
 ### Report a bug or request a feature
 
-On the help screen (`?`), `b` reports a bug and `f` requests a feature; both lines are clickable. deck first shows a question with exactly what it will fill in,
+Press `!` from anywhere in the text UI. A small panel asks "Report a bug (b) or request a feature (f)?", and Esc cancels it. deck then shows a question with exactly what it will fill in,
 and opens the form in your browser only when you answer `y`:
 
 ```text
@@ -306,8 +308,8 @@ deck can tell, the terminal (`TERM` and whether it is WSL), and the Kubernetes s
 context, cluster address, user, namespaces, entry names or settings. deck sends nothing itself: the form is on
 GitHub and you read it and submit it. The same text goes to the clipboard and is cleared on the usual timer, so it
 survives if the form drops a parameter. Everything is URL-encoded, and the address is kept under 6000 characters. The
-address is built from the repository the release was stamped with. The `b` and `f` keys work on the help screen only, so
-they take no key of the menu.
+address is built from the repository the release was stamped with. `b` and `f` work only inside the panel, so
+they take no key of the menu; `!` is a symbol, so no entry's `key` can be it.
 
 ### Editing the settings
 

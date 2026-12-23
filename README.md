@@ -122,7 +122,7 @@ entry foo in bar if there is one, else the Service foo. Every command has `--hel
 
 ## Report a bug
 
-Press `?` then `b` in the text UI (or `f` for a feature request).
+Press `!` in the text UI, then `b` for a bug or `f` for a feature request.
 deck shows exactly what it will fill in (the version, platform, install method, terminal and Kubernetes version, never your
 cluster or settings), asks, and opens the issue form on GitHub for you to read and submit.
 
