@@ -496,12 +496,15 @@ func (s *Session) record(c Connection, e entry.Entry) lock.Info {
 func awaitUp(ctx context.Context, h forward.Handle) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, OpenTimeout)
 	defer cancel()
-	if st := h.Status(); st.State == forward.Up {
+	st := h.Status()
+	if st.State == forward.Up {
 		return st.LocalPort, nil
 	}
+	waiting := waitsForPod(st)
 	for {
 		select {
 		case st := <-h.Updates():
+			waiting = waitsForPod(st)
 			switch {
 			case st.State == forward.Up:
 				return st.LocalPort, nil
@@ -510,10 +513,33 @@ func awaitUp(ctx context.Context, h forward.Handle) (int, error) {
 				return 0, &deniedError{reason: st.Reason, denied: st.Denied}
 			}
 		case <-ctx.Done():
-			return 0, fmt.Errorf("the forward did not come up: %w", ctx.Err())
+			err := fmt.Errorf("the forward did not come up: %w", ctx.Err())
+			if waiting {
+				return 0, NoReadyPodError{err: err}
+			}
+			return 0, err
 		}
 	}
 }
+
+// waitsForPod says the forward is waiting because its target has no Ready pod.
+func waitsForPod(st forward.Status) bool {
+	return st.State == forward.Reconnecting && st.Reason == forward.ReasonNoReadyPod
+}
+
+// NoReadyPodError is the error of a forward that did not come up while it waited for a Ready pod. Its text is the usual
+// one; the type lets a caller read the cluster's record of why no pod is ready.
+type NoReadyPodError struct{ err error }
+
+func (e NoReadyPodError) Error() string {
+	if e.err == nil {
+		return "the forward did not come up"
+	}
+	return e.err.Error()
+}
+
+// Unwrap gives the cause, so errors.Is still finds the deadline.
+func (e NoReadyPodError) Unwrap() error { return e.err }
 
 // openLink prepares the login, then opens the address. A login that fails does not stop the open.
 func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, link string, out Opened, gate Gate) (Opened, error) {
