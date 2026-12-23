@@ -51,3 +51,17 @@ func TestTheStatusLineShowsWhatAnOpenWaitsFor(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestAForwardUpInAnotherTerminalHasItsOwnDotAndWords(t *testing.T) {
+	m := Model{}
+	got := m.forwardDot(menu.StatusElsewhere)
+	if got.glyph != dotElsewhere || got.words != "up in another terminal" {
+		t.Fatalf("%+v", got)
+	}
+	for _, l := range legend {
+		if l.glyph == dotElsewhere && l.words == menu.StatusElsewhere {
+			return
+		}
+	}
+	t.Fatal("the legend does not explain it")
+}

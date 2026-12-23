@@ -311,6 +311,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(tickMsg); ok {
 		m.header = m.ctl.Header()
+		// Another terminal may have started or stopped a forward: the rows say which are up there.
+		m.rows = m.ctl.Rows()
 		return m, tick()
 	}
 	m.header = m.ctl.Header()

@@ -206,7 +206,13 @@ func (c *controller) Notes() []string { return c.cur().Notes }
 
 func (c *controller) Rows() []menu.Row {
 	cur := c.cur()
+	elsewhere := c.s.HeldElsewhere(context.Background())
 	rows := menu.Rows(cur.Entries, c.s.Status)
+	for i, e := range cur.Entries {
+		if rows[i].Status == "" && elsewhere(e) {
+			rows[i].Status = menu.StatusElsewhere
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i, e := range cur.Entries {

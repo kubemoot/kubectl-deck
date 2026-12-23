@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 )
 
@@ -87,4 +88,22 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+// HeldElsewhere says, for the entries of the current cluster, whether a forward this deck did not start is up for one.
+// It reads the lock records once and changes nothing.
+func (s *Session) HeldElsewhere(ctx context.Context) func(entry.Entry) bool {
+	stems := map[string]bool{}
+	for _, f := range s.LiveForwards(ctx).Up {
+		if !f.Stoppable {
+			stems[f.Stem] = true
+		}
+	}
+	identity := ""
+	if len(stems) > 0 {
+		identity = s.Current().Identity
+	}
+	return func(e entry.Entry) bool {
+		return e.Kind == entry.KindForward && stems[forwardKey(identity, e).Name()]
+	}
 }
