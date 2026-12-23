@@ -9,7 +9,7 @@ DEFINE NAME verification-function AS verifiedRecords
 DEFINE NAME program-checks AS Program IsDeck
 DEFINE NAME port-check-function AS portProblem
 DEFINE NAME port-reader AS Holds
-NEVER [signals-only-a-verified-deck] deck signals a process it has not verified to be kubectl-deck holding the port of the record: only the stopper package signals, and only after its verification function has checked the program and the port
+NEVER [signals-only-a-verified-deck] deck signals a process it has not verified to be kubectl-deck holding the port of a lock record that names its pid: only the stopper package signals, and only after its verification function has checked the program and the port
 NEVER [signals-only-a-verified-deck/signals-outside-the-stopper] a source outside the stopper package calls one of the signal calls, as a method or through a package such as syscall
 ASSERT [signals-only-a-verified-deck/signal-zero-is-a-liveness-check] a call of Signal whose argument is syscall.Signal(0) delivers nothing and is allowed anywhere, and the conversion syscall.Signal(0) is not a call that signals
 NEVER [signals-only-a-verified-deck/terminates-without-verifying] a function calls the terminate call on a process without calling the verification function earlier in its own source text
