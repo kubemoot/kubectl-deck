@@ -39,3 +39,11 @@ func Ping(a string) error {
 	}
 	return c.Close()
 }
+
+type Cache struct{}
+
+func (c *Cache) Get(k string) string { return k }
+
+func Lookup(c *Cache, k string) string {
+	return c.Get(k)
+}

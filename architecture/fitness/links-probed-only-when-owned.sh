@@ -2,402 +2,395 @@
 # Rule: links-probed-only-when-owned
 # ADL: ASSERT [links-probed-only-when-owned] the link check sends a request only to entries from the person's own settings file or to loopback addresses, unless checkLinks is all: every caller of the probe function asks the controller's probes first, and probes reads the checkLinks setting, the entry's file source and the loopback test
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Engine: arch_read_go_functions (go-functions) normalized once, then one awk pass per case judges that evidence
+# Engine: arch_read_go_functions read once; one awk pass per question judges that text (no linter fits these rules)
 set -uo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
 arch_init links-probed-only-when-owned "${1:-}"
 
-# Shared awk functions: argument splitting, declaration heads, token scanning, call context.
-# shellcheck disable=SC2016 # awk programs are single quoted on purpose
-AWKLIB='
-function trim(x) { sub(/^[ ]+/, "", x); sub(/[ ]+$/, "", x); return x }
-function splitargs(s, arr,   n, i, c, d, cur) {
-  n = 0; d = 0; cur = ""
-  for (i = 1; i <= length(s); i++) {
+# The shared awk helpers. parse() splits one reader line into P (path), N (line), F (function), T (code without a
+# trailing comment), B (T without a function header) and K (the key of the function it is in). splitargs() splits the
+# text after an opening bracket at its top-level commas and sets ENDPOS (where the bracket closes, 0 if it does not).
+# shellcheck disable=SC2016
+AWK_LIB='
+BEGIN { SQ = "\047" }
+function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+function parse(s,   i) {
+  i = index(s, ":"); P = substr(s, 1, i - 1); s = substr(s, i + 1)
+  i = index(s, ":"); N = substr(s, 1, i - 1) + 0; s = substr(s, i + 1)
+  i = index(s, "] "); F = substr(s, 2, i - 2); T = substr(s, i + 2)
+  sub(/[[:space:]]+\/\/.*$/, "", T)
+  B = T
+  if (T ~ /^func /) { K = P ":" N; sub(/^func [^{]*(\{|$)/, "", B) } else if (F == "") K = ""
+}
+function splitargs(s, out,   i, c, d, k, cur, q, len) {
+  split("", out); d = 0; k = 0; cur = ""; q = ""; ENDPOS = 0; NCOMMA = 0; len = length(s)
+  for (i = 1; i <= len; i++) {
     c = substr(s, i, 1)
-    if (c ~ /[[({]/) d++
-    else if (c ~ /[])}]/) d--
-    if (c == "," && d == 0) { arr[++n] = trim(cur); cur = "" } else cur = cur c
+    if (q != "") {
+      cur = cur c
+      if (c == "\\" && q != "`") { i++; cur = cur substr(s, i, 1) } else if (c == q) q = ""
+      continue
+    }
+    if (c == "\"" || c == "`" || c == SQ) { q = c; cur = cur c; continue }
+    if (c ~ /[([{]/) d++
+    else if (c ~ /[]})]/) { if (d == 0) { ENDPOS = i; break } d-- }
+    else if (c == "," && d == 0) { NCOMMA++; out[++k] = cur; cur = ""; continue }
+    cur = cur c
   }
-  if (trim(cur) != "" || n > 0) arr[++n] = trim(cur)
-  return n
+  if (cur ~ /[^[:space:]]/) out[++k] = cur
+  return k
 }
-function inparens(s, start,   i, c, d, r) {
-  d = 0; r = ""
-  for (i = start; i <= length(s); i++) {
-    c = substr(s, i, 1)
-    if (c ~ /[[({]/) d++
-    else if (c ~ /[])}]/) { if (d == 0) break; d-- }
-    r = r c
-  }
-  return r
-}
-function valueof(s, start,   i, c, d, r) {
-  d = 0; r = ""
-  for (i = start; i <= length(s); i++) {
-    c = substr(s, i, 1)
-    if (c ~ /[[({]/) d++
-    else if (c ~ /[])}]/) { if (d == 0) break; d-- }
-    else if ((c == "," || c == ";") && d == 0) break
-    r = r c
-  }
-  return trim(r)
-}
-function nodecl(t) {
-  if (t !~ /^func /) return t
-  match(t, /^func (\([^)]*\) )?[A-Za-z0-9_]*/)
-  return sprintf("%*s", RLENGTH, "") substr(t, RLENGTH + 1)
-}
-function addtok(s, re, kind,   r, base, m, cut, off, core, nm) {
-  r = s; base = 0
-  while (match(r, re)) {
-    m = substr(r, RSTART, RLENGTH); cut = RSTART - 1
-    match(m, /[A-Za-z_][A-Za-z0-9_]*/)
-    off = RSTART
-    core = substr(m, off); sub(/[^A-Za-z0-9_]$/, "", core)
-    nm = core; sub(/^.*\./, "", nm)
-    NT++; TS[NT] = base + cut + off; TN[NT] = nm; TK[NT] = kind; TE[NT] = TS[NT] + length(core)
-    r = substr(r, cut + off + length(core)); base += cut + off + length(core) - 1
-  }
-}
-function callee_of(pre,   i, c, d, j, nm) {
-  d = 0; CIDX = 0
-  for (i = length(pre); i >= 1; i--) {
-    c = substr(pre, i, 1)
-    if (c ~ /[])}]/) d++
-    else if (c ~ /[[{]/) { if (d == 0) return ""; d-- }
-    else if (c == "(") { if (d == 0) break; d-- }
-    else if (c == "," && d == 0) CIDX++
-    else if (c == ";" && d == 0) return ""
-  }
-  if (i < 1) return ""
-  j = i - 1; nm = ""
-  while (j >= 1 && substr(pre, j, 1) ~ /[A-Za-z0-9_]/) { nm = substr(pre, j, 1) nm; j-- }
-  if (nm ~ /^(func|if|for|switch|return|go|defer)$/) return ""
-  return nm
+function imp(t,   a) {
+  a = t; sub(/^[[:space:]]*(import[[:space:]]+)?/, "", a)
+  if (a ~ /^[A-Za-z_.][A-Za-z0-9_]*[[:space:]]+"/) { sub(/[[:space:]].*$/, "", a); if (a == ".") dot[P] = 1; else if (a != "_") al[P] = a }
 }
 '
 
-# Normalize the evidence once: T<TAB>path<TAB>line<TAB>function<TAB>code (strings blanked, trailing comments cut),
-# and I<TAB>path<TAB>alias for each import of the pagecheck package.
-# shellcheck disable=SC2016 # awk programs are single quoted on purpose
-NORMALIZE='
-{
-  i = index($0, ":"); path = substr($0, 1, i - 1); rest = substr($0, i + 1)
-  i = index(rest, ":"); ln = substr(rest, 1, i - 1); rest = substr(rest, i + 1)
-  j = index(rest, "] "); if (j == 0) next
-  fn = substr(rest, 2, j - 2); text = substr(rest, j + 2)
-  gsub(/\t/, " ", text)
-  if (text ~ /"[^"]*\/pagecheck"[ ]*$/ && text ~ /^[ ]*(import[ ]+)?([A-Za-z_.][A-Za-z_0-9]*[ ]+)?"/) {
-    a = text; sub(/^[ ]*(import[ ]+)?/, "", a)
-    if (a ~ /^"/) a = "pagecheck"; else sub(/[ ].*/, "", a)
-    print "I\t" path "\t" a
-    next
-  }
-  gsub(/"[^"]*"/, "\"\"", text); gsub(/`[^`]*`/, "``", text); sub(/[ ]*\/\/.*/, "", text)
-  print "T\t" path "\t" ln "\t" fn "\t" text
-}'
-
-# The pagecheck functions that send a request, itself or through a function that does: name and E when exported.
-# shellcheck disable=SC2016 # awk programs are single quoted on purpose
-SENDERS_AWK='
-$1 == "T" && $2 ~ ENVIRON["PC_RE"] && $4 != "" {
-  f = $4; t = nodecl($5); nm[f] = 1; body[f] = body[f] " " t
-  if (t ~ /\.(Do|Get|Head|Post|RoundTrip|Dial[A-Za-z]*)\(/) send[f] = 1
-  if ($5 ~ /^func [A-Z]/) ex[f] = 1
-}
+# The pagecheck functions that send: a call named Do, Get, Head, Post, RoundTrip, Dial, DialContext or DialTimeout,
+# itself or through a function that does. Prints the exported ones.
+# shellcheck disable=SC2016
+P_SENDS='
+{ parse($0); if (F != "") { body[F] = body[F] "\n" B; fns[F] = 1 } }
 END {
+  re = "\\.(Do|Get|Head|Post|RoundTrip|Dial|DialContext|DialTimeout)\\("
+  for (f in fns) if (body[f] ~ re) hit[f] = 1
   do {
     ch = 0
-    for (f in nm) if (!(f in send)) for (g in send)
-      if (body[f] ~ ("(^|[^A-Za-z0-9_])" g "\\(")) { send[f] = 1; ch = 1; break }
+    for (f in fns) {
+      if (f in hit) continue
+      for (g in hit) if (body[f] ~ ("(^|[^[:alnum:]_])" g "\\(")) { hit[f] = 1; ch = 1; break }
+    }
   } while (ch)
-  for (f in send) print f, (f in ex) ? "E" : "-"
-}'
+  for (f in hit) if (f ~ /^[A-Z]/) print f
+}
+'
 
-# Cases 1 and 2: a reference to a probe function outside the controller and pagecheck packages.
-# shellcheck disable=SC2016 # awk programs are single quoted on purpose
-OUTSIDE_AWK='
-$1 == "I" { if ($3 == ".") dot[$2] = 1; else if ($3 != "_") qa[$2] = qa[$2] "|" $3; next }
-$1 == "T" && $2 !~ ENVIRON["EXCL_RE"] {
-  p = $2; t = nodecl($5); NT = 0
-  addtok(t, "(^|[^A-Za-z0-9_.])(pagecheck" qa[p] ")\\.(" names ")([^A-Za-z0-9_]|$)", "q")
-  if (dot[p]) addtok(t, "(^|[^A-Za-z0-9_.])(" names ")([^A-Za-z0-9_]|$)", "d")
-  addtok(t, "[.](" pn ")[(]", "m")
-  for (k = 1; k <= NT; k++) {
-    if (TK[k] == "m" && substr(t, TE[k]) ~ /^\([ ]*\)/) continue
-    if (p ~ ENVIRON["FWD_RE"] && TN[k] ~ ("^(" lonly ")$")) continue
-    key = p ":" $3 ":" TN[k]
-    if (!(key in seen)) { seen[key] = 1; print key }
+# probe-outside-the-controller: a reference to a probe function by package name, import alias or dot import, or a
+# method call named like one that passes an argument. The forward checker may call the loopback-only probes.
+# shellcheck disable=SC2016
+P_OUTSIDE='
+function scan(re,   s, m) {
+  s = T
+  while (match(s, re)) {
+    m = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH - 1)
+    sub(/^.*\./, "", m); sub(/^[^A-Za-z0-9_]+/, "", m); sub(/[^A-Za-z0-9_].*$/, "", m)
+    if (P ~ ENVIRON["FW"] && index(" " ENVIRON["LOOPONLY"] " ", " " m " ")) continue
+    if ((P ":" N ":" m) in seen) continue
+    seen[P ":" N ":" m] = 1
+    print P ":" N ": " m " is a probe function used outside the controller"
   }
-}'
+}
+{
+  parse($0)
+  if (index(T, "/" ENVIRON["PCP"] "\"")) imp(T)
+  pk = "pagecheck"; if (al[P] != "") pk = "(pagecheck|" al[P] ")"
+  scan("(^|[^[:alnum:]_.])" pk "\\.(" ENVIRON["NAMES"] ")([^[:alnum:]_]|$)")
+  if (dot[P] && T !~ /^func /) scan("(^|[^[:alnum:]_.])(" ENVIRON["NAMES"] ")([^[:alnum:]_]|$)")
+  scan("\\.(" ENVIRON["THREE"] ")[[:space:]]*\\([[:space:]]*([^)[:space:]]|$)")
+}
+'
 
-# Case 3: Status in the pagecheck package sends without calling the loopback test.
-# shellcheck disable=SC2016 # awk programs are single quoted on purpose
-STATUS_AWK='
-$1 == "T" && $2 ~ ENVIRON["PC_RE"] && $4 == "Status" {
-  if ($5 ~ /^func /) n++
-  if (n == 0) next
-  t = nodecl($5)
-  if (t ~ ENVIRON["SEND_RE"]) sends[n] = 1
-  if (t ~ ("(^|[^A-Za-z0-9_])" lt "\\(")) calls[n] = 1
+# loopback-probe-skips-the-loopback-test: every Status function of the package calls the loopback test in its body.
+# shellcheck disable=SC2016
+P_STATUS='
+{
+  parse($0)
+  if (F != "Status") next
+  if (T ~ /^func /) inst[K] = P ":" N
+  if (B ~ ("(^|[^[:alnum:]_])" ENVIRON["TEST"] "[[:space:]]*\\(")) ok[K] = 1
 }
 END {
-  if (n == 0) print "the pagecheck package has no Status function"
-  for (i = 1; i <= n; i++) if (sends[i] && !calls[i]) print "Status sends without calling " lt
-}'
+  if (length(inst) == 0) print "the pagecheck package has no Status function"
+  for (k in inst) if (!(k in ok)) print inst[k] ": Status sends without calling " ENVIRON["TEST"]
+}
+'
 
-# Case 4: a controller function uses a probe, directly or through a name that holds one, with no probes call earlier.
-# shellcheck disable=SC2016 # awk programs are single quoted on purpose
-CONTROLLER_AWK='
-function decl(t,   d, nm, a, cnt, i, any, w) {
-  d = t; sub(/^func (\([^)]*\) )?/, "", d)
-  nm = d; sub(/\(.*/, "", nm); declared[nm] = 1
-  sub(/^[^(]*\(/, "", d)
-  cnt = splitargs(inparens(d, 1), a); any = 0
-  for (i = 1; i <= cnt; i++) if (a[i] ~ / /) any = 1
-  for (i = 1; i <= cnt; i++) { w = a[i]; sub(/ .*/, "", w); PAR[nm, i - 1] = any ? w : "" }
+# probes-skips-the-ownership-check: the code of every function named probes, taken together, uses each name.
+# shellcheck disable=SC2016
+P_OWN='
+{ parse($0); if (F == "probes") body = body "\n" B }
+END {
+  k = split(ENVIRON["OWN"], w, " ")
+  for (i = 1; i <= k; i++) if (body !~ ("(^|[^[:alnum:]_])" w[i] "([^[:alnum:]_]|$)")) print "probes does not use " w[i]
 }
-function markprobes(n, t,   r, base, m, lead, k, key) {
-  r = t; base = 0
-  while (match(r, /(^|[^A-Za-z0-9_])probes\(/)) {
-    m = substr(r, RSTART, RLENGTH); lead = (m ~ /^probes\(/) ? 0 : 1
-    key = P[n] SUBSEP F[n]; k = L[n] * 10000 + base + RSTART + lead
-    if (!(key in first) || k < first[key]) first[key] = k
-    base += RSTART + lead + 5; r = substr(r, RSTART + lead + 6)
+'
+
+# public-probe-outside-the-route-checker: a reference to the public address probe. A declaration that only names it
+# (the function itself, or a method spec in an interface) is not a reference.
+# shellcheck disable=SC2016
+P_PUBLIC='
+{
+  parse($0); nm = ENVIRON["NAME"]
+  if (T ~ ("^func (\\([^)]*\\) )?" nm "\\(")) next
+  if (T ~ ("^[[:space:]]*" nm "\\(") || T ~ ("interface[[:space:]]*\\{[[:space:]]*" nm "\\(")) next
+  if (T ~ ("(^|[^[:alnum:]_])" nm "([^[:alnum:]_]|$)")) print P ":" N ": " nm " is referenced outside the route checker"
+}
+'
+
+# probe-without-asking: for every use of a probe in a controller function, a call of probes must come earlier in the
+# source text of that function (line by line, left to right). A use is a call of a probe function (named through the
+# pagecheck package, any import form) or of a held name, or a probe function passed to anything but a plain function of
+# the package. A held name is one a probe or a held name is assigned or passed to, anywhere in the package.
+# shellcheck disable=SC2016
+P_ASK='
+function setparams(name,   i, s, j, c, k, pc, m) {
+  i = plain[name]; s = pt[i]; sub(/^func [A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(/, "", s)
+  j = i; c = splitargs(s, pc)
+  while (ENDPOS == 0 && j < n && pk[j + 1] == pk[i] && j - i < 30) { j++; s = s " " pt[j]; c = splitargs(s, pc) }
+  for (k = 1; k <= c; k++) { m = trim(pc[k]); sub(/[[:space:]].*$/, "", m); pname[name, k] = m }
+}
+function cand(i) { return ph[i] ~ CRE || (al[pa[i]] != "" && index(ph[i], al[pa[i]]) > 0) }
+function events(i,   t, off, pos, tk, k, seg, last, pre, kind) {
+  nev = 0; t = ph[i]; off = 0
+  while (match(t, /[A-Za-z_][A-Za-z0-9_.]*/)) {
+    pos = off + RSTART; tk = substr(t, RSTART, RLENGTH); pre = (RSTART > 1) ? substr(t, RSTART - 1, 1) : ""
+    t = substr(t, RSTART + RLENGTH); off = pos + RLENGTH - 1
+    k = split(tk, seg, "."); last = seg[k]; kind = ""
+    if (pre != "." && k == 2 && (seg[1] == "pagecheck" || seg[1] == al[pa[i]]) && index(N3, " " last " ")) kind = "P"
+    else if (pre != "." && k == 1 && dot[pa[i]] && index(N3, " " last " ")) kind = "P"
+    else if (last in H) kind = "H"
+    if (kind == "") continue
+    nev++; es[nev] = pos; ee[nev] = pos + length(tk) - 1; ek[nev] = kind
   }
 }
-function scan(n,   h) {
-  NT = 0
-  addtok(S[n], "(^|[^A-Za-z0-9_.])(" Q[n] ")\\.(" pn ")([^A-Za-z0-9_]|$)", "p")
-  if (D[n]) addtok(S[n], "(^|[^A-Za-z0-9_.])(" pn ")([^A-Za-z0-9_]|$)", "p")
-  if (HELD != "") addtok(S[n], "(^|[^A-Za-z0-9_])(" HELD ")([^A-Za-z0-9_]|$)", "h")
-}
-function ctx(n, k,   s, pre, m, cal) {
-  s = S[n]
-  if (substr(s, TE[k], 1) == "(") return "use"
-  pre = substr(s, 1, TS[k] - 1); sub(/[A-Za-z0-9_.]*$/, "", pre)
-  if (pre ~ /[A-Za-z_][A-Za-z0-9_]*[ ]*(:=|:|=)[ ]*$/ && pre !~ /[=!<>]=[ ]*$/) {
-    m = pre; sub(/[ ]*(:=|:|=)[ ]*$/, "", m); sub(/^.*[^A-Za-z0-9_]/, "", m); HOLD = m; return "hold"
+function classify(i, s, e,   t, a, b, d, c, j, callee, arr, nm) {
+  t = ph[i]; a = substr(t, e + 1); b = substr(t, 1, s - 1)
+  if (a ~ /^[[:space:]]*\(/) return "C"
+  if (b ~ /^[[:space:]]*var[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[^=]*=[[:space:]]*$/) {
+    nm = b; sub(/^[[:space:]]*var[[:space:]]+/, "", nm); sub(/[^A-Za-z0-9_].*$/, "", nm); return "S:" nm
   }
-  cal = callee_of(pre)
-  if (cal == "") return ""
-  if (cal in declared) { HOLD = ((cal SUBSEP CIDX) in PAR) ? PAR[cal, CIDX] : ""; return "hold" }
-  return "use"
+  if (match(b, /[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*:?=[[:space:]]*$/)) {
+    nm = substr(b, RSTART, RLENGTH); sub(/[[:space:]]*:?=[[:space:]]*$/, "", nm); sub(/^.*\./, "", nm); return "S:" nm
+  }
+  if (match(b, /[A-Za-z_][A-Za-z0-9_]*:[[:space:]]*$/)) { nm = substr(b, RSTART, RLENGTH); sub(/:.*$/, "", nm); return "S:" nm }
+  d = 0
+  for (j = length(b); j >= 1; j--) {
+    c = substr(b, j, 1)
+    if (c ~ /[]})]/) d++
+    else if (c ~ /[[({]/) { if (d == 0) break; d-- }
+  }
+  if (j >= 1 && substr(b, j, 1) == "(") {
+    callee = substr(b, 1, j - 1)
+    if (match(callee, /[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*$/)) {
+      callee = substr(callee, RSTART, RLENGTH); sub(/[[:space:]]+$/, "", callee)
+      if (callee in plain) { splitargs(substr(b, j + 1), arr); return "A:" callee ":" (NCOMMA + 1) }
+      return "X"
+    }
+  }
+  return "U"
 }
-function buildheld(   h) {
-  HELD = ""
-  for (h in held) HELD = HELD (HELD == "" ? "" : "|") h
+function learn(r,   q, w) {
+  if (r ~ /^S:/) w = substr(r, 3)
+  else if (r ~ /^A:/) { split(r, q, ":"); w = pname[q[2], q[3]] }
+  else return 0
+  if (w == "" || (w in H)) return 0
+  H[w] = 1; return 1
 }
-$1 == "I" { if ($3 == ".") dot[$2] = 1; else if ($3 != "_") qa[$2] = qa[$2] "|" $3; next }
-$1 == "T" && $2 ~ ENVIRON["CTRL_RE"] {
-  n++; P[n] = $2; L[n] = $3 + 0; F[n] = $4
-  if ($5 ~ /^func /) decl($5)
-  S[n] = nodecl($5); Q[n] = "pagecheck" qa[$2]; D[n] = dot[$2]
-  markprobes(n, S[n])
+function judge(i, pos,   k) {
+  k = pk[i]
+  if ((k in fpi) && (fpi[k] < i || (fpi[k] == i && fpc[k] < pos))) return
+  print pa[i] ":" pn[i] ": " pf[i] " uses a probe without calling probes earlier in its source text"
+}
+{
+  parse($0); n++
+  pa[n] = P; pn[n] = N; pf[n] = F; pk[n] = K; pt[n] = T; ph[n] = B
+  if (index(T, "/" ENVIRON["PCP"] "\"")) imp(T)
+  if (T ~ /^func [A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(/) { fnm = T; sub(/^func /, "", fnm); sub(/[^A-Za-z0-9_].*$/, "", fnm); plain[fnm] = n }
+  if (F != "" && !(K in fpi) && match(B, /(^|[^[:alnum:]_])probes[[:space:]]*\(/)) { fpi[K] = n; fpc[K] = RSTART }
 }
 END {
-  for (pass = 0; pass < 8; pass++) {
-    changed = 0; buildheld()
+  N3 = " " ENVIRON["THREE"] " "
+  for (fnm in plain) setparams(fnm)
+  do {
+    ch = 0; CRE = "pagecheck|" ENVIRON["THREEALT"]
+    for (h in H) CRE = CRE "|" h
     for (i = 1; i <= n; i++) {
-      scan(i)
-      for (k = 1; k <= NT; k++)
-        if (ctx(i, k) == "hold" && HOLD != "" && HOLD != "_" && !(HOLD in held)) { held[HOLD] = 1; changed = 1 }
+      if (!cand(i)) continue
+      events(i)
+      for (v = 1; v <= nev; v++) ch += learn(classify(i, es[v], ee[v]))
     }
-    if (!changed) break
-  }
-  buildheld()
+  } while (ch)
   for (i = 1; i <= n; i++) {
-    if (F[i] == "") continue
-    scan(i)
-    for (k = 1; k <= NT; k++) {
-      if (ctx(i, k) != "use") continue
-      key = P[i] SUBSEP F[i]
-      if ((key in first) && first[key] < L[i] * 10000 + TS[k]) continue
-      out = P[i] ":" L[i] ":" TN[k] " in " F[i]
-      if (!(out in seen)) { seen[out] = 1; print out }
+    if (pf[i] == "" || !cand(i)) continue
+    events(i)
+    for (v = 1; v <= nev; v++) {
+      r = classify(i, es[v], ee[v])
+      if (r == "C" || r == "X" || (r == "U" && ek[v] == "P")) judge(i, es[v])
     }
   }
-}'
-
-# Case 6: the ownership evidence names probes uses, in code, across every probes function of the controller package.
-# shellcheck disable=SC2016 # awk programs are single quoted on purpose
-OWNERSHIP_AWK='
-$1 == "T" && $2 ~ ENVIRON["CTRL_RE"] && $4 == "probes" { body = body " " $5 }
-END {
-  n = split(names, a, " ")
-  for (i = 1; i <= n; i++) if (body !~ ("(^|[^A-Za-z0-9_])" a[i] "([^A-Za-z0-9_]|$)")) print a[i]
-}'
-
-# Case 8: a reference to the public address probe outside the route checker file.
-# shellcheck disable=SC2016 # awk programs are single quoted on purpose
-PUBLIC_AWK='
-$1 == "T" && $2 !~ ENVIRON["RC_RE"] {
-  if ($2 != cur) { cur = $2; inif = 0 }
-  t = nodecl($5)
-  if (inif) {
-    if (t ~ /^[ ]*[}]/) inif = 0
-    if (t ~ ("^[ ]*" n "\\(")) next
-  } else if (t ~ /interface[ ]*[{][ ]*$/) inif = 1
-  gsub(/interface[ ]*[{][^}]*[}]/, "", t)
-  if (t ~ ("^[ ]*" n "[ ]+func([^A-Za-z0-9_]|$)")) next
-  if (t ~ ("(^|[^A-Za-z0-9_])" n "([^A-Za-z0-9_]|$)")) print $2 ":" $3
-}'
-
-# Case 11 (declaration): the zero-based position of the parameter named probe in the Check declaration.
-# shellcheck disable=SC2016 # awk programs are single quoted on purpose
-CHECKDECL_AWK='
-$1 == "T" && $2 ~ ENVIRON["RC_RE"] && $5 ~ /^func (\([^)]*\) )?Check\(/ {
-  t = $5; sub(/^func (\([^)]*\) )?Check\(/, "", t)
-  cnt = splitargs(inparens(t, 1), a)
-  for (i = 1; i <= cnt; i++) { w = a[i]; sub(/ .*/, "", w); if (w == "probe") { print i - 1; exit } }
-}'
-
-# Case 11 (calls): each Check call of the route book passes the probe flag only as the job probe rule test.
-# shellcheck disable=SC2016 # awk programs are single quoted on purpose
-BOOK_AWK='
-function istest(e) {
-  return e ~ (field "[ ]*!=[ ]*nil") && e ~ (field "\\([ ]*[^) ]") && e !~ /[|][|]/ && e !~ /(^|[^A-Za-z0-9_])true([^A-Za-z0-9_]|$)/
 }
-function isguard(h,   r, base, last) {
-  r = h; base = 0; last = 0
-  while (match(r, /(^|[^A-Za-z0-9_])if /)) { last = base + RSTART; r = substr(r, RSTART + RLENGTH); base += RSTART + RLENGTH - 1 }
-  return last > 0 && substr(h, last) ~ (field "\\([ ]*[^) ]")
-}
-function guarded(s, pos,   i, c, lb, g, sp, st) {
-  lb = 0; g = 0; sp = 0
-  for (i = 1; i < pos; i++) {
-    c = substr(s, i, 1)
-    if (c == "{") { st[++sp] = isguard(substr(s, lb + 1, i - lb - 1)); g += st[sp]; lb = i }
-    else if (c == "}") { if (sp > 0) g -= st[sp--]; lb = i }
+'
+
+# route-book-probes-without-the-rule: each Check call of the route book passes a probing flag that is the job rule:
+# false, the test (Probe compared with nil and called with the address, joined by &&), or a variable every assignment
+# of which in the function is one of those (or true inside ifs whose conditions nil check and call the Probe field).
+# shellcheck disable=SC2016
+P_BOOK='
+function norm(s) { gsub(/[[:space:]]+/, "", s); return s }
+function unparen(s,   tmp) {
+  s = trim(s)
+  while (substr(s, 1, 1) == "(") {
+    splitargs(substr(s, 2), tmp)
+    if (ENDPOS != length(s) - 1) break
+    s = trim(substr(s, 2, ENDPOS - 1))
   }
-  return g > 0
+  return s
 }
-function assigned(s, re,   r, base, rhs, pos, rs, rl) {
-  r = s; base = 0
-  while (match(r, re)) {
-    rs = RSTART; rl = RLENGTH
-    pos = base + rs + rl - 1; rhs = valueof(s, pos); NASSIGN++
-    if (rhs == "false" || istest(rhs)) { }
-    else if (rhs == "true" && guarded(s, pos)) { }
-    else BAD = BAD " [" v " = " rhs "]"
-    base += rs + rl - 1; r = substr(r, rs + rl)
+function probecalls(x, a,   k) {
+  k = 0
+  while (match(x, "\\." PF "\\(")) {
+    x = substr(x, RSTART + RLENGTH)
+    if (index(x, ")") == 0 || substr(x, 1, index(x, ")") - 1) != a) return 0
+    k++
+  }
+  return k
+}
+function nilcheck(x) { return x ~ ("\\." PF "!=nil") }
+function istest(e, addr,   x) {
+  x = norm(unparen(e))
+  return nilcheck(x) && x ~ /&&/ && x !~ /\|\|/ && probecalls(x, norm(addr)) > 0
+}
+function track(t,   own, c, j) {
+  if (t ~ /^func /) sp = 0
+  own = ""
+  if (t ~ /^[[:space:]]*if[[:space:]]/) { own = t; sub(/^[[:space:]]*if[[:space:]]+/, "", own); sub(/\{.*$/, "", own) }
+  CUR = own
+  for (j = 1; j <= sp; j++) CUR = CUR " " stk[j]
+  if (t ~ /^[[:space:]]*\}/ && sp > 0) sp--
+  if (t ~ /\{[[:space:]]*$/) {
+    c = ""
+    if (t ~ /^[[:space:]]*(\}[[:space:]]*else[[:space:]]+)?if[[:space:]]/) {
+      c = t; sub(/^[[:space:]]*(\}[[:space:]]*else[[:space:]]+)?if[[:space:]]+/, "", c); sub(/[[:space:]]*\{[[:space:]]*$/, "", c)
+    }
+    stk[++sp] = c
   }
 }
-function vartest(s, name) {
-  v = name; NASSIGN = 0; BAD = ""
-  assigned(s, "(^|[^A-Za-z0-9_.])" name "[ ]*:?=[^=]")
-  assigned(s, "(^|[^A-Za-z0-9_.])var " name "[^=;{}]*=[^=]")
-  if (NASSIGN == 0) return "the variable " name " is never assigned the probe rule test"
-  return BAD == "" ? "" : "the variable " name " is assigned something other than the test:" BAD
+function assigned(i, v,   t, r) {
+  t = ph[i]
+  if (t ~ ("^[[:space:]]*var[[:space:]]+" v "([[:space:]]|$)")) { if (index(t, "=") == 0) return "\001"; return trim(substr(t, index(t, "=") + 1)) }
+  if (!match(t, "(^|[^[:alnum:]_.])" v "[[:space:]]*:?=([^=]|$)")) return "\001"
+  r = substr(t, RSTART); return trim(substr(r, index(r, "=") + 1))
 }
-function verdict(e, s) {
-  if (e == "false") return ""
-  if (e == "true") return "passes the constant true"
-  if (istest(e)) return ""
-  if (e ~ /^[A-Za-z_][A-Za-z0-9_]*$/) return vartest(s, e)
-  return "passes a value that does not ask the probe rule: " e
+function varok(v, k0, ci, addr,   i, rhs, cnt, bad) {
+  cnt = 0; bad = 0
+  for (i = 1; i <= n; i++) {
+    if (pk[i] != k0 || pa[i] !~ RB) continue
+    rhs = assigned(i, v)
+    if (rhs == "\001") continue
+    cnt++
+    if (rhs == "false") continue
+    if (i > ci) { bad = 1; continue }
+    if (istest(rhs, addr)) continue
+    if (rhs == "true" && nilcheck(norm(cnd[i])) && probecalls(norm(cnd[i]), norm(addr)) > 0) continue
+    bad = 1
+  }
+  return cnt > 0 && !bad
 }
-function judge(s, open,   cnt, a, j, flag, named, pos) {
-  cnt = splitargs(inparens(s, open + 1), a); flag = ""; named = 0
-  for (j = 1; j <= cnt; j++)
-    if (match(a[j], "(^|[^A-Za-z0-9_.])" field "[ ]*:")) { flag = valueof(a[j], RSTART + RLENGTH); named = 1 }
-  if (!named) { pos = (idx == "") ? cnt : idx + 1; flag = (pos <= cnt) ? a[pos] : "" }
-  return verdict(flag, s)
+function flagok(f, k0, ci, addr) {
+  f = trim(f)
+  if (f == "false" || istest(f, addr)) return 1
+  if (f ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && f != "true" && f != "nil") return varok(f, k0, ci, addr)
+  return 0
 }
-$1 == "T" && $2 ~ ENVIRON["RB_RE"] && $4 != "" {
-  x = trim(nodecl($5)); if (x == "") next
-  k = $2 SUBSEP $4
-  if (!(k in B)) { B[k] = x; last[k] = x; next }
-  B[k] = B[k] ((last[k] ~ /[]A-Za-z0-9_)}"`]$/) ? " ; " : " ") x; last[k] = x
+function decl(   i, s, j, c, k, m, w, pc) {
+  for (i = 1; i <= n; i++) if (pa[i] ~ RC && pt[i] ~ /^func (\([^)]*\) )?Check[[:space:]]*\(/) break
+  if (i > n) return
+  hasdecl = 1; s = pt[i]; sub(/^func (\([^)]*\) )?Check[[:space:]]*\(/, "", s)
+  j = i; c = splitargs(s, pc)
+  while (ENDPOS == 0 && j < n && pk[j + 1] == pk[i] && j - i < 30) { j++; s = s " " pt[j]; c = splitargs(s, pc) }
+  for (k = 1; k <= c; k++) {
+    m = trim(pc[k]); w = m; sub(/[[:space:]].*$/, "", w); if (w == "probe") pidx = k
+    sub(/^.*[[:space:]]/, "", m); if (m == "Route") ridx = k
+  }
 }
-END {
-  for (k in B) {
-    r = B[k]; base = 0
-    while (match(r, /(^|[^A-Za-z0-9_])Check\(/)) {
-      rs = RSTART; rl = RLENGTH
-      why = judge(B[k], base + rs + rl - 1)
-      if (why != "") { split(k, kk, SUBSEP); print kk[1] " " kk[2] ": " why }
-      base += rs + rl - 1; r = substr(r, rs + rl)
+function flagarg(args, na,   a, tmp, pos) {
+  for (a = 1; a <= na; a++) {
+    if (args[a] ~ /\{/ && match(args[a], "(^|[^[:alnum:]_])" PF "[[:space:]]*:")) {
+      splitargs(substr(args[a], RSTART + RLENGTH), tmp); return tmp[1]
     }
   }
-}'
-
-# Run one awk program with the shared functions over the normalized evidence on stdin.
-ax() {
-  local prog="$1"
-  shift
-  awk -F'\t' "$@" "${AWKLIB}"$'\n'"${prog}"
+  pos = pidx ? pidx : na
+  return (pos <= na) ? args[pos] : ""
 }
-# alt: names one per line or space separated, joined as a regular expression alternation.
-alt() { tr '\n' ' ' | sed 's/^ *//; s/ *$//; s/  */|/g'; }
-# report <case> <what> <lines>: one failure per evidence line.
+function routeaddr(args, na,   a, r) {
+  r = ""
+  if (ridx > 0 && ridx <= na) r = trim(args[ridx])
+  else {
+    for (a = 1; a <= na; a++) if (trim(args[a]) ~ /\.Route$/) r = trim(args[a])
+    if (r == "" && na >= 2) r = trim(args[2])
+  }
+  sub(/\.Route$/, "", r)
+  return r ".URL"
+}
+function calls(i,   s, j, na, args, f) {
+  match(ph[i], /(^|[^[:alnum:]_])Check[[:space:]]*\(/)
+  s = substr(ph[i], RSTART + RLENGTH); j = i; na = splitargs(s, args)
+  while (ENDPOS == 0 && j < n && pk[j + 1] == pk[i] && j - i < 30) { j++; s = s " " ph[j]; na = splitargs(s, args) }
+  if (hasdecl && pidx == 0) {
+    if (!reported) print pa[i] ":" pn[i] ": the Check declaration has no parameter named probe, so the flag cannot be identified"
+    reported = 1; return
+  }
+  f = flagarg(args, na)
+  if (!flagok(f, pk[i], i, routeaddr(args, na))) print pa[i] ":" pn[i] ": Check is called with probing on (" trim(f) ") without the probe rule of the job"
+}
+BEGIN { RB = ENVIRON["RB"]; RC = ENVIRON["RC"]; PF = ENVIRON["PF"] }
+{ parse($0); n++; pa[n] = P; pn[n] = N; pk[n] = K; pt[n] = T; ph[n] = B; track(T); cnd[n] = CUR }
+END {
+  decl()
+  for (i = 1; i <= n; i++) if (pa[i] ~ RB && ph[i] ~ /(^|[^[:alnum:]_])Check[[:space:]]*\(/) calls(i)
+}
+'
+
+# Print each line read as a finding of one case.
 report() {
-  local l
-  while IFS= read -r l; do
-    [ -n "${l}" ] && arch_fail "$1" "$2 ${l}"
-  done <<<"$3"
+  local line
+  while IFS= read -r line; do
+    if [ -n "${line}" ]; then arch_fail "$1" "${line}"; fi
+  done
 }
 
-RAW="$(arch_read_go_functions)" || RAW=""
-if [ -z "${RAW}" ]; then
-  for c in probe-outside-the-controller loopback-probe-skips-the-loopback-test probe-without-asking \
-    probes-skips-the-ownership-check public-probe-outside-the-route-checker; do
-    arch_fail "${c}" "the tree holds no Go source to read"
-  done
-  arch_done
-fi
-NORM="$(awk "${NORMALIZE}" <<<"${RAW}")"
+CODE="$(arch_read_go_functions)" || { arch_fail probe-outside-the-controller "no Go source to read"; arch_done; }
+# code_in <path-regex> / code_out <path-regex>: the lines of the one reading that are in, or out of, those paths.
+code_in() { printf '%s\n' "${CODE}" | arch_in "$1"; }
+code_out() { printf '%s\n' "${CODE}" | arch_out "$1"; }
 
-CTRL_RE="$(arch_path_re controller-package)"
-PC_RE="$(arch_path_re pagecheck-package)"
-FWD_RE="$(arch_path_re forward-checker)"
-RC_RE="$(arch_path_re route-checker)"
-RB_RE="$(arch_path_re route-book)"
-EXCL_RE="${CTRL_RE}|${PC_RE}"
-export CTRL_RE PC_RE FWD_RE RC_RE RB_RE EXCL_RE
-PROBES="$(arch_define probe-functions)"
-PN="$(alt <<<"${PROBES}")"
-LONLY="$(arch_define loopback-only-probes | alt)"
-LTEST="$(arch_define loopback-test)"
-OWN="$(arch_define ownership-evidence)"
-PUB="$(arch_define public-probe)"
-FIELD="$(arch_define route-probe-rule)"
+ctrl_re="$(arch_path_re controller-package)"
+pc_re="$(arch_path_re pagecheck-package)"
+three="$(arch_define probe-functions)"
+three_alt="$(tr -s ' ' '|' <<<"${three}")"
+pc_path="$(arch_define pagecheck-package)"
+sends="$(code_in "${pc_re}" | awk "${AWK_LIB}${P_SENDS}")"
+names="$({ tr -s ' ' '\n' <<<"${three}"; printf '%s\n' "${sends}"; } | sort -u | grep . | paste -sd'|')"
 
-SENDERS="$(ax "${SENDERS_AWK}" <<<"${NORM}")"
-SEND_ALL="$(awk '{ print $1 }' <<<"${SENDERS}" | alt)"
-SEND_EXP="$(awk '$2 == "E" { print $1 }' <<<"${SENDERS}" | alt)"
-SEND_RE='\.(Do|Get|Head|Post|RoundTrip|Dial[A-Za-z]*)\('
-[ -z "${SEND_ALL}" ] || SEND_RE="${SEND_RE}|(^|[^A-Za-z0-9_])(${SEND_ALL})\\("
-export SEND_RE
-
-# probe-outside-the-controller (and the forward checker allowance loopback-only-probes-may-be-asked-by-the-forward-checker,
-# honored here: Status and Note are skipped in the forward checker, Reach is not)
-out="$(ax "${OUTSIDE_AWK}" -v "names=${PN}${SEND_EXP:+|${SEND_EXP}}" -v "pn=${PN}" -v "lonly=${LONLY}" <<<"${NORM}")"
-report probe-outside-the-controller "refers to a probe function:" "${out}"
+# probe-outside-the-controller
+# loopback-only-probes-may-be-asked-by-the-forward-checker: honored in the same block, for Status and Note in the forward checker only
+code_out "${ctrl_re}" | arch_out "${pc_re}" |
+  NAMES="${names}" THREE="${three_alt}" LOOPONLY="$(arch_define loopback-only-probes)" FW="$(arch_path_re forward-checker)" PCP="${pc_path}" \
+    awk "${AWK_LIB}${P_OUTSIDE}" | report probe-outside-the-controller
 
 # loopback-probe-skips-the-loopback-test
-out="$(ax "${STATUS_AWK}" -v "lt=${LTEST}" <<<"${NORM}")"
-report loopback-probe-skips-the-loopback-test "in the pagecheck package:" "${out}"
+code_in "${pc_re}" | TEST="$(arch_define loopback-test)" awk "${AWK_LIB}${P_STATUS}" | report loopback-probe-skips-the-loopback-test
 
-# probe-without-asking (probes-earlier-is-line-order is how earlier is judged: by line and column, not by flow)
-out="$(ax "${CONTROLLER_AWK}" -v "pn=${PN}" <<<"${NORM}")"
-report probe-without-asking "uses a probe with no call of probes earlier:" "${out}"
+# probe-without-asking
+# probes-earlier-is-line-order: honored in the same block, a call of probes in an if block that closed before the use counts as earlier
+code_in "${ctrl_re}" | THREE="${three}" THREEALT="${three_alt}" PCP="${pc_path}" awk "${AWK_LIB}${P_ASK}" | report probe-without-asking
 
-# probes-skips-the-ownership-check (probes-of-the-controller-package-only: only probes of the controller package is read)
-out="$(ax "${OWNERSHIP_AWK}" -v "names=${OWN}" <<<"${NORM}")"
-report probes-skips-the-ownership-check "probes does not use, in code, the ownership evidence name" "${out}"
+# probes-skips-the-ownership-check
+# probes-of-the-controller-package-only: honored by reading only the controller package
+code_in "${ctrl_re}" | OWN="$(arch_define ownership-evidence)" awk "${AWK_LIB}${P_OWN}" | report probes-skips-the-ownership-check
 
-# public-probe-outside-the-route-checker (public-probe-declaration-is-not-a-reference: a method spec in an interface is skipped;
-# route-checker-may-call-the-public-probe: the route checker file is not read)
-out="$(ax "${PUBLIC_AWK}" -v "n=${PUB}" <<<"${NORM}")"
-report public-probe-outside-the-route-checker "refers to ${PUB}:" "${out}"
+# public-probe-outside-the-route-checker
+# public-probe-declaration-is-not-a-reference: honored in the same block, a declaration only names the function
+# route-checker-may-call-the-public-probe: honored by reading no line of the route checker file
+code_out "$(arch_path_re route-checker)" | NAME="$(arch_define public-probe)" awk "${AWK_LIB}${P_PUBLIC}" | report public-probe-outside-the-route-checker
 
-# route-book-probes-without-the-rule (route-book-may-pass-false: a constant false is honored;
-# route-book-flag-from-a-nested-test: a true set inside ifs that call the rule is honored;
-# route-book-flag-falls-back-to-last: with no Check declaration the last argument is the flag)
-IDX="$(ax "${CHECKDECL_AWK}" <<<"${NORM}")"
-out="$(ax "${BOOK_AWK}" -v "field=${FIELD}" -v "idx=${IDX}" <<<"${NORM}")"
-report route-book-probes-without-the-rule "the Check call of the route book:" "${out}"
+# route-book-probes-without-the-rule
+# route-book-flag-from-a-nested-test, route-book-may-pass-false, route-book-flag-falls-back-to-last: honored in the same block
+if [ -f "$(arch_define route-book)" ]; then
+  { code_in "$(arch_path_re route-book)"; code_in "$(arch_path_re route-checker)"; } |
+    RB="$(arch_path_re route-book)" RC="$(arch_path_re route-checker)" PF="$(arch_define route-probe-rule)" \
+      awk "${AWK_LIB}${P_BOOK}" | report route-book-probes-without-the-rule
+fi
+
 arch_done
