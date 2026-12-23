@@ -187,6 +187,7 @@ override is matched by the name the entry was discovered under. The same Grafana
 | `deck.kubemoot.org/target-port` | `remotePort` |
 | `deck.kubemoot.org/local-port` | `localPort` |
 | `deck.kubemoot.org/path` | `path` |
+| `deck.kubemoot.org/host` | `host` |
 | `deck.kubemoot.org/user` | `user` |
 | `deck.kubemoot.org/credential` | `credential` (a file may also use `token` with a lifetime, `command` and `env`, which an annotation cannot) |
 | `gethomepage.dev/href` | `kind: "url"` with `url` |

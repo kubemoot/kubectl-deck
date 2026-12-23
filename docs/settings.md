@@ -144,6 +144,7 @@ An entry has a `name` and a `kind`. Names are unique in the file.
 | `namespace`, `target`, `remotePort` | forward | what to forward: `target` is `svc/<name>`, `deploy/<name>`, `rs/<name>`, `sts/<name>`, `ds/<name>`, `pod/<name>` or a label selector such as `app=grafana` (the kind is case-insensitive and may be `svc`, `service`, `services`, `deploy`, `deployment`, `deployments`, `po`, `pod` or `pods`; the name must be a valid Kubernetes name, so `svc/a=b` is read as a label selector and `svc/a b` is refused; `deploy/<name>` forwards to a ready pod of the Deployment, found through its selector); `remotePort` is a number or a port name |
 | `localPort` | forward | the local port; omit it to let deck choose a free one |
 | `path` | forward | a path to open, starting with `/` |
+| `host` | forward | `localhost` opens the forward on plain `localhost`, for an application that pins its origin to `http://localhost:<port>`; omit it (or `entry`) to open on `<name>.localhost`, a host of its own, so dashboards keep their own cookies. The settings page offers it as "Opens on" |
 | `url` | url | an `http` or `https` address |
 | `command` | command | the program and its arguments as an array, run with no shell and no variable expansion |
 | `user` | all | the user name to show with the credential hint |
@@ -190,6 +191,7 @@ An override changes a discovered entry, matched by the name it was discovered un
 | `hide`, `key` | visibility and hotkey |
 | `showIn` | the contexts the override applies in. An override with `showIn` applies only there and beats one without; the same name may be overridden once for all contexts and once for each set of contexts that do not overlap |
 | `namespace`, `target`, `remotePort`, `localPort`, `path` | the forward's fields, as for an entry |
+| `host` | `localhost` or `entry`: as for an entry, and `entry` turns off a `localhost` the catalog or an annotation chose. Omit it to keep what they chose |
 | `url`, `command` | the link's address, or the program of a command entry |
 | `credential` | the credential to use instead of the annotation's; the file is trusted, so this can name any source (see [Security](security.md#the-settings-file-is-trusted)). An annotation's own credential stays in its object's namespace when the override changes the namespace or target |
 

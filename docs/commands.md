@@ -106,7 +106,7 @@ The terminal is a display hint taken from environment variables (a tmux pane, a 
 A record whose deck is gone, and a forward that is held but does not answer, are never listed as up. The count of stale records goes to standard error, as does `no forward is up` when the list is empty (the JSON is then `[]`).
 
 The JSON rows of the menu hold only cleaned text: `name`, `group`, `description`, `kind`, `where`, `credential`, `status`,
-`reason`, `disabled`, `refused`, `source`, `context`, `showIn`, `hidden`, `key`, `target`, `remotePort`, `localPort`, `opens`, `login`, `openable`, `editable`. A credential is shown as where it is read, never its value.
+`reason`, `disabled`, `refused`, `source`, `context`, `showIn`, `hidden`, `key`, `target`, `remotePort`, `localPort`, `opens`, `login`, `openable`, `editable`. A credential is shown as where it is read, never its value. `opens` is the address deck opens for a forward, `<name>.localhost:<port><path>` (`localhost:<port><path>` for an entry set to open on plain `localhost`; see [what opening does](usage.md#what-opening-does)).
 
 ## `kubectl deck open <name>`
 

@@ -46,7 +46,24 @@ read as syntax.
 ## Forwarding
 
 Port-forwarding uses client-go over WebSocket, with SPDY as the fallback, so it works through the proxies and
-API servers that handle only one of them. The listener binds loopback only, on every platform: `127.0.0.1` and, when the machine has it, `::1`. Pages open as `http://localhost:<port>`, which resolves to either.
+API servers that handle only one of them. The listener binds loopback only, on every platform: `127.0.0.1` and, when the machine has it, `::1`. Pages open as `http://<name>.localhost:<port>` (`http://localhost:<port>` for an entry that sets `host` to `localhost`), which resolves to either.
+
+### Browsers and the localhost names
+
+A browser keeps cookies by host and not by port, so deck gives each forward a host of its own under `localhost`
+(RFC 6761 says every `*.localhost` name is the loopback address, and browsers resolve it themselves, with no entry in a
+hosts file):
+
+| Browser | Result |
+|---------|--------|
+| Chrome on Linux | verified |
+| Chrome, Edge and Firefox on Windows, opened from WSL | verified |
+| Safari on macOS | not verified; if a `*.localhost` name does not load, set `host` to `localhost` on that entry |
+| Other browsers | not verified |
+
+Programs other than browsers may not resolve a `*.localhost` name (`curl` and most libraries do; some resolvers do not).
+deck never uses the name itself: its checks dial `127.0.0.1` or `::1`. For a port that does not speak HTTP, deck prints
+`localhost:<port>`.
 
 ## Lock files
 
