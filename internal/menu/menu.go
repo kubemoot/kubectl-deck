@@ -63,6 +63,9 @@ type Row struct {
 	// Routes are the public ways in to the Service a forward entry goes to, with what the check found; empty when there
 	// are none or none was looked for.
 	Routes []RouteRow `json:"routes,omitempty"`
+	// RoutesKnown says the routes of the row were looked for, so Routes being empty means there are none. It is not so
+	// with the link check off, or before the look is in.
+	RoutesKnown bool `json:"-"`
 	// Public is the address of the first public route that answers as a web page; Enter opens it in place of the
 	// forward. It is not part of the command output, which has it in Routes.
 	Public string `json:"-"`

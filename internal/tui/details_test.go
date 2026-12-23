@@ -23,7 +23,7 @@ const (
 // detailsModel is a model of one forward with two routes whose pods were read, at the size.
 func detailsModel(t *testing.T, width, height int, headline string, lines ...string) Model {
 	t.Helper()
-	rs := []menu.Row{{Name: rowDelta, Kind: "forward", Group: "tools", Openable: true, Target: "mon/svc/d", RemotePort: "80",
+	rs := []menu.Row{{RoutesKnown: true, Name: rowDelta, Kind: "forward", Group: "tools", Openable: true, Target: "mon/svc/d", RemotePort: "80",
 		Routes: []menu.RouteRow{{Kind: "Ingress", Object: "mon/d", URL: routeAddress, State: "working"}, {Kind: "HTTPRoute", Object: "mon/d2", State: "checking"}}},
 		{Name: "docs", Kind: "url", Openable: true, Opens: "https://docs.example.com"}}
 	c := &probeCtl{fakeCtl: &fakeCtl{rows: rs, changes: make(chan struct{}, 1)}, lines: lines, headline: headline, release: make(chan struct{})}
@@ -137,5 +137,13 @@ func TestAWideScreenHasNoStatusLineUnderTheList(t *testing.T) {
 func TestOneRouteIsCountedInTheSingular(t *testing.T) {
 	if routeCount(1) != "1 route" || routeCount(0) != "0 routes" {
 		t.Error(routeCount(1), routeCount(0))
+	}
+}
+
+func TestTheStatusLineCountsNoRoutesThatWereNotLookedFor(t *testing.T) {
+	m := detailsModel(t, 80, 24, probeHeadline, lineEndpoints)
+	m.rows[0].RoutesKnown, m.rows[0].Routes = false, nil
+	if got := m.statusOfRow(m.rows[0]); got != probeHeadline {
+		t.Errorf("%q", got)
 	}
 }

@@ -32,7 +32,7 @@ func (r RouteRow) Clean() RouteRow {
 
 // WithRoutes sets the routes of the row, cleaned, and the address Enter opens: the first that works.
 func (r *Row) WithRoutes(routes []RouteRow) {
-	r.Routes, r.Public = nil, ""
+	r.Routes, r.Public, r.RoutesKnown = nil, "", true
 	for _, route := range routes {
 		route = route.Clean()
 		r.Routes = append(r.Routes, route)
