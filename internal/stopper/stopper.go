@@ -1,6 +1,6 @@
 // Package stopper stops a forward that any kubectl deck on this machine holds, by asking that deck to end. It is the one
 // package that signals a process, and it signals only one it has verified: the record's lock is held, the process is
-// alive, it runs kubectl-deck, and it listens on the record's port. The architecture rule signals-only-a-verified-deck
+// alive, it runs kubectl-deck, and it listens on the port of a record that names it. The architecture rule signals-only-a-verified-deck
 // is checked against this package.
 package stopper
 
@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,7 +58,7 @@ type Outcome int
 const (
 	// Stopped means the deck that held the forward ended it.
 	Stopped Outcome = iota
-	// Stale means no deck held the record any more: it was removed and nothing was signalled.
+	// Stale means no deck held the lock of the record: it was removed and nothing was signalled.
 	Stale
 	// NotStopped means the forward was left as it is, and Why says why.
 	NotStopped
@@ -70,61 +71,77 @@ type Result struct {
 	Why     string
 }
 
-// Stop ends the forwards of the records, one signal to each deck that holds any of them, and returns a result for each
-// record in the order given.
+// Stop ends the forwards of the records, one signal to each deck that holds any of them. It returns a result for each
+// record in the order given, then one for each other forward a signalled deck held, which ends with it. A record whose
+// lock is held is never removed here: only the deck that holds it, or its end, takes it away.
 func (s Stopper) Stop(ctx context.Context, records []lock.Record) []Result {
+	now := s.Locks.List(ctx)
 	out := make([]Result, len(records))
 	byPID := map[int][]int{}
 	var pids []int
 	for i, r := range records {
 		out[i] = Result{Record: r}
+		if !s.asRead(r, now, &out[i]) {
+			continue
+		}
 		if byPID[r.PID] == nil {
 			pids = append(pids, r.PID)
 		}
 		byPID[r.PID] = append(byPID[r.PID], i)
 	}
 	for _, pid := range pids {
-		s.stopHolder(ctx, pid, records, byPID[pid], out)
+		out = s.stopHolder(ctx, pid, byPID[pid], lock.AlsoHeld(now, records), out)
 	}
 	return out
 }
 
-// stopHolder checks the process that the records at the indexes name, signals it once when a record passes every check,
-// and waits for those records to end.
-func (s Stopper) stopHolder(ctx context.Context, pid int, records []lock.Record, at []int, out []Result) {
-	held := s.stillHeld(records, at, out)
-	if len(held) == 0 {
-		return
+// asRead says whether a deck still holds the record as it was read, when the person was asked about it: another deck may
+// have taken its place since. A record nobody holds is removed.
+func (s Stopper) asRead(r lock.Record, now []lock.Record, out *Result) bool {
+	if !s.Locks.Running(r.Stem) {
+		s.Locks.Discard(r.Stem)
+		out.Outcome, out.Why = Stale, "the deck that held it ended"
+		return false
 	}
-	p, alive := s.open(pid)
-	if !alive {
-		s.forget(records, held, out, fmt.Sprintf("no process has pid %d", pid))
-		return
+	i := slices.IndexFunc(now, func(n lock.Record) bool { return n.Stem == r.Stem })
+	if i < 0 || now[i].PID != r.PID || now[i].LocalPort != r.LocalPort {
+		out.Outcome, out.Why = NotStopped, "its record changed since it was read, so nothing was signalled; look again"
+		return false
 	}
-	defer p.Release()
-	verified := s.verifiedRecords(ctx, pid, records, held, out)
-	if len(verified) == 0 {
-		return
-	}
-	if err := p.Terminate(); err != nil {
-		leave(verified, out, fmt.Sprintf("pid %d could not be signalled: %v", pid, err))
-		return
-	}
-	s.await(ctx, pid, records, verified, out)
+	return true
 }
 
-// stillHeld are the records whose lock a deck holds; the others are stale and are removed.
-func (s Stopper) stillHeld(records []lock.Record, at []int, out []Result) []int {
-	var held []int
-	for _, i := range at {
-		if s.Locks.Running(records[i].Stem) {
-			held = append(held, i)
-			continue
-		}
-		s.Locks.Discard(records[i].Stem)
-		out[i].Outcome, out[i].Why = Stale, "the deck that held it ended"
+// stopHolder checks the process that the records at the indexes name, signals it once when any record it holds passes
+// every check, and waits for all of them to end. others are the further records that name the process.
+func (s Stopper) stopHolder(ctx context.Context, pid int, at []int, others []lock.Record, out []Result) []Result {
+	p, alive := s.open(pid)
+	if !alive {
+		leave(at, out, fmt.Sprintf("pid %d could not be opened, though a deck holds the record; nothing was signalled", pid))
+		return out
 	}
-	return held
+	defer p.Release()
+	others = slices.DeleteFunc(slices.Clone(others), func(r lock.Record) bool { return r.PID != pid })
+	ports := make([]int, 0, len(at)+len(others))
+	for _, i := range at {
+		ports = append(ports, out[i].Record.LocalPort)
+	}
+	for _, r := range others {
+		ports = append(ports, r.LocalPort)
+	}
+	if why := s.verifiedRecords(ctx, pid, ports); why != "" {
+		leave(at, out, why)
+		return out
+	}
+	for _, r := range others {
+		at = append(at, len(out))
+		out = append(out, Result{Record: r})
+	}
+	if err := p.Terminate(); err != nil {
+		leave(at, out, fmt.Sprintf("pid %d could not be signalled: %v", pid, err))
+		return out
+	}
+	s.await(ctx, pid, at, out)
+	return out
 }
 
 func (s Stopper) open(pid int) (Process, bool) {
@@ -134,31 +151,30 @@ func (s Stopper) open(pid int) (Process, bool) {
 	return s.Open(pid)
 }
 
-// verifiedRecords are the records the process is verified to hold. A process that is not kubectl-deck makes its records
-// stale; anything that cannot be checked, or a port it does not listen on, leaves the record and signals nothing.
-func (s Stopper) verifiedRecords(ctx context.Context, pid int, records []lock.Record, held []int, out []Result) []int {
+// verifiedRecords says why the process is not verified to be a deck that holds the records of these ports, or "" when
+// one of the ports shows that it is. The first port's problem is the one reported.
+func (s Stopper) verifiedRecords(ctx context.Context, pid int, ports []int) string {
 	if pid == s.Self {
-		leave(held, out, "this deck holds it")
-		return nil
+		return "this deck holds it"
 	}
 	name, err := s.Verify.Program(ctx, pid)
 	if err != nil {
-		leave(held, out, fmt.Sprintf("pid %d could not be checked: %v", pid, err))
-		return nil
+		return fmt.Sprintf("pid %d could not be checked: %v", pid, err)
 	}
 	if !IsDeck(name) {
-		s.forget(records, held, out, fmt.Sprintf("pid %d is not %s", pid, Program))
-		return nil
+		return fmt.Sprintf("pid %d does not run as %s (a renamed or wrapped program is not signalled); stop it where it runs", pid, Program)
 	}
-	var verified []int
-	for _, i := range held {
-		if why := s.portProblem(ctx, pid, records[i].LocalPort); why != "" {
-			out[i].Outcome, out[i].Why = NotStopped, why
-			continue
+	first := ""
+	for _, port := range ports {
+		why := s.portProblem(ctx, pid, port)
+		if why == "" {
+			return ""
 		}
-		verified = append(verified, i)
+		if first == "" {
+			first = why
+		}
 	}
-	return verified
+	return first
 }
 
 // portProblem says why the process is not verified to hold the port, or "".
@@ -176,13 +192,6 @@ func (s Stopper) portProblem(ctx context.Context, pid, port int) string {
 	return ""
 }
 
-func (s Stopper) forget(records []lock.Record, at []int, out []Result, why string) {
-	for _, i := range at {
-		s.Locks.Forget(records[i].Stem)
-		out[i].Outcome, out[i].Why = Stale, why
-	}
-}
-
 func leave(at []int, out []Result, why string) {
 	for _, i := range at {
 		out[i].Outcome, out[i].Why = NotStopped, why
@@ -191,31 +200,39 @@ func leave(at []int, out []Result, why string) {
 
 // await waits for the state that says the deck stopped: no lock and no listener for each record. A deck that ended
 // without removing its record (Windows ends a process at once) has it removed here.
-func (s Stopper) await(ctx context.Context, pid int, records []lock.Record, at []int, out []Result) {
-	ctx, cancel := context.WithTimeout(ctx, s.Wait)
+func (s Stopper) await(ctx context.Context, pid int, at []int, out []Result) {
+	wait, cancel := context.WithTimeout(ctx, s.Wait)
 	defer cancel()
 	tick := time.NewTicker(max(s.Poll, time.Millisecond))
 	defer tick.Stop()
 	waiting := at
 	for {
-		waiting = s.ended(ctx, pid, records, waiting, out)
+		waiting = s.ended(wait, pid, waiting, out)
 		if len(waiting) == 0 {
 			return
 		}
 		select {
-		case <-ctx.Done():
-			leave(waiting, out, fmt.Sprintf("pid %d was signalled and still holds it after %s; look at its terminal", pid, s.Wait))
+		case <-wait.Done():
+			leave(waiting, out, s.gaveUp(ctx, pid))
 			return
 		case <-tick.C:
 		}
 	}
 }
 
+// gaveUp says why the wait ended: the person cancelled it, or the deadline passed.
+func (s Stopper) gaveUp(ctx context.Context, pid int) string {
+	if ctx.Err() != nil {
+		return fmt.Sprintf("the wait was cancelled after pid %d was signalled; see kubectl deck list --forwards", pid)
+	}
+	return fmt.Sprintf("pid %d was signalled and still holds it after %s; look at its terminal", pid, s.Wait)
+}
+
 // ended marks the records that are gone and returns the others.
-func (s Stopper) ended(ctx context.Context, pid int, records []lock.Record, at []int, out []Result) []int {
+func (s Stopper) ended(ctx context.Context, pid int, at []int, out []Result) []int {
 	var still []int
 	for _, i := range at {
-		r := records[i]
+		r := out[i].Record
 		if s.Locks.Running(r.Stem) || s.listens(ctx, pid, r.LocalPort) {
 			still = append(still, i)
 			continue
@@ -228,6 +245,9 @@ func (s Stopper) ended(ctx context.Context, pid int, records []lock.Record, at [
 
 // listens says whether the process still listens on the port; a process that is gone cannot be read and listens nowhere.
 func (s Stopper) listens(ctx context.Context, pid, port int) bool {
+	if port <= 0 {
+		return false
+	}
 	holds, err := s.Verify.Holds(ctx, pid, port)
 	return err == nil && holds
 }

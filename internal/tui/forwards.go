@@ -33,6 +33,10 @@ type ForwardLine struct {
 	Stoppable bool
 	// PID is the process of the deck that holds it.
 	PID int
+	// ThisTerminal says the holder runs in this terminal.
+	ThisTerminal bool
+	// StopsWith is how many other forwards the holder has, which end when it is stopped.
+	StopsWith int
 	// ID names the forward to the controller.
 	ID string
 }
@@ -54,7 +58,7 @@ type ForwardLister interface {
 
 // OtherStopper is the part of a controller that can stop a forward another deck holds. The panel asks the person first.
 type OtherStopper interface {
-	StopOtherForward(ctx context.Context, id string) (string, error)
+	StopOtherForward(ctx context.Context, id string, pid, port int) (string, error)
 }
 
 // stopAction stops one forward and says what it did.
@@ -195,24 +199,20 @@ func (m *Model) answerStop(k string) tea.Cmd {
 		return nil
 	}
 	v.notice, v.stopping = stoppingText, true
-	return m.forwardsCmd(l, func(ctx context.Context) (string, error) { return other.StopOtherForward(ctx, line.ID) })
+	return m.forwardsCmd(l, func(ctx context.Context) (string, error) {
+		return other.StopOtherForward(ctx, line.ID, line.PID, line.LocalPort)
+	})
 }
 
 // stopQuestion asks before another deck's forward is stopped, and says what stops with it.
-func stopQuestion(line ForwardLine, up []ForwardLine) string {
+func stopQuestion(line ForwardLine) string {
 	holder := "another terminal"
-	if line.Holder == "this terminal" {
+	if line.ThisTerminal {
 		holder = "another deck in this terminal"
 	}
 	text := fmt.Sprintf("Stop the forward to %s held by %s (pid %d)? y/n", sanitize.Line(line.Target), holder, line.PID)
-	others := 0
-	for _, f := range up {
-		if f.PID == line.PID && f.ID != line.ID {
-			others++
-		}
-	}
-	if others > 0 {
-		text += fmt.Sprintf(" Its deck ends, so the other forwards it holds stop too (%d listed here).", others)
+	if line.StopsWith > 0 {
+		text += fmt.Sprintf(" Its deck ends, so the other forwards it holds stop too (%d).", line.StopsWith)
 	}
 	return text
 }
@@ -245,7 +245,7 @@ func (m Model) forwardsPanel() panelSpec {
 		spec.bottom = append(spec.bottom, m.th.message(v.notice).Render(v.notice))
 	}
 	if v.confirm != nil {
-		spec.bottom = append(spec.bottom, m.th.warn.Render(stopQuestion(*v.confirm, v.list.Up)))
+		spec.bottom = append(spec.bottom, m.th.warn.Render(stopQuestion(*v.confirm)))
 	}
 	if len(spec.bottom) > 0 {
 		spec.bottom = append(spec.bottom, "")

@@ -21,6 +21,12 @@ func alive(pid int) bool {
 	if runtime.GOOS == "windows" {
 		return true
 	}
-	err = p.Signal(syscall.Signal(0))
+	return Answers(p)
+}
+
+// Answers says whether the open process is there, on a system with signals: signal 0 delivers nothing, and a refusal to
+// signal still names a process.
+func Answers(p *os.Process) bool {
+	err := p.Signal(syscall.Signal(0))
 	return err == nil || errors.Is(err, syscall.EPERM)
 }

@@ -57,7 +57,7 @@ func (a *app) runMenu(cmd *cobra.Command, _ []string) error {
 	if p, ok := s.Browser.(*printOpener); ok {
 		p.out = nil // the menu owns the screen: the address goes in its status line
 	}
-	err = a.openTUI(ctx, s, m, uiConfig{Getenv: a.getenv, NoBanner: a.noBanner, NoColor: a.noColor, NoMouse: a.noMouse, NoMotion: a.noMotion, Reporter: a.menuReporter(m), Clipboard: a.detectClipboard, ContextFlag: flagChoseContext, Routes: a.routeBook, Public: a.publicInspect, Stopper: a.stopperFor})
+	err = a.openTUI(ctx, s, m, uiConfig{Getenv: a.getenv, NoBanner: a.noBanner, NoColor: a.noColor, NoMouse: a.noMouse, NoMotion: a.noMotion, Reporter: a.menuReporter(m), Clipboard: a.detectClipboard, ContextFlag: flagChoseContext, Routes: a.routeBook, Public: a.publicInspect, Stopper: a.newStopper})
 	s.Close() // the forwards end before anything is said about them
 	a.sayTerminated(cmd.ErrOrStderr())
 	return err

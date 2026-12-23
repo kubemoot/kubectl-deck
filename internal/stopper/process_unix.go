@@ -3,20 +3,21 @@
 package stopper
 
 import (
-	"errors"
 	"os"
 	"syscall"
+
+	"github.com/kubemoot/kubectl-deck/internal/lock"
 )
 
 type process struct{ p *os.Process }
 
-// openProcess opens the process and says whether it is alive. Signal 0 delivers nothing.
+// openProcess opens the process and says whether it is alive. It holds the handle the signal goes to.
 func openProcess(pid int) (Process, bool) {
 	p, err := os.FindProcess(pid)
 	if err != nil {
 		return nil, false
 	}
-	if err := p.Signal(syscall.Signal(0)); err != nil && !errors.Is(err, syscall.EPERM) {
+	if !lock.Answers(p) {
 		_ = p.Release()
 		return nil, false
 	}

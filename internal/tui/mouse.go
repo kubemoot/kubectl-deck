@@ -6,9 +6,9 @@ import (
 
 // mouse handles a mouse message. A click on a tab opens the page; a click on a row selects it, and a click on the
 // selected row opens it; a click on a footer hint presses its key; the wheel moves the selection; the pointer over a
-// row highlights it. Keyboard behavior is unchanged, and nothing here runs while a command, the help or a delete
-// question has the screen. The forwards and
-// details panels take the wheel and nothing else.
+// row highlights it. Keyboard behavior is unchanged. Nothing here runs while a command or a question has the screen
+// (mouseBlocked). The help takes the wheel and clicks on its link and hints; the forwards and details panels take the
+// wheel and nothing else.
 func (m Model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if !m.mouseOn() || m.mouseBlocked() {
 		return m, nil

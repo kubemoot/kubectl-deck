@@ -66,7 +66,7 @@ type app struct {
 	newSession func(ctx context.Context, errOut io.Writer) (*session.Session, error)
 	// liveSession gives the session that reads the lock records for list --forwards; tests replace it.
 	liveSession func() *session.Session
-	// newStopper builds what stops the forwards of other decks; nil uses this machine. Tests replace it.
+	// newStopper builds what stops the forwards of other decks. Tests replace it.
 	newStopper func(locks lock.Store) stopper.Stopper
 	// terminated says whether a termination signal ended the run.
 	terminated func() bool
@@ -89,6 +89,7 @@ type app struct {
 func newApp() *app {
 	a := &app{flags: genericclioptions.NewConfigFlags(false), getenv: os.Getenv}
 	a.newSession = a.realSession
+	a.newStopper = stopper.New
 	a.runEditor = func(ctx context.Context, argv []string, out, errOut io.Writer) error {
 		return execx.Foreground(ctx, argv, os.Stdin, out, errOut)
 	}

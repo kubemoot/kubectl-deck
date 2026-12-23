@@ -29,6 +29,7 @@ type rig struct {
 	termErr  error
 	signals  int
 	released int
+	onSignal func()
 }
 
 func newRig(t *testing.T) *rig {
@@ -61,6 +62,9 @@ func (r *rig) Holds(_ context.Context, _, port int) (bool, error) {
 
 func (r *rig) Terminate() error {
 	r.signals++
+	if r.onSignal != nil {
+		r.onSignal()
+	}
 	if r.termErr == nil && !r.dead {
 		for _, h := range r.held {
 			h.Release()
@@ -105,24 +109,62 @@ func TestARecordNobodyHoldsIsRemovedAndNothingIsSignalled(t *testing.T) {
 	r.one(r.stopper(), rec, Stale, "ended", 0)
 }
 
-func TestADeadProcessMakesTheRecordStale(t *testing.T) {
+// kept runs a stop that must signal nothing and leave the record of the held lock in place.
+func (r *rig) kept(s Stopper, rec lock.Record, why string) {
+	r.t.Helper()
+	r.one(s, rec, NotStopped, why, 0)
+	if r.recorded() != 1 {
+		r.t.Fatal("the record of a held lock was removed")
+	}
+}
+
+func TestAProcessThatCannotBeOpenedKeepsItsHeldRecord(t *testing.T) {
 	r := newRig(t)
 	rec := r.forward("svc/a", 24001, holder)
 	s := r.stopper()
 	s.Open = func(int) (Process, bool) { return nil, false }
-	r.one(s, rec, Stale, "no process has pid 4242", 0)
-	if r.recorded() != 0 {
-		t.Fatal("the stale record stays")
+	r.kept(s, rec, "pid 4242 could not be opened")
+}
+
+func TestADeckUnderAnotherNameIsLeftAloneAndItsRecordKept(t *testing.T) {
+	r := newRig(t)
+	rec := r.forward("svc/a", 24001, holder)
+	r.program = "/usr/bin/deck-wrapper"
+	r.kept(r.stopper(), rec, "does not run as kubectl-deck")
+}
+
+func TestARecordAnotherDeckTookSinceItWasReadIsNotSignalled(t *testing.T) {
+	r := newRig(t)
+	rec := r.forward("svc/a", 24001, holder)
+	r.held[0].Release()
+	r.forward("svc/a", 24009, holder+1)
+	r.kept(r.stopper(), rec, "changed since it was read")
+}
+
+func TestAVerifiedDeckTakesAllItsForwardsTheStartingOneIncluded(t *testing.T) {
+	for _, chooseStarting := range []bool{false, true} {
+		r := newRig(t)
+		up, starting := r.forward("svc/a", 24001, holder), r.forward("svc/b", 0, holder)
+		chosen := up
+		if chooseStarting {
+			chosen = starting
+		}
+		got := r.stopper().Stop(context.Background(), []lock.Record{chosen})
+		if len(got) != 2 || got[0].Outcome != Stopped || got[1].Outcome != Stopped || got[0].Record.Stem != chosen.Stem || r.signals != 1 || r.recorded() != 0 {
+			t.Fatalf("starting chosen %v: %+v signals %d records %d", chooseStarting, got, r.signals, r.recorded())
+		}
 	}
 }
 
-func TestAReusedPIDThatIsNotDeckIsNeverSignalled(t *testing.T) {
+func TestACancelledWaitSaysSo(t *testing.T) {
 	r := newRig(t)
 	rec := r.forward("svc/a", 24001, holder)
-	r.program = "/usr/bin/postgres"
-	r.one(r.stopper(), rec, Stale, "is not kubectl-deck", 0)
-	if r.recorded() != 0 {
-		t.Fatal("the stale record stays")
+	r.dead = true
+	ctx, cancel := context.WithCancel(context.Background())
+	r.onSignal = cancel
+	got := r.stopper().Stop(ctx, []lock.Record{rec})
+	if got[0].Outcome != NotStopped || !strings.Contains(got[0].Why, "cancelled") {
+		t.Fatalf("%+v", got)
 	}
 }
 

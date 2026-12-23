@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -286,18 +287,18 @@ type otherCtl struct {
 	otherErr error
 }
 
-func (c *otherCtl) StopOtherForward(_ context.Context, id string) (string, error) {
+func (c *otherCtl) StopOtherForward(_ context.Context, id string, pid, port int) (string, error) {
 	if c.otherErr != nil {
 		return "", c.otherErr
 	}
-	c.others = append(c.others, id)
+	c.others = append(c.others, fmt.Sprintf("%s %d %d", id, pid, port))
 	return "stopped the other one", nil
 }
 
 func otherModel(t *testing.T) (Model, *otherCtl) {
 	t.Helper()
 	_, f := forwardsModel(t)
-	f.list.Up[1].PID = 4312
+	f.list.Up[1].PID, f.list.Up[1].StopsWith = 4312, 1
 	f.list.Up = append(f.list.Up, ForwardLine{Entry: "Loki", Target: "mon/svc/loki", Holder: "another deck", PID: 4312, ID: "cc", Started: started})
 	c := &otherCtl{fwdCtl: f}
 	return sized(New(context.Background(), c).WithOptions(Options{Banner: false}), 130, 40), c
@@ -307,14 +308,14 @@ func TestSOnAnotherDecksForwardAsksAndYStopsIt(t *testing.T) {
 	m, c := otherModel(t)
 	m = pressAll(m, "f", "j", "s")
 	out := flat(viewText(m))
-	if !strings.Contains(out, "Stop the forward to gitops/svc/argocd held by another terminal (pid 4312)? y/n") || !strings.Contains(out, "(1 listed here)") {
+	if !strings.Contains(out, "Stop the forward to gitops/svc/argocd held by another terminal (pid 4312)? y/n") || !strings.Contains(out, "stop too (1).") {
 		t.Fatalf("no question:\n%s", out)
 	}
 	if len(c.others) != 0 {
 		t.Fatal("stopped before the answer")
 	}
 	m = pressAll(m, "y")
-	if len(c.others) != 1 || c.others[0] != "bb" || len(c.stopped) != 0 {
+	if len(c.others) != 1 || c.others[0] != "bb 4312 24002" || len(c.stopped) != 0 {
 		t.Fatalf("%v %v", c.others, c.stopped)
 	}
 	if out := viewText(m); !strings.Contains(out, "stopped the other one") || strings.Contains(out, "y/n") {
@@ -350,7 +351,7 @@ func TestAStopOfAnotherDecksForwardThatFailsIsTold(t *testing.T) {
 }
 
 func TestTheQuestionNamesADeckOfThisTerminal(t *testing.T) {
-	q := stopQuestion(ForwardLine{Target: "a/b", Holder: "this terminal", PID: 7, ID: "x"}, nil)
+	q := stopQuestion(ForwardLine{Target: "a/b", ThisTerminal: true, PID: 7, ID: "x"})
 	if q != "Stop the forward to a/b held by another deck in this terminal (pid 7)? y/n" {
 		t.Error(q)
 	}
