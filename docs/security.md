@@ -164,7 +164,7 @@ characters removed, cut short, and never raw binary: a binary reply is described
 
 ### Why a pod is not ready
 
-The detail pane of the text UI and the line `open` prints when no pod is ready read the cluster's record of the pods behind a forward: `get` and `list` on pods (and on the workload and, for a Deployment, its ReplicaSets, as the forward itself does), `list` on EndpointSlices for a Service, and, optionally, `list` on events in the namespace for the kubelet's `Unhealthy` messages. Without `list events` deck says `probe events need list events` in one plain line and shows the rest. deck never calls a probe endpoint of an application, and it never runs an `exec` probe or shows the command of one. Every string from the cluster, a pod's reason and message and an event's message included, is cleaned of terminal control sequences before it is drawn or printed.
+The detail pane of the text UI and the line `open` prints when no pod is ready read the cluster's record of the pods behind a forward: `get` and `list` on pods (and on the workload and, for a Deployment, its ReplicaSets, as the forward itself does), `list` on EndpointSlices for a Service, and, optionally, `list` on events in the namespace for the kubelet's `Unhealthy` messages (one list per shown pod, selected by the pod's name and limited in size). Without `list events` deck says `probe events need list events` in one plain line and shows the rest. deck never calls a probe endpoint of an application, and it never runs an `exec` probe or shows the command of one. Every string from the cluster, a pod's reason and message and an event's message included, is cleaned of terminal control sequences before it is drawn or printed.
 
 ## The service proxy listener
 

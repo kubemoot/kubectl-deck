@@ -2,12 +2,14 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/kubemoot/kubectl-deck/internal/menu"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
@@ -16,8 +18,20 @@ import (
 // pane. A controller without it shows nothing there. Probes returns the lines to show, plain text; the pane cleans them
 // again before it draws them.
 type ProbeReader interface {
-	// Probes reads the pods of the forward of the row at index i. It must stop when ctx is cancelled: the selection moved.
-	Probes(ctx context.Context, i int) ([]string, error)
+	// Probes reads the pods of the forward of the row at index i, which the text UI saw as row want. It returns ErrRowMoved
+	// when the row at i is no longer that entry (the list was reordered in between), so another entry's state is never
+	// shown. It must stop when ctx is cancelled: the selection moved.
+	Probes(ctx context.Context, i int, want menu.Row) ([]string, error)
+}
+
+// ErrRowMoved says the row the pane meant to read is no longer at its index.
+var ErrRowMoved = errors.New("the row moved")
+
+// ProbeKey names the forward of a row: its name, the context it names, where it goes (the namespace and the target) and its
+// port. The pane's cache and the controller's check of the row both use it, so two entries of one name in different
+// namespaces never share a read.
+func ProbeKey(r menu.Row) string {
+	return strings.Join([]string{r.Name, r.Context, r.Target, r.RemotePort}, "\x00")
 }
 
 const (
@@ -81,8 +95,7 @@ func (m Model) selectedProbeKey() string {
 	if i < 0 || m.rows[i].Kind != kindForward {
 		return ""
 	}
-	r := m.rows[i]
-	return r.Name + "\x00" + r.Target + "\x00" + r.RemotePort
+	return ProbeKey(m.rows[i])
 }
 
 // watchSelection starts the debounce for a newly selected row and cancels the read of the row left behind.
@@ -99,11 +112,12 @@ func (m Model) watchSelection() tea.Cmd {
 	if key == "" {
 		return nil
 	}
-	if e := pv.entries[key]; e != nil && pv.now().Sub(e.at) < probeTTL && !e.loading {
-		return nil
+	seq, wait := pv.seq, probeDebounce
+	if e := pv.entries[key]; e != nil && pv.now().Sub(e.at) < probeTTL && !e.at.IsZero() {
+		// What was read is still fresh: it shows now and is read again when it expires, if the row is still selected.
+		wait = probeTTL - pv.now().Sub(e.at)
 	}
-	seq := pv.seq
-	return pv.tick(probeDebounce, func(time.Time) tea.Msg { return probeTickMsg{seq: seq, key: key} })
+	return pv.tick(wait, func(time.Time) tea.Msg { return probeTickMsg{seq: seq, key: key} })
 }
 
 // stop cancels the read in flight and makes any answer still coming stale.
@@ -143,7 +157,7 @@ func (m Model) readProbes(key string) tea.Cmd {
 	if !ok || i < 0 {
 		return nil
 	}
-	pv := m.probes
+	pv, want := m.probes, m.rows[i]
 	e := pv.entries[key]
 	if e == nil {
 		e = &probeEntry{}
@@ -155,7 +169,7 @@ func (m Model) readProbes(key string) tea.Cmd {
 	seq := pv.seq
 	return tea.Cmd(safego.Cmd(func() tea.Msg {
 		defer cancel()
-		lines, err := pr.Probes(ctx, i)
+		lines, err := pr.Probes(ctx, i, want)
 		return probeLoadedMsg{seq: seq, key: key, lines: lines, err: err}
 	}, func(err error) tea.Msg {
 		cancel()
@@ -172,11 +186,19 @@ func (m Model) probesLoaded(msg probeLoadedMsg) (tea.Model, tea.Cmd) {
 	if e == nil {
 		return m, nil
 	}
+	if errors.Is(msg.err, ErrRowMoved) {
+		// The list changed under the read: forget it and look again at what is selected now.
+		delete(m.probes.entries, msg.key)
+		m.probes.shown = ""
+		return m, nil
+	}
 	e.loading, e.at, e.lines, e.err = false, m.probes.now(), msg.lines, ""
 	if msg.err != nil {
 		e.lines, e.err = nil, sanitize.Line(msg.err.Error())
 	}
-	return m, nil
+	// The pane refreshes itself: when what it shows is as old as the TTL and the entry is still selected, it is read again.
+	pv, seq := m.probes, msg.seq
+	return m, pv.tick(probeTTL, func(time.Time) tea.Msg { return probeTickMsg{seq: seq, key: msg.key} })
 }
 
 // probeLines is the pane's lines for the selected row: what was read, the wait for a read, or why there is none. They are

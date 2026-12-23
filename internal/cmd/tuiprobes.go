@@ -7,7 +7,9 @@ import (
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
+	"github.com/kubemoot/kubectl-deck/internal/menu"
 	"github.com/kubemoot/kubectl-deck/internal/podstate"
+	"github.com/kubemoot/kubectl-deck/internal/tui"
 )
 
 // errNotAForward is the answer for a row that goes to no Service or workload; the pane shows nothing for it.
@@ -15,10 +17,16 @@ var errNotAForward = errors.New("the entry is not a forward")
 
 // Probes reads why the pods behind the forward of the row are or are not ready, for the detail pane. It reads the cluster's
 // record only; it never calls a probe endpoint.
-func (c *controller) Probes(ctx context.Context, i int) ([]string, error) {
+//
+// The row at the index must still be the one the text UI meant: a reorder between its debounce and this read answers
+// tui.ErrRowMoved, so the pane never shows another entry's pods.
+func (c *controller) Probes(ctx context.Context, i int, want menu.Row) ([]string, error) {
 	e, err := c.at(i)
 	if err != nil {
 		return nil, err
+	}
+	if rows := c.Rows(); i >= len(rows) || tui.ProbeKey(rows[i]) != tui.ProbeKey(want) {
+		return nil, tui.ErrRowMoved
 	}
 	if e.Kind != entry.KindForward {
 		return nil, errNotAForward
