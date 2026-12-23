@@ -315,7 +315,7 @@ func TestOpenAForwardHoldsItUntilTheContextEnds(t *testing.T) {
 	if err := h.runCtx(ctx, t, "open", "Grafana"); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.br.opened) != 1 || h.br.opened[0] != "http://localhost:3000" {
+	if len(h.br.opened) != 1 || h.br.opened[0] != "http://grafana.localhost:3000" {
 		t.Fatalf("%v", h.br.opened)
 	}
 	if !strings.Contains(h.errOut.String(), "press Ctrl-C") {

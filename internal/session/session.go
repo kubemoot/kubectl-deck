@@ -549,9 +549,11 @@ func applyGate(ctx context.Context, gate Gate, link string, out *Opened) (string
 	return link, true
 }
 
-// forwardURL is the address of a forwarded entry on the loopback port.
+// forwardURL is the address of a forwarded entry on the loopback port: <slug>.localhost, so the forward has a cookie
+// jar of its own, or plain localhost for an entry whose application pins its origin to it. The forward itself listens
+// on the loopback addresses either way.
 func forwardURL(e entry.Entry, port int) string {
-	u := url.URL{Scheme: e.RemotePort.Scheme(), Host: loopback.URLHost(port)}
+	u := url.URL{Scheme: e.RemotePort.Scheme(), Host: loopback.ForwardHost(e.HostLabel(), port)}
 	if e.Path != "" {
 		u.Path = e.Path
 	}

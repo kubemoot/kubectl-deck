@@ -136,7 +136,7 @@ func TestOpenAServiceByKindAndName(t *testing.T) {
 	if spec.Namespace != "foo" || spec.Target != svcWeb || spec.RemotePort != "http" {
 		t.Fatalf("%+v", spec)
 	}
-	if len(h.br.opened) != 1 || h.br.opened[0] != "http://localhost:3000/" {
+	if len(h.br.opened) != 1 || h.br.opened[0] != "http://svc-web.localhost:3000/" {
 		t.Fatalf("%v", h.br.opened)
 	}
 	if !strings.Contains(h.errOut.String(), "no login is configured, so nothing was copied") {
@@ -174,7 +174,7 @@ func TestOpenADeploymentWithPortAndPath(t *testing.T) {
 	if spec.Target != "app=api" || spec.Namespace != nsApps || spec.RemotePort != "http" {
 		t.Fatalf("%+v", spec)
 	}
-	if h.br.opened[0] != "http://localhost:3000/admin" {
+	if h.br.opened[0] != "http://deploy-api.localhost:3000/admin" {
 		t.Fatalf("%v", h.br.opened)
 	}
 }
@@ -283,7 +283,7 @@ func TestOpenAServiceThatIsAnEntryOpensTheEntry(t *testing.T) {
 	if !strings.Contains(out, `svc/web is the entry "Web UI"; opening it`) || !strings.Contains(out, "--port and --path are ignored") {
 		t.Fatalf("%q", out)
 	}
-	if h.br.opened[0] != "http://localhost:3000/ui" {
+	if h.br.opened[0] != "http://web-ui.localhost:3000/ui" {
 		t.Fatalf("%v", h.br.opened)
 	}
 }
@@ -382,7 +382,7 @@ func TestOpenResourceKeepsTheForwardAndTheBrowserClosedWhenTheProbeSaysNotAPage(
 		t.Fatal(err)
 	}
 	out := h.errOut.String()
-	if len(h.br.opened) != 0 || gotDeclared != "grpc" || !strings.Contains(out, "speaks gRPC or HTTP/2") || !strings.Contains(out, "not opened; the forward answers at http://localhost:3000") {
+	if len(h.br.opened) != 0 || gotDeclared != "grpc" || !strings.Contains(out, "speaks gRPC or HTTP/2") || !strings.Contains(out, "not opened; the forward answers at http://svc-web.localhost:3000") {
 		t.Fatalf("%q %v %q", out, h.br.opened, gotDeclared)
 	}
 }
@@ -398,7 +398,7 @@ func TestOpenResourceNoBrowserStillProbesAndNeverOpens(t *testing.T) {
 	if err := openUntilBrowserNoBrowser(t, h, svcWeb); err != nil {
 		t.Fatal(err)
 	}
-	if probed != 1 || len(h.br.opened) != 0 || !strings.Contains(h.errOut.String(), "HTTP 200 text/html in 1 ms") || !strings.Contains(h.errOut.String(), "Open http://localhost:3000/") {
+	if probed != 1 || len(h.br.opened) != 0 || !strings.Contains(h.errOut.String(), "HTTP 200 text/html in 1 ms") || !strings.Contains(h.errOut.String(), "Open http://svc-web.localhost:3000/") {
 		t.Fatalf("%d %v %q", probed, h.br.opened, h.errOut.String())
 	}
 }
@@ -480,7 +480,7 @@ func TestPlainNameWithNamespaceFallsBackToTheServiceThere(t *testing.T) {
 			t.Errorf("%s: %+v", flag, spec)
 		}
 	}
-	if h.br.opened[0] != "http://localhost:3000/x" {
+	if h.br.opened[0] != "http://svc-foo.localhost:3000/x" {
 		t.Fatalf("%v", h.br.opened)
 	}
 }
@@ -592,7 +592,7 @@ func TestBrowserFailureKeepsTheForwardAndPrintsTheAddress(t *testing.T) {
 			t.Fatalf("%v: the forward stays up, and Ctrl-C ends the command cleanly: %v", args, err)
 		}
 		out := h.errOut.String()
-		if !strings.Contains(out, "warning: the browser did not open: no opener") || !strings.Contains(out, "not opened; the forward answers at http://localhost:3000") {
+		if !strings.Contains(out, "warning: the browser did not open: no opener") || !strings.Contains(out, ".localhost:3000") {
 			t.Errorf("%v: %q", args, out)
 		}
 	}

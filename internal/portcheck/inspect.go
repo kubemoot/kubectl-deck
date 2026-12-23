@@ -89,13 +89,33 @@ type outcome struct {
 
 // Inspect connects to a loopback address, listens briefly for a greeting, sends one HEAD (one GET, on a second connection,
 // when the server refuses HEAD) with no credential, and says what the port is. declared is the protocol the Service port
-// or its name declares, or "". The address is a loopback http or https address; its scheme is only a guess, since the
-// probe finds out whether the port speaks TLS. Any other address is returned to open unchecked.
+// or its name declares, or "". The address is a loopback http or https address, on localhost, an IP or <label>.localhost (the
+// check dials and sends localhost either way, and the report gives the address back with the host it was given). Its
+// scheme is only a guess, since the probe finds out whether the port speaks TLS. Any other address is returned to open unchecked.
 func (i Inspector) Inspect(ctx context.Context, address, declared string) Report {
-	u := loopback.WebURL(address)
+	u := loopback.ProbeWebURL(address)
 	if u == nil {
 		return Report{Open: true, Address: address}
 	}
+	rep := i.inspect(ctx, u, declared)
+	// A report that gives an address to open names the host the browser gets (<label>.localhost). A report that gives only
+	// host:port, for a port that is not HTTP, keeps localhost, which a client such as psql resolves.
+	if given := hostPort(address); given != "" && given != u.Host && strings.Contains(rep.Address, "://") {
+		rep.Address = strings.Replace(rep.Address, u.Host, given, 1)
+	}
+	return rep
+}
+
+// hostPort is the host and port of an address that parsed once already, or "".
+func hostPort(address string) string {
+	if u, err := url.Parse(address); err == nil {
+		return u.Host
+	}
+	return ""
+}
+
+// inspect looks at the port the address names; u is on plain localhost, the host the check dials and sends.
+func (i Inspector) inspect(ctx context.Context, u *url.URL, declared string) Report {
 	plain := *u
 	plain.Scheme = schemeHTTP
 	ctx, cancel := context.WithTimeout(ctx, InspectTimeout)

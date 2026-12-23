@@ -1,8 +1,11 @@
 // Package loopback is the one place deck opens or probes a local network port, and it only ever
 // uses the loopback addresses: 127.0.0.1 and, where the machine has it, ::1, as kubectl port-forward does. Binding
 // loopback keeps a forwarded dashboard off the network; another local user can still reach it, which
-// docs/security.md states. Pages are opened as http://localhost:<port>, because an application that pins its
-// origin (a sign-in that checks the Origin header) names localhost, and a page opened from 127.0.0.1 is refused.
+// docs/security.md states. Pages are opened as http://<name>.localhost:<port>, one name per forward, because a browser
+// scopes a cookie by host and not by port, so forwards on one host would share a cookie jar and sign each other out.
+// Browsers resolve every *.localhost name to the loopback addresses (RFC 6761). An application that pins its origin
+// (a sign-in that checks the Origin header) names localhost, and a page opened from 127.0.0.1 is refused, so such an
+// entry opens as http://localhost:<port>. Deck's own requests never use these names: they dial the loopback addresses.
 // The architecture rule listeners-bind-loopback-only is checked against this package.
 package loopback
 
@@ -42,6 +45,15 @@ func Addr(port int) string { return net.JoinHostPort(Host, strconv.Itoa(port)) }
 
 // URLHost returns the host and port deck puts in the address it opens: localhost, not an IP address.
 func URLHost(port int) string { return net.JoinHostPort(Name, strconv.Itoa(port)) }
+
+// ForwardHost returns the host and port deck puts in the address of a forward: label.localhost, or plain localhost when
+// the label is empty (an application that pins its origin to localhost). Never an IP address.
+func ForwardHost(label string, port int) string {
+	if label == "" {
+		return URLHost(port)
+	}
+	return net.JoinHostPort(label+"."+Name, strconv.Itoa(port))
+}
 
 // SettingsHost returns the host and port of the settings page: 127.0.0.1, never localhost. A browser scopes a cookie by
 // host and not by port, so a session cookie set for http://localhost:<settings port> would travel to every forwarded

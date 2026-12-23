@@ -112,7 +112,7 @@ func TestTheDetailFieldsNameWhereTheLoginComesFromButNeverHoldASecret(t *testing
 func TestTheRowCarriesTheTargetPortsAndAddressItOpens(t *testing.T) {
 	e := entry.Entry{Name: "G", Kind: entry.KindForward, Namespace: "mon", Target: "svc/g", RemotePort: "http", Path: "/ui", Hotkey: "g"}
 	r := NewRow(e, forward.Status{State: forward.Up, LocalPort: 3000})
-	if r.Target != "mon/svc/g" || r.RemotePort != "http" || r.LocalPort != 3000 || r.Opens != "localhost:3000/ui" || r.Hotkey != "g" {
+	if r.Target != "mon/svc/g" || r.RemotePort != "http" || r.LocalPort != 3000 || r.Opens != "g.localhost:3000/ui" || r.Hotkey != "g" {
 		t.Fatalf("%+v", r)
 	}
 	if idle := NewRow(e, forward.Status{}); !strings.Contains(idle.Opens, "port chosen when opened") {

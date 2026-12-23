@@ -395,6 +395,7 @@ func (f *File) Merge(discovered []entry.Entry, pinnedContext string) []entry.Ent
 		}
 	}
 	f.Arrange(out)
+	entry.AssignSlugs(out)
 	return out
 }
 
