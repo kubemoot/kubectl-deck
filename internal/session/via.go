@@ -86,7 +86,7 @@ func proxyObject(ctx context.Context, c Connection, e entry.Entry) (resource, na
 	if ref, perr := entry.ParseRef(e.Target); perr == nil && ref.Kind == entry.ResService && e.Pod == "" {
 		return resServices, ref.Name, nil
 	}
-	pod, _, err := forward.ResolvePod(ctx, c.Pin.Client, forward.Spec{Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, Pod: e.Pod, Of: e.Of}, "")
+	pod, _, err := forward.ResolvePod(ctx, c.Pin.Client, specFor(e, 0), "")
 	return resPods, pod, err
 }
 

@@ -433,6 +433,14 @@ type launch struct {
 	note string
 }
 
+// specFor is the one place a forward.Spec is built from an entry: start, restart and the choice of a pod all use it,
+// so a field the forwarder needs cannot be left out of one of them.
+func specFor(e entry.Entry, port int) forward.Spec {
+	return forward.Spec{
+		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Label: e.HostLabel(), Pod: e.Pod, Of: e.Of,
+	}
+}
+
 // startOne takes the lock, starts the forward with the forwarder and waits until it is up or lost.
 func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key lock.Key, port int, fw forward.Forwarder, via string) (launch, error) {
 	info := s.record(c, e)
@@ -441,9 +449,7 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 	if err != nil {
 		return launch{}, err
 	}
-	h, err := fw.Start(context.WithoutCancel(ctx), forward.Spec{
-		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Label: e.HostLabel(), Pod: e.Pod, Of: e.Of,
-	})
+	h, err := fw.Start(context.WithoutCancel(ctx), specFor(e, port))
 	if err != nil {
 		held.Release()
 		return launch{}, err
