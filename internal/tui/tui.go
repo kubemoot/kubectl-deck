@@ -548,6 +548,13 @@ func (m Model) dispatchAct(k string) (tea.Model, tea.Cmd) {
 		return m.duplicate()
 	case keyCopy:
 		return m.copyAddress()
+	}
+	return m.dispatchEntry(k)
+}
+
+// dispatchEntry runs the keys that open the forward, the mouse toggle, the credential form and the link check.
+func (m Model) dispatchEntry(k string) (tea.Model, tea.Cmd) {
+	switch k {
 	case keyForward:
 		return m.openRowAs(m.current(), true)
 	case keyMouse:
