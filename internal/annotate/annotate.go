@@ -51,7 +51,7 @@ func Items(req Request) []Item {
 	suggested := []struct{ key, value string }{
 		{ann.Enabled, ann.EnabledValue}, {ann.Name, s.Name}, {ann.Group, s.Group}, {ann.Description, s.Description},
 		{ann.TargetPort, s.TargetPort}, {ann.Path, s.Path}, {ann.User, s.User},
-		{ann.Href, ""}, {ann.Forward, ""}, {ann.LocalPort, ""}, {ann.Credential, ""},
+		{ann.Href, ""}, {ann.Forward, ""}, {ann.LocalPort, ""}, {ann.Host, ""}, {ann.Credential, ""},
 	}
 	var out []Item
 	for _, k := range suggested {

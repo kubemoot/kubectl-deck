@@ -107,6 +107,9 @@ func applyForwardFields(d entry.Entry, o entry.Override) entry.Entry {
 	if o.LocalPort != 0 {
 		d.LocalPort = o.LocalPort
 	}
+	if o.Host != "" {
+		d.Host = o.Host
+	}
 	return withPath(d, o)
 }
 

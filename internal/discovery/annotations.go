@@ -21,6 +21,7 @@ const (
 	annUser        = annnames.User
 	annCredential  = annnames.Credential
 	annForward     = annnames.Forward
+	annHost        = annnames.Host
 )
 
 const (

@@ -33,7 +33,7 @@ func TestAnnotationNamesAreEveryNameTheDocsListOnce(t *testing.T) {
 // held is the set of names the package declares; each is an annotation name and none is declared twice.
 func held(t *testing.T) map[string]bool {
 	t.Helper()
-	all := []string{Enabled, Name, Group, Description, Href, LocalPort, TargetPort, Path, User, Credential, Forward}
+	all := []string{Enabled, Name, Group, Description, Href, LocalPort, TargetPort, Path, User, Credential, Forward, Host}
 	seen := map[string]bool{}
 	for _, name := range all {
 		if !strings.HasPrefix(name, "gethomepage.dev/") && !strings.HasPrefix(name, "deck.kubemoot.org/") {
