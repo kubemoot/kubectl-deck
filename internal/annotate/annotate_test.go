@@ -224,3 +224,15 @@ func TestExistingValuesShowCleanedToOneLine(t *testing.T) {
 		t.Fatalf("%s", out)
 	}
 }
+
+func TestAnExistingHostAnnotationPrintsAndAnAbsentOneDoesNot(t *testing.T) {
+	const keyHost = "deck.kubemoot.org/host"
+	req := grafana()
+	if strings.Contains(YAML(req), keyHost) {
+		t.Errorf("deck suggests no host:\n%s", YAML(req))
+	}
+	req.Existing = map[string]string{keyHost: "localhost"}
+	if got := annotationsOf(t, YAML(req)); got[keyHost] != "localhost" {
+		t.Errorf("the object's host annotation was dropped: %v", got)
+	}
+}

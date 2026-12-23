@@ -46,6 +46,7 @@ deck follows [Homepage](https://gethomepage.dev), so a cluster that already anno
 | `deck.kubemoot.org/target-port` | the remote port: a number or a port name (default: the Service's first port) |
 | `deck.kubemoot.org/local-port` | the local port, 1024 to 65535 (default: a free one) |
 | `deck.kubemoot.org/path` | a path to open, starting with `/` |
+| `deck.kubemoot.org/host` | `localhost` opens the forward on plain `localhost` and `entry` on `<name>.localhost`, its own host (the default). Use `localhost` for an application that pins its origin to `http://localhost:<port>`; any other value is refused and the menu says so |
 | `deck.kubemoot.org/user` | the user name to show with the credential hint |
 | `deck.kubemoot.org/credential` | where the credential is read, below |
 

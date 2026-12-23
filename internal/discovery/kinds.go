@@ -32,6 +32,10 @@ func fromService(u *unstructured.Unstructured, a *app) entry.Entry {
 	}
 	localPort(o, &e)
 	pathFrom(o, &e)
+	if a != nil {
+		e.Host = a.host
+	}
+	hostFrom(o, &e)
 	if e.Path == "" && a != nil {
 		e.Path = a.path
 	}

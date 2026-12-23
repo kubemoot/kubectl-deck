@@ -91,6 +91,20 @@ func localPort(o object, e *entry.Entry) {
 	e.LocalPort = n
 }
 
+// hostFrom reads the host annotation: localhost opens the forward on plain localhost, entry on a host of its own. It
+// overrides the catalog's choice; any other value is refused and the catalog's choice stays.
+func hostFrom(o object, e *entry.Entry) {
+	raw := o.ann(annHost)
+	if raw == "" {
+		return
+	}
+	if v := strings.TrimSpace(raw); v != "" && entry.ValidHost(v) {
+		e.Host = v
+		return
+	}
+	refuse(e, fmt.Sprintf("host ignored: use %s or %s", entry.HostLocalhost, entry.HostEntry))
+}
+
 // pathFrom reads the path annotation with the rule the browser applies (weburl).
 func pathFrom(o object, e *entry.Entry) {
 	p := o.ann(annPath)

@@ -58,6 +58,9 @@ type app struct {
 	match       []rule   // any rule matching is enough
 	ports       []string // the first one a Service has, by name or number
 	path        string
+	// host is entry.HostLocalhost for an application that pins its origin to http://localhost:<port>, so a sign-in from
+	// <name>.localhost would be refused; empty opens the forward on a host of its own.
+	host string
 	// loginHint says in plain words how the app signs in. It is never a credential and never a command deck runs.
 	loginHint string
 	// account names the ServiceAccount whose token signs in, with the same placeholders as loginHint; it lets the text UI
@@ -206,7 +209,7 @@ var catalog = []app{
 		sources: "chaos-mesh chart"},
 	{name: "Kubemoot Dashboard", category: catPlatform, description: "Crews and moots",
 		match: []rule{{labels: labels(labelName, "kubemoot-dashboard")}},
-		ports: []string{portHTTP}, path: "/dashboard",
+		ports: []string{portHTTP}, path: "/dashboard", host: entry.HostLocalhost, // pins its origin to http://localhost:<port>
 		sources: "the kubemoot chart"},
 	// Networking
 	{name: "Kiali", category: catNetworking, description: "Service mesh view",
