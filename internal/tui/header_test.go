@@ -185,13 +185,13 @@ func TestTheVKeyInTheHelpOpensTheReleases(t *testing.T) {
 	}
 }
 
-func TestTheHelpScreensFirstLineHasRepoAndItIsClickable(t *testing.T) {
+func TestTheHelpScreensRepositoryLineSaysWhatItOpensAndItIsClickable(t *testing.T) {
 	m, c := headerModel(130, 40)
 	m, _ = press(m, "?")
 	lines := strings.Split(viewText(m), "\n")
 	repo := hitOf(t, m, hitRepo, func(h hit) bool { return h.x0 < 20 && h.y > 6 })
-	if first := lines[repo.y]; !strings.Contains(first, "Keys") || !strings.Contains(first, "o repo") {
-		t.Fatalf("the help's first line says repo: %q", first)
+	if first := lines[repo.y]; !strings.Contains(first, "Keys") || !strings.Contains(first, "o opens the deck repository on GitHub, v its releases") {
+		t.Fatalf("the help's repository line says what o and v open: %q", first)
 	}
 	next, cmd := m.Update(click(repo.x0, repo.y))
 	if cmd == nil || next.(Model).help {

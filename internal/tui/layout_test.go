@@ -219,7 +219,7 @@ func TestHotkeysOpenTheirEntryAndHelpListsThem(t *testing.T) {
 		t.Fatalf("%T %v", msg, c.opened)
 	}
 	m2, _ := wideModel(t, 80)
-	m2, _ = press(m2, "?")
+	m2, _ = press(m2, "?", "G")
 	out := viewText(m2)
 	if !strings.Contains(out, "Hotkeys") || !strings.Contains(out, "n                opens SonarQube") || !strings.Contains(out, "w                opens Wiki") {
 		t.Fatalf("%s", out)

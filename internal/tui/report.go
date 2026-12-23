@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/kubemoot/kubectl-deck/internal/keys"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
@@ -19,8 +20,10 @@ const (
 	ReportFeature
 )
 
-// The keys of the two report lines. They work on the help screen only, so they take no key of the menu.
+// The key that opens the report panel from anywhere, and the two keys inside the panel. The panel's keys take no key of
+// the menu: they work only while it is open.
 const (
+	keyReport  = keys.Report
 	keyBug     = "b"
 	keyFeature = "f"
 )
@@ -31,34 +34,70 @@ type reportAsk struct {
 	text string
 }
 
-// reportKinds maps the help keys to the form they open.
-var reportKinds = map[string]ReportKind{keyBug: ReportBug, keyFeature: ReportFeature}
-
 // startReport shows what a report would fill in and asks before anything is opened.
 func (m Model) startReport(kind ReportKind) Model {
-	m.help = false
+	m.help, m.choosingReport = false, false
 	m.reporting = &reportAsk{kind: kind, text: m.ctl.ReportPreview(kind)}
 	return m
 }
 
-// reportKeys handles the keys of the report question, and the two keys that start one from the help screen.
+// reportKeys handles the keys of the report panel and of the report question, and the key that opens the panel.
 func (m Model) reportKeys(k string) (tea.Model, tea.Cmd, bool) {
+	if m.choosingReport {
+		next, cmd := m.reportChoiceKey(k)
+		return next, cmd, true
+	}
 	if m.messageModal() && m.reporting == nil && !m.filtering {
-		if k == keyCtrlC {
-			m.quitting = true
-			return m, tea.Quit, true
-		}
-		m.dismissed = m.message
-		return m, nil, true
+		next, cmd := m.messageModalKey(k)
+		return next, cmd, true
 	}
 	if m.reporting != nil {
 		next, cmd := m.reportKey(k)
 		return next, cmd, true
 	}
-	if kind, ok := reportKinds[k]; ok && m.help && !m.busy {
-		return m.startReport(kind), nil, true
+	if k == keyReport && m.canAskReport() {
+		m.choosingReport = true
+		return m, nil, true
 	}
 	return m, nil, false
+}
+
+// canAskReport says nothing else has the keys: no command runs, and no delete or settings question waits.
+func (m Model) canAskReport() bool { return !m.busy && !m.pendingDel && !m.askingSettings() }
+
+// messageModalKey answers the modal that shows a long message: any key closes it, and ctrl+c quits.
+func (m Model) messageModalKey(k string) (tea.Model, tea.Cmd) {
+	if k == keyCtrlC {
+		m.quitting = true
+		return m, tea.Quit
+	}
+	m.dismissed = m.message
+	return m, nil
+}
+
+// reportChoiceKey answers the report panel: b or f starts that report, esc closes the panel, ctrl+c quits.
+func (m Model) reportChoiceKey(k string) (tea.Model, tea.Cmd) {
+	switch k {
+	case keyCtrlC:
+		m.quitting = true
+		return m, tea.Quit
+	case keyBug:
+		return m.startReport(ReportBug), nil
+	case keyFeature:
+		return m.startReport(ReportFeature), nil
+	case keyEsc:
+		m.choosingReport = false
+	}
+	return m, nil
+}
+
+// reportChoicePanel is the small panel that asks which report to make.
+func (m Model) reportChoicePanel() panelSpec {
+	return panelSpec{
+		title:  "Report to the kubectl deck repository",
+		top:    []string{"Report a bug (" + keyBug + ") or request a feature (" + keyFeature + ")?"},
+		bottom: []string{m.keyLine(keyPair{keyBug, "Bug"}, keyPair{keyFeature, "Feature"}, keyPair{"esc", "Cancel"})},
+	}
 }
 
 // reportKey answers the report question: y opens the form, n or esc drops it, ctrl+c quits.

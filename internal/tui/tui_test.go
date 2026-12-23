@@ -646,8 +646,8 @@ func TestTheHeaderCountsHiddenRows(t *testing.T) {
 	}
 }
 
-func TestHelpListsEveryKeyAndAnyKeyClosesIt(t *testing.T) {
-	m, c := newModel(t)
+func TestHelpListsEveryKey(t *testing.T) {
+	m, _ := newModel(t)
 	m, _ = press(m, "?")
 	out := viewText(m)
 	for _, want := range []string{"enter", "↑↓ j/k", "J/K ⇧↑↓", "unhide", "show or hide the hidden rows", "delete", "this help", "quit"} {
@@ -658,16 +658,26 @@ func TestHelpListsEveryKeyAndAnyKeyClosesIt(t *testing.T) {
 	if strings.Contains(out, "alpha") {
 		t.Fatal("the help replaces the list while it is open")
 	}
-	m, _ = press(m, "j")
-	if m.help || m.cursor != 0 || len(c.opened) != 0 {
-		t.Fatalf("a key that closes the help does nothing else: help=%v cursor=%d", m.help, m.cursor)
+}
+
+func TestAKeyTheHelpDoesNotOwnDoesNothingAndCtrlCQuits(t *testing.T) {
+	m, c := newModel(t)
+	if m, _ = press(m, "?", "x", "enter", "d"); !m.help || m.cursor != 0 || len(c.opened) != 0 || m.pendingDel {
+		t.Fatalf("a key the help does not own does nothing: help=%v cursor=%d", m.help, m.cursor)
 	}
-	if !strings.Contains(viewText(m), "alpha") {
-		t.Fatal("the list is back")
-	}
-	m, _ = press(m, "?", "ctrl+c")
-	if !m.quitting {
+	if m, _ = press(m, "ctrl+c"); !m.quitting {
 		t.Fatal("ctrl+c quits from the help too")
+	}
+}
+
+func TestQuestionEscAndQCloseTheHelpAndNothingElseHappens(t *testing.T) {
+	m, c := newModel(t)
+	m, _ = press(m, "?")
+	for _, k := range []string{"?", "esc", "q"} {
+		closed, _ := press(m, k)
+		if closed.help || closed.quitting || closed.cursor != 0 || len(c.opened) != 0 || !strings.Contains(viewText(closed), "alpha") {
+			t.Fatalf("%s closes the help and nothing else: help=%v quitting=%v", k, closed.help, closed.quitting)
+		}
 	}
 }
 

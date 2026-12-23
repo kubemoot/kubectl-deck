@@ -30,6 +30,7 @@ const (
 	Delete     = "d"
 	Forwards   = "f"
 	Replica    = "R"
+	Report     = "!"
 )
 
 // Labels the key lines look up.
@@ -73,7 +74,7 @@ var Table = []Group{
 		{"^↵ o", "Favorite", "open the page's favorite entry, whatever is selected; Ctrl+Enter and Shift+Enter work where the terminal tells them from Enter, and o always works", Favorite, true, Favorite},
 		{MarkFav, "Set favorite", "make the selected entry the favorite of this page, or clear it when it already is; the page keeps one", MarkFav, false, MarkFav},
 		{Context, "Context", "switch to another kubeconfig context for this run: the pages and entries follow it, the forwards of the old one keep running, and the kubeconfig is not changed", Context, false, Context},
-		{Forwards, "Forwards", "list every forward that is up in any terminal; s stops one this terminal holds, esc closes it", Forwards, false, Forwards},
+		{Forwards, "Forwards", "list every forward that is up in any terminal, in a panel over the menu; s stops one this terminal holds, esc closes it", Forwards, false, Forwards},
 		{Replica, "Pod", "choose the pod the selected forward goes to, from the pods of its Service or workload; this run only, on the same local port, and a forward another terminal holds is not changed", Replica, false, Replica},
 		{Settings, "Settings", "open the settings page in your browser", Settings, true, Settings},
 		{Refresh, "Check", "check the links again", Refresh, false, Refresh},
@@ -89,7 +90,8 @@ var Table = []Group{
 		{Delete, "Delete", "delete an entry of your settings file (y confirms)", Delete, true, Delete},
 	}},
 	{"Help and quit", []Def{
-		{Help, "Help", "this help; any key closes it, o opens the repository, v its releases", Help, true, Help + Releases},
+		{Help, "Help", "this help; ↑↓ j/k, PgUp/PgDn, g/G and the wheel scroll it; ?, esc or q closes it; o opens the repository, v its releases", Help, true, Help + Releases},
+		{Report, "Report", "report a bug or request a feature: a panel asks which, then shows exactly what would be filled in before anything opens", Report, false, Report},
 		{Esc, "Cancel", "cancel a picker or a question; in the filter, clear it", Esc, false, ""},
 		{Quit, "Quit", "quit (ctrl+c does too) and stop the forwards this deck started", Quit, true, Quit},
 	}},
