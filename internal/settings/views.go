@@ -41,7 +41,8 @@ type entryView struct {
 	LocalPort                                                                              int
 	Command, CredNamespace, CredName, CredKey, CredVariable, CredCommand                   string
 	Hide                                                                                   bool
-	Kinds, CredSources, GroupChoices, HostChoices                                          []option
+	Kinds, CredSources, GroupChoices, HostChoices, ViaChoices                              []option
+	Via                                                                                    string
 	Errors                                                                                 map[string]string
 	Other                                                                                  []string
 	// Kind is the kind the form shows the fields of.
@@ -107,9 +108,10 @@ func newEntryView(e entry.Entry) entryView {
 	v := entryView{
 		Name: e.Name, Group: e.Group, Description: e.Description, Hotkey: e.Hotkey, Namespace: e.Namespace, Target: e.Target,
 		RemotePort: string(e.RemotePort), LocalPort: e.LocalPort, Path: e.Path, URL: e.URL, User: e.User, Hide: e.Hide,
-		Command: strings.Join(e.Argv, "\n"), Context: e.Context, Host: e.Host,
+		Command: strings.Join(e.Argv, "\n"), Context: e.Context, Host: e.Host, Via: e.Via,
 	}
 	v.HostChoices = hostOptions(entry.EntryHosts, e.Host)
+	v.ViaChoices = hostOptions(entry.Vias, e.Via)
 	v.Kind = firstNonEmpty(e.Kind, entry.KindForward)
 	v.Kinds = options(kindChoices, e.Kind)
 	source := ""
@@ -142,7 +144,8 @@ type overrideView struct {
 	Name, Rename, Group, Description, Hotkey, Path, Host        string
 	LocalPort                                                   int
 	CredNamespace, CredName, CredKey, CredVariable, CredCommand string
-	CredSources, GroupChoices, HostChoices                      []option
+	CredSources, GroupChoices, HostChoices, ViaChoices          []option
+	Via                                                         string
 	ShowIn                                                      showInView
 	Hide, Exists                                                bool
 	Errors                                                      []string
@@ -597,8 +600,9 @@ func (s *Server) discoveredView(v *view, f *config.File, sel selection) {
 	if at >= 0 {
 		o, ok := s.overrideIn(f, names[at])
 		hide := o.Hide != nil && *o.Hide
-		ov := overrideView{Name: names[at], Rename: o.Rename, Group: o.Group, Description: o.Description, Hotkey: o.Hotkey, Path: o.Path, Host: o.Host, LocalPort: o.LocalPort, Hide: hide, Exists: ok}
+		ov := overrideView{Name: names[at], Rename: o.Rename, Group: o.Group, Description: o.Description, Hotkey: o.Hotkey, Path: o.Path, Host: o.Host, Via: o.Via, LocalPort: o.LocalPort, Hide: hide, Exists: ok}
 		ov.HostChoices = hostOptions(entry.OverrideHosts, o.Host)
+		ov.ViaChoices = hostOptions(entry.Vias, o.Via)
 		ov.ShowIn = s.newShowIn(o.ShowIn)
 		ov.withCredential(o.Credential)
 		s.applyPrefill(&ov, o, ok, sel)

@@ -31,6 +31,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/platform"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/portholder"
+	"github.com/kubemoot/kubectl-deck/internal/proxy"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 )
 
@@ -54,8 +55,10 @@ type app struct {
 	resPort string
 	resPath string
 	// pod and pick are --pod and --pick of open: the pod to forward to, or ask for it.
-	pod    string
-	pick   bool
+	pod  string
+	pick bool
+	// via is --via of open: forward or proxy, or empty for the entry's own way.
+	via    string
 	getenv func(string) string
 	// newSession builds the session; tests replace it.
 	newSession func(ctx context.Context, errOut io.Writer) (*session.Session, error)
@@ -127,7 +130,7 @@ func (a *app) realSession(ctx context.Context, errOut io.Writer) (*session.Sessi
 		return nil, err
 	}
 	s := &session.Session{
-		Pin: pin, Store: store, Forwarder: conn.Forwarder, Discover: conn.Discover, Auth: conn.Auth,
+		Pin: pin, Store: store, Forwarder: conn.Forwarder, Proxy: conn.Proxy, Discover: conn.Discover, Auth: conn.Auth,
 		Locks:     lock.Store{Dir: lock.DefaultDir(a.getenv)},
 		Browser:   a.opener(store, errOut),
 		Pages:     pagecheck.Checker{},
@@ -162,6 +165,7 @@ func (a *app) connection(pin *cluster.Pinned, store config.Store) (*session.Conn
 	return &session.Connection{
 		Pin:       pin,
 		Forwarder: &forward.Client{Kubernetes: pin.Client, Backend: forward.SPDY{Config: pin.Config, Client: pin.Client}},
+		Proxy:     &proxy.Client{Kubernetes: pin.Client, Config: pin.Config},
 		Discover: func(ctx context.Context, req discovery.Request) discovery.Result {
 			run := d
 			run.Catalog = req.Catalog

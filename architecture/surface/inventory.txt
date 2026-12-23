@@ -33,3 +33,4 @@ flag	deck open	--path
 flag	deck open	--pick	
 flag	deck open	--pod	
 flag	deck open	--port	
+flag	deck open	--via	

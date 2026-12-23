@@ -164,6 +164,9 @@ func (a *app) lookDeclared(ctx context.Context, s *session.Session, e entry.Entr
 	var rep portcheck.Report
 	gate := func(ctx context.Context, link string) session.Verdict {
 		rep = a.inspect(ctx, link, declared)
+		if e.Via == entry.ViaProxy {
+			rep = throughProxy(rep)
+		}
 		return session.Verdict{Link: rep.Address, Report: rep.Line}
 	}
 	_, err := s.OpenGated(ctx, e, gate)

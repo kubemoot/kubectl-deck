@@ -598,6 +598,9 @@ func applyOverrideForm(o *entry.Override, form url.Values) {
 	if form.Has(fieldHost) {
 		o.Host = form.Get(fieldHost)
 	}
+	if form.Has(fieldVia) {
+		o.Via = form.Get(fieldVia)
+	}
 	if form.Has("credSource") {
 		o.Credential = credentialFromForm(form)
 	}
@@ -639,6 +642,7 @@ const (
 	fieldTarget      = "target"
 	fieldGroup       = "group"
 	fieldHost        = "host"
+	fieldVia         = "via"
 )
 
 // checked reports whether a checkbox is on. Its form posts a hidden "off" first, so a box that is unchecked still has the
@@ -660,6 +664,7 @@ var textFields = []struct {
 	{fieldTarget, func(e *entry.Entry) *string { return &e.Target }, true},
 	{"path", func(e *entry.Entry) *string { return &e.Path }, false},
 	{fieldHost, func(e *entry.Entry) *string { return &e.Host }, true},
+	{fieldVia, func(e *entry.Entry) *string { return &e.Via }, true},
 	{"url", func(e *entry.Entry) *string { return &e.URL }, true},
 	{"user", func(e *entry.Entry) *string { return &e.User }, false},
 	{"context", func(e *entry.Entry) *string { return &e.Context }, true},

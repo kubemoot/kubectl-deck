@@ -75,7 +75,7 @@ func (s *Session) heldHere(ctx context.Context, e entry.Entry) (*started, error)
 // restart starts a forward for the entry on the port, pinned to the pod, and puts it in place of the one that ended. The
 // lock the old forward held stays held.
 func (s *Session) restart(ctx context.Context, c Connection, e entry.Entry, key lock.Key, old *started, pod string, port int) error {
-	h, err := c.Forwarder.Start(context.WithoutCancel(ctx), forward.Spec{
+	h, err := forwarderOf(c, old).Start(context.WithoutCancel(ctx), forward.Spec{
 		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Pod: pod, Of: e.Of,
 	})
 	if err != nil {
@@ -97,4 +97,13 @@ func (s *Session) restart(ctx context.Context, c Connection, e entry.Entry, key 
 	}
 	safego.Go(func() { s.pump(h) })
 	return nil
+}
+
+// forwarderOf is the forwarder that started the forward: a page served through the service proxy stays on it when its
+// pod changes, and a port-forward stays a port-forward.
+func forwarderOf(c Connection, st *started) forward.Forwarder {
+	if c.Proxy != nil && st.handle.Status().Via == entry.ViaProxy {
+		return c.Proxy
+	}
+	return c.Forwarder
 }
