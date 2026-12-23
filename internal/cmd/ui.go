@@ -3,6 +3,8 @@ package cmd
 import (
 	"os"
 
+	"golang.org/x/term"
+
 	"github.com/kubemoot/kubectl-deck/internal/clipboard"
 
 	"github.com/kubemoot/kubectl-deck/internal/banner"
@@ -83,8 +85,6 @@ func (u uiConfig) options(f *config.File, isTerm bool, dark func() bool, read fu
 	return o
 }
 
-// isTerminal reports whether the file is a terminal.
-func isTerminal(f *os.File) bool {
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
-}
+// isTerminal reports whether the file is a terminal: a real one, so /dev/null, a pipe and a file are not. It is the one
+// terminal check; every other is built from it.
+func isTerminal(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
