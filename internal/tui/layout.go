@@ -132,18 +132,36 @@ func (m Model) build(clip *clipInfo) screen {
 		s.add(m.reportLines()...)
 		return s
 	}
-	if m.picker != nil {
-		s.add(m.pickerLines()...)
-		return s
-	}
-	if m.forwards != nil {
-		s.add(m.forwardsLines()...)
-		return s
+	if spec, ok := m.activePanel(); ok {
+		return m.overlay(m.menuScreen(), spec)
 	}
 	if m.messageModal() && !m.filtering {
 		s.add(m.messageModalLines()...)
 		return s
 	}
+	return m.buildMenu(clip)
+}
+
+// menuScreen is the menu as it is drawn alone, the list windowed around the selection.
+func (m Model) menuScreen() screen {
+	s := m.buildMenu(nil)
+	if s.clip != nil {
+		s = m.buildMenu(s.clip)
+	}
+	return s
+}
+
+// buildMenu is the menu: the header, the rule, the list or the help, and the status line.
+func (m Model) buildMenu(clip *clipInfo) screen {
+	s := m.menuTop(clip)
+	m.addBody(&s)
+	m.addStatus(&s)
+	return s
+}
+
+// menuTop is the lines above the body: the header, the rule, the notice and the notes.
+func (m Model) menuTop(clip *clipInfo) screen {
+	var s screen
 	m.addHeader(&s)
 	m.addRule(&s, clip)
 	if m.header.Notice != "" {
@@ -152,9 +170,20 @@ func (m Model) build(clip *clipInfo) screen {
 	for _, n := range m.notes {
 		s.add(m.th.warn.Render("  note: " + sanitize.Clean(n)))
 	}
-	m.addBody(&s)
-	m.addStatus(&s)
 	return s
+}
+
+// activePanel is the panel that has the screen over the menu, if any: the report question, then the pickers.
+func (m Model) activePanel() (panelSpec, bool) {
+	switch {
+	case m.choosingReport:
+		return m.reportChoicePanel(), true
+	case m.picker != nil:
+		return m.pickerPanel(), true
+	case m.forwards != nil:
+		return m.forwardsPanel(), true
+	}
+	return panelSpec{}, false
 }
 
 // addStatus is the line at the bottom: the filter being typed, or the last message.

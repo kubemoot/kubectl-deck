@@ -85,3 +85,14 @@ func TestAnExistingFileWithTheHotkeyPIsRefusedNamingTheKeyAndNeverChanged(t *tes
 		}
 	}
 }
+
+func TestTheReportKeyIsRefusedAsAHotkeyAndNoLetterOrDigitFileChanges(t *testing.T) {
+	if why := hotkeyProblem(keys.Report); !strings.Contains(why, "is not one letter or digit") {
+		t.Fatalf("a symbol was never a valid hotkey, so no settings file can hold %q: %q", keys.Report, why)
+	}
+	for _, k := range "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" {
+		if label := keys.Reserved()[string(k)]; label == "Report" {
+			t.Errorf("%q is a letter or digit and belongs to the Report line", k)
+		}
+	}
+}

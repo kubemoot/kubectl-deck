@@ -346,22 +346,6 @@ func (m Model) addRule(s *screen, clip *clipInfo) {
 	s.add(b.String())
 }
 
-// addHelp is the full help: the repository link first, then the keys, the hotkeys and the repository again.
-func (m Model) addHelp(s *screen) {
-	if m.opts.Repository != "" {
-		y := s.add(m.th.group.Render("Keys") + "   " + m.th.key.Render("o") + m.th.dim.Render(" repo"))
-		x := ansi.StringWidth("Keys   ")
-		s.hit(hit{kind: hitRepo, y: y, x0: x, x1: x + 6, h: 1})
-	} else {
-		s.add(m.th.group.Render("Keys"))
-	}
-	for _, r := range []struct{ key, label string }{{keyBug, "report a bug"}, {keyFeature, "request a feature"}} {
-		y := s.add(m.th.key.Render(r.key) + " " + m.th.dim.Render(r.label))
-		s.hit(hit{kind: hitFooter, y: y, x0: 0, x1: ansi.StringWidth(r.key + " " + r.label), key: r.key})
-	}
-	s.add(strings.Split(strings.TrimRight(m.helpText(), "\n"), "\n")...)
-}
-
 // ruleChar is the character of the rule under the header: a box-drawing line, or a hyphen in plain mode.
 func (m Model) ruleChar() string {
 	if m.opts.Plain {

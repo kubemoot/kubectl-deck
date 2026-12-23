@@ -80,8 +80,8 @@ func TestFOpensAnOverlayOfEveryLiveForwardWithItsHolder(t *testing.T) {
 			t.Errorf("the overlay lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "alpha") {
-		t.Errorf("the overlay replaces the menu:\n%s", out)
+	if !strings.Contains(out, "alpha") || !strings.Contains(out, "╭") {
+		t.Errorf("the panel sits over the menu, which stays visible around it:\n%s", out)
 	}
 }
 
@@ -168,7 +168,7 @@ func TestAControllerWithoutForwardsSaysSo(t *testing.T) {
 	}
 }
 
-func TestFInTheFilterIsTextAndOnTheHelpScreenStillRequestsAFeature(t *testing.T) {
+func TestFInTheFilterIsTextAndOnTheHelpScreenItIsNoLongerAReportKey(t *testing.T) {
 	m, _ := forwardsModel(t)
 	m = pressAll(m, "/", "f")
 	if m.forwards != nil || m.query != "f" {
@@ -176,8 +176,8 @@ func TestFInTheFilterIsTextAndOnTheHelpScreenStillRequestsAFeature(t *testing.T)
 	}
 	m, _ = forwardsModel(t)
 	m = pressAll(m, "?", "f")
-	if m.forwards != nil || m.reporting == nil || m.reporting.kind != ReportFeature {
-		t.Errorf("f on the help screen files a feature request")
+	if m.forwards != nil || m.reporting != nil || !m.help {
+		t.Errorf("f on the help screen does nothing: the report key is !")
 	}
 }
 
@@ -185,7 +185,7 @@ func TestTheOverlayCleansWhatItDraws(t *testing.T) {
 	m, c := forwardsModel(t)
 	c.list.Up[0].Entry = "evil\x1b]52;c;ZXZpbA==\x07"
 	m = pressAll(m, "f")
-	if text := strings.Join(m.forwardsLines(), "\n"); strings.Contains(text, "\x07") || strings.Contains(text, "\x1b]") {
+	if text := viewText(m); strings.Contains(text, "\x07") || strings.Contains(text, "\x1b]") {
 		t.Error("an escape sequence reached the overlay")
 	}
 }

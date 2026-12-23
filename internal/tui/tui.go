@@ -138,6 +138,8 @@ const errorPrefix = "error: "
 // The keys.
 const (
 	keyUp, keyDown = "up", "down"
+	keyPgUp        = "pgup"
+	keyPgDown      = "pgdown"
 	keyEnter       = keys.Enter
 	keyQuit        = keys.Quit
 	keyCtrlC       = "ctrl+c"
@@ -194,6 +196,10 @@ type Model struct {
 	mouseFlip bool
 	asks      []Event
 	reporting *reportAsk
+	// choosingReport is true while the panel that asks bug or feature is open.
+	choosingReport bool
+	// helpTop is the first line of the help the screen shows, when the help is longer than the screen.
+	helpTop int
 	// dismissed is the message the person closed in the modal, so it is shown once.
 	dismissed string
 	armed     bool
@@ -504,21 +510,9 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.help && k != keyCtrlC {
-		m.help = false
 		return m.helpKey(k)
 	}
 	return m.dispatch(k)
-}
-
-// helpKey is a key pressed on the help screen: any key closes it, o also opens the repository and v the releases.
-func (m Model) helpKey(k string) (tea.Model, tea.Cmd) {
-	switch {
-	case k == keyRepo:
-		return m.openRepository()
-	case k == keyReleases && m.opts.Repository != "":
-		return m.openReleases()
-	}
-	return m, nil
 }
 
 // dispatch runs a key on the menu itself.
@@ -530,7 +524,7 @@ func (m Model) dispatch(k string) (tea.Model, tea.Cmd) {
 	case keyEnter:
 		return m.open()
 	case keyHelp:
-		m.help = true
+		m.help, m.helpTop = true, 0
 		return m, nil
 	case keyMarkFav:
 		return m.markFavorite()
@@ -699,8 +693,8 @@ var keyActions = map[string]func(*Model){
 	"home":       func(m *Model) { m.cursor = 0; m.clamp() },
 	"G":          func(m *Model) { m.cursor = len(m.visible()) - 1; m.clamp() },
 	"end":        func(m *Model) { m.cursor = len(m.visible()) - 1; m.clamp() },
-	"pgup":       func(m *Model) { m.move(-m.pageSize()) },
-	"pgdown":     func(m *Model) { m.move(m.pageSize()) },
+	keyPgUp:      func(m *Model) { m.move(-m.pageSize()) },
+	keyPgDown:    func(m *Model) { m.move(m.pageSize()) },
 	"h":          func(m *Model) { m.hide() },
 	"a": func(m *Model) {
 		m.showHidden = !m.showHidden

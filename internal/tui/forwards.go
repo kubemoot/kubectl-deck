@@ -124,7 +124,7 @@ func (m Model) gotForwards(msg forwardsMsg) Model {
 	return m
 }
 
-// forwardsKey handles a key while the overlay has the screen.
+// forwardsKey handles a key while the panel has the screen.
 func (m Model) forwardsKey(k string) (tea.Model, tea.Cmd) {
 	v := *m.forwards
 	m.forwards = &v
@@ -134,14 +134,29 @@ func (m Model) forwardsKey(k string) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case keyEsc, keyForwards, keyQuit:
 		m.forwards = nil
-	case keyUp, "k":
-		v.cursor, v.notice = max(0, v.cursor-1), ""
-	case keyDown, "j":
-		v.cursor, v.notice = clampTo(v.cursor+1, len(v.list.Up)), ""
 	case keyStopForward:
 		return m, m.stopSelected()
+	default:
+		if by, ok := m.panelMove(k, m.forwardsPanel()); ok {
+			v.cursor, v.notice = clampTo(v.cursor+by, len(v.list.Up)), ""
+		}
 	}
 	return m, nil
+}
+
+// panelMove is how far a key moves the selection of the panel: a row, or a page.
+func (m Model) panelMove(k string, p panelSpec) (int, bool) {
+	switch k {
+	case keyUp, "k":
+		return -1, true
+	case keyDown, "j":
+		return 1, true
+	case keyPgUp:
+		return -m.panelPage(p), true
+	case keyPgDown:
+		return m.panelPage(p), true
+	}
+	return 0, false
 }
 
 // stopSelected stops the selected forward, in a command, when this deck holds it, and says why when it does not.
@@ -169,29 +184,29 @@ func notHeldHereText(l ForwardLine) string {
 	return "This forward is held by " + who + ". A deck stops only the forwards it started, so stop it in that terminal."
 }
 
-// forwardsLines draws the overlay in place of the menu.
-func (m Model) forwardsLines() []string {
+// forwardsPanel is the list of forwards as a panel over the menu.
+func (m Model) forwardsPanel() panelSpec {
 	v := m.forwards
-	lines := []string{"", "  " + m.th.title.Render(forwardsTitle), ""}
+	spec := panelSpec{title: forwardsTitle, cursor: v.cursor}
 	if v.loading {
-		lines = append(lines, "  Looking at the forwards...")
+		spec.empty = "Looking at the forwards..."
 	} else if len(v.list.Up) == 0 {
-		lines = append(lines, "  No forward is up.")
+		spec.empty = "No forward is up."
 	}
-	for i, f := range v.list.Up {
-		cursor := "  "
-		if i == v.cursor {
-			cursor = "> "
-		}
-		lines = append(lines, "  "+cursor+m.forwardText(f))
+	for _, f := range v.list.Up {
+		spec.items = append(spec.items, m.forwardText(f))
 	}
 	for _, n := range v.list.Notes {
-		lines = append(lines, "", "  "+m.th.dim.Render(sanitize.Line(n)+"."))
+		spec.bottom = append(spec.bottom, m.th.dim.Render(sanitize.Line(n)+"."))
 	}
 	if v.notice != "" {
-		lines = append(lines, "", "  "+m.th.message(v.notice).Render(v.notice))
+		spec.bottom = append(spec.bottom, m.th.message(v.notice).Render(v.notice))
 	}
-	return append(lines, "", "  "+m.keyLine(keyPair{"↑↓", "Select"}, keyPair{keyStopForward, "Stop (this terminal's only)"}, keyPair{"esc", "Close"}))
+	if len(spec.bottom) > 0 {
+		spec.bottom = append(spec.bottom, "")
+	}
+	spec.bottom = append(spec.bottom, m.keyLine(keyPair{"↑↓ PgUp/PgDn", "Select"}, keyPair{keyStopForward, "Stop (this terminal's only)"}, keyPair{"esc", "Close"}))
+	return spec
 }
 
 // forwardText is one forward on a line: the entry, where it goes, the port, who holds it and since when.

@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/kubemoot/kubectl-deck/internal/keys"
 )
 
 func TestTheHeaderAndTheHelpAreDrawnFromOneKeyTable(t *testing.T) {
@@ -126,5 +128,38 @@ func TestAHeldWarningStaysUntilTheNextKeyWhateverArrivesFirst(t *testing.T) {
 	next, _ = m.Update(checkedMsg{})
 	if next.(Model).message == held {
 		t.Fatal("after a key the line is replaced as usual")
+	}
+}
+
+// docProblems lists what docs/usage.md lacks of one line of the key table: a single character shows as `x` and a named
+// key (Enter, Esc, PgUp) by its name.
+func docProblems(doc string, d keys.Def) []string {
+	var out []string
+	for _, tok := range strings.FieldsFunc(d.Keys, func(r rune) bool { return r == ' ' || r == '/' }) {
+		if tok[0] >= 128 || strings.HasPrefix(tok, "^") {
+			continue // arrows and modifier symbols are named in words
+		}
+		if !strings.Contains(strings.ToLower(doc), strings.ToLower(tok)) {
+			out = append(out, tok)
+		}
+	}
+	if len(d.Press) == 1 && !strings.Contains(doc, "`"+d.Press+"`") {
+		out = append(out, d.Press)
+	}
+	return out
+}
+
+// TestEveryKeyOfTheTableIsInTheUsageDocument keeps docs/usage.md in step with the key table the help is drawn from.
+func TestEveryKeyOfTheTableIsInTheUsageDocument(t *testing.T) {
+	raw, err := os.ReadFile("../../docs/usage.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range keyTable {
+		for _, d := range g.Keys {
+			if missing := docProblems(string(raw), d); len(missing) > 0 {
+				t.Errorf("docs/usage.md lacks %v of the %q line", missing, d.Label)
+			}
+		}
 	}
 }

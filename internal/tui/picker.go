@@ -96,41 +96,38 @@ func (m Model) pickerChoose(vis []int) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// pickerLines draw the picker in place of the menu.
-func (m Model) pickerLines() []string {
+// pickerPanel is the picker as a panel over the menu.
+func (m Model) pickerPanel() panelSpec {
 	p := m.picker
-	lines := []string{"", "  " + m.th.title.Render(sanitize.Clean(p.title)), "  " + m.th.dim.Render("> selected   * current"), ""}
+	spec := panelSpec{title: sanitize.Clean(p.title), top: []string{m.th.dim.Render("> selected   * current")}, cursor: p.cursor}
 	vis := p.visibleItems()
-	for pos, i := range vis {
+	for _, i := range vis {
 		it := p.items[i]
-		mark, cursor := "  ", "  "
+		mark := "  "
 		if it.Current {
 			mark = "* "
 		}
-		if pos == p.cursor {
-			cursor = "> "
-		}
-		line := cursor + mark + sanitize.Line(it.Label)
+		line := mark + sanitize.Line(it.Label)
 		if it.Detail != "" {
 			line += "  " + m.th.dim.Render(sanitize.Line(it.Detail))
 		}
-		lines = append(lines, "  "+line)
+		spec.items = append(spec.items, line)
 	}
 	if len(vis) == 0 {
-		hint := "Nothing matches."
+		spec.empty = "Nothing matches."
 		if p.allowNew && strings.TrimSpace(p.query) != "" {
-			hint = fmt.Sprintf("Nothing matches. Enter makes a new group called %q.", sanitize.Line(strings.TrimSpace(p.query)))
+			spec.empty = fmt.Sprintf("Nothing matches. Enter makes a new group called %q.", sanitize.Line(strings.TrimSpace(p.query)))
 		}
-		lines = append(lines, "    "+hint)
 	}
 	if p.filtering {
 		label := labelFilter
 		if p.allowNew {
 			label = "Filter or new name"
 		}
-		lines = append(lines, "", "  "+m.th.key.Render(label+":")+" "+sanitize.Clean(p.query)+"_")
+		spec.bottom = append(spec.bottom, m.th.key.Render(label+":")+" "+sanitize.Clean(p.query)+"_")
 	}
-	return append(lines, "", "  "+m.keyLine(p.keyPairs()...))
+	spec.bottom = append(spec.bottom, m.keyLine(p.keyPairs()...))
+	return spec
 }
 
 // edit moves the cursor or changes the query.

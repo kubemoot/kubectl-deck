@@ -72,3 +72,14 @@ func TestThePortForwardKeyIsReservedAndNamedInTheTable(t *testing.T) {
 		t.Fatalf("the key %q belongs to %q", PortFwd, got)
 	}
 }
+
+func TestTheReportKeyIsReservedAndIsASymbolNoEntryHotkeyCanBe(t *testing.T) {
+	if got := Reserved()[Report]; got != "Report" {
+		t.Fatalf("! is the Report line: %q", got)
+	}
+	for _, r := range Report {
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			t.Fatalf("the report key %q is a letter or digit, which an existing entry may hold", r)
+		}
+	}
+}
