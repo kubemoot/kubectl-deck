@@ -72,7 +72,7 @@ func (i Inspector) InspectPublic(ctx context.Context, address string) Public {
 	defer func() { _ = conn.Close() }()
 	pub := Public{}
 	if tc, ok := conn.(*tls.Conn); ok {
-		pub.Cert = certOf(tc.ConnectionState(), u.Hostname(), i.now())
+		pub.Cert = certOf(tc.ConnectionState(), u.Hostname(), i.Roots)
 	}
 	out := i.headThenGet(ctx, conn, u, secure)
 	if out.resp == nil {
@@ -104,8 +104,10 @@ func publicURL(address string) *url.URL {
 }
 
 // certOf reads the facts of the certificate a server presented. The handshake did not verify it, so the chain and the name
-// are checked here, against the roots this machine trusts.
-func certOf(state tls.ConnectionState, host string, now time.Time) *Cert {
+// are checked here. Trust is judged at a moment inside the certificate's own validity, so an expired or not-yet-valid
+// certificate is still called untrusted only when its chain does not end in a trusted root: the platform verifiers order
+// those two failures differently, and NotAfter already says when it ends.
+func certOf(state tls.ConnectionState, host string, roots *x509.CertPool) *Cert {
 	if len(state.PeerCertificates) == 0 {
 		return nil
 	}
@@ -115,7 +117,8 @@ func certOf(state tls.ConnectionState, host string, now time.Time) *Cert {
 	for _, mid := range state.PeerCertificates[1:] {
 		pool.AddCert(mid)
 	}
-	if _, err := leaf.Verify(x509.VerifyOptions{Intermediates: pool, CurrentTime: now}); err != nil {
+	at := leaf.NotBefore.Add(leaf.NotAfter.Sub(leaf.NotBefore) / 2)
+	if _, err := leaf.Verify(x509.VerifyOptions{Intermediates: pool, Roots: roots, CurrentTime: at}); err != nil {
 		var unknown x509.UnknownAuthorityError
 		c.Untrusted = errors.As(err, &unknown)
 	}

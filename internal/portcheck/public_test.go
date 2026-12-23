@@ -169,24 +169,44 @@ func selfSigned(t *testing.T, notBefore, notAfter time.Time, names ...string) tl
 func TestInspectPublicSaysWhenTheCertificateEnds(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	for _, c := range []struct {
-		name string
-		end  time.Duration
-	}{{"in six days", 6 * 24 * time.Hour}, {"already", -3 * 24 * time.Hour}} {
-		s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Header().Set(contentTyp, htmlType) }))
-		s.TLS = &tls.Config{Certificates: []tls.Certificate{selfSigned(t, now.Add(-90*24*time.Hour), now.Add(c.end), publicHost)}, MinVersion: tls.VersionTLS12}
-		s.StartTLS()
-		var dialed []string
-		i := publicInspector(serverAddr(s), &dialed)
-		i.Now = func() time.Time { return now }
-		got := i.InspectPublic(context.Background(), publicHTTPS)
-		s.Close()
+		name    string
+		end     time.Duration
+		trusted bool
+	}{
+		{"in six days", 6 * 24 * time.Hour, true}, {"already", -3 * 24 * time.Hour, true},
+		{"already, from an unknown root", -3 * 24 * time.Hour, false},
+	} {
+		cert := selfSigned(t, now.Add(-90*24*time.Hour), now.Add(c.end), publicHost)
+		got := inspectWithCert(t, cert, now, c.trusted)
 		if got.Cert == nil || !got.Cert.NotAfter.Equal(now.Add(c.end).Truncate(time.Second)) || got.Cert.WrongHost || got.Cert.Issuer != "Test Issuer (Test Org)" {
 			t.Errorf("%s: %+v", c.name, got.Cert)
+			continue
 		}
-		if c.end < 0 && got.Cert.Untrusted {
-			t.Errorf("%s: an expired certificate is expired, not untrusted", c.name)
+		if got.Cert.Untrusted == c.trusted {
+			t.Errorf("%s: untrusted is %v, whether or not the certificate has expired", c.name, got.Cert.Untrusted)
 		}
 	}
+}
+
+// inspectWithCert serves a page with the certificate and inspects it at now; trusted puts the certificate in the roots.
+func inspectWithCert(t *testing.T, cert tls.Certificate, now time.Time, trusted bool) Public {
+	t.Helper()
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Header().Set(contentTyp, htmlType) }))
+	s.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	s.StartTLS()
+	defer s.Close()
+	var dialed []string
+	i := publicInspector(serverAddr(s), &dialed)
+	i.Now = func() time.Time { return now }
+	i.Roots = x509.NewCertPool()
+	if trusted {
+		leaf, err := x509.ParseCertificate(cert.Certificate[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		i.Roots.AddCert(leaf)
+	}
+	return i.InspectPublic(context.Background(), publicHTTPS)
 }
 
 func TestInspectPublicRefusesAddressesThatAreNotPublic(t *testing.T) {
