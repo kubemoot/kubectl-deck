@@ -2,15 +2,20 @@ package forward
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 )
@@ -59,7 +64,7 @@ func isController() *bool { b := true; return &b }
 
 // replicaSet is a ReplicaSet controlled by the Deployment with the UID.
 func replicaSet(name string, deployment types.UID) *appsv1.ReplicaSet {
-	return &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: types.UID(name + "-uid"),
+	return &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: types.UID(name + "-uid"), Labels: labelsOf(),
 		OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", UID: deployment, Controller: isController()}}}}
 }
 
@@ -247,5 +252,28 @@ func TestPinnedAnswersWithTheChosenPodAndWhetherItIsNotReady(t *testing.T) {
 	pk, notReady, err := r.pinned(context.Background(), pinnedSpec("deploy/"+appKV, podB, "web"))
 	if err != nil || pk.Pod != podB || pk.Port != 3000 || !notReady {
 		t.Fatalf("%+v %v %v", pk, notReady, err)
+	}
+}
+
+func TestAForbiddenReplicaSetListNamesTheVerbAndResource(t *testing.T) {
+	cs := fleet()
+	cs.PrependReactor("list", "replicasets", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: "replicasets"}, "", errors.New("no"))
+	})
+	_, err := Replicas(context.Background(), cs, ns, "deploy/"+appKV, "", "web")
+	if err == nil || !strings.Contains(err.Error(), "list replicasets") || !strings.Contains(err.Error(), "Forbidden") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestTheReplicaSetListIsNarrowedByTheDeploymentsSelector(t *testing.T) {
+	cs := fleet()
+	var got string
+	cs.PrependReactor("list", "replicasets", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		got = a.(k8stesting.ListAction).GetListRestrictions().Labels.String()
+		return false, nil, nil
+	})
+	if _, err := Replicas(context.Background(), cs, ns, "deploy/"+appKV, "", "web"); err != nil || got != "app=grafana" {
+		t.Fatalf("%q %v", got, err)
 	}
 }

@@ -143,7 +143,7 @@ settings file directly and is out of scope, as above.
 ## Opening a Service, workload or Pod
 
 `kubectl deck open <kind>/<name>` reads the named Service, Deployment, ReplicaSet, StatefulSet, DaemonSet or Pod (`get`), lists the pods of a workload, and then
-forwards as an entry does (`list` EndpointSlices for a Service, `create` on `pods/portforward`); your RBAC decides, and a
+forwards as an entry does (`list` EndpointSlices for a Service, `list` replicasets for a Deployment with `--pod` or `--pick`, `create` on `pods/portforward`); your RBAC decides, and a
 refusal names the verb and the resource. It holds no credential and copies nothing. Once the forward is up, deck looks at the forwarded port before it opens the
 browser. This is a few short connections, all on loopback, within about 2 seconds: one connection that listens for
 about 250 ms for a greeting and then sends one unauthenticated HEAD request (no cookie, no credential, no redirect
