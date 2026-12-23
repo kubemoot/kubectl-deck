@@ -83,6 +83,8 @@ type started struct {
 	cluster string
 	// note says why the forward is not on the usual port; empty when it is.
 	note string
+	// pod is the pod the person chose for this run; empty follows the target to a Ready pod.
+	pod string
 }
 
 // Connection is everything that belongs to one pinned cluster: what a switch of context replaces.
@@ -336,7 +338,7 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 	state, info := s.Locks.Inspect(ctx, key)
 	switch state {
 	case lock.Live:
-		return s.openLink(ctx, c, e, forwardURL(e, info.LocalPort), Opened{Reused: true}, gate)
+		return s.reuseForward(ctx, c, e, info, gate)
 	case lock.NotServing:
 		return Opened{}, errors.New("another deck holds this forward but its port does not answer; it may be starting, try again")
 	}
@@ -358,6 +360,15 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 	res, err := s.openLink(ctx, c, e, forwardURL(e, port), out, gate)
 	res.Warning = joinWarning(res.Warning, warn)
 	return res, err
+}
+
+// reuseForward opens the page of a forward another terminal runs. A pod chosen here cannot be applied to it: that forward
+// is theirs, so the open is refused.
+func (s *Session) reuseForward(ctx context.Context, c Connection, e entry.Entry, info lock.Info, gate Gate) (Opened, error) {
+	if e.Pod != "" {
+		return Opened{}, ErrPodElsewhere
+	}
+	return s.openLink(ctx, c, e, forwardURL(e, info.LocalPort), Opened{Reused: true}, gate)
 }
 
 // joinWarning puts a second warning after the first.
@@ -411,7 +422,7 @@ func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry,
 		return 0, "", err
 	}
 	h, err := c.Forwarder.Start(context.WithoutCancel(ctx), forward.Spec{
-		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port,
+		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Pod: e.Pod,
 	})
 	if err != nil {
 		held.Release()
@@ -431,7 +442,7 @@ func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry,
 	if s.running == nil {
 		s.running = map[string]*started{}
 	}
-	s.running[key.Name()] = &started{handle: h, held: held, cluster: key.Cluster}
+	s.running[key.Name()] = &started{handle: h, held: held, cluster: key.Cluster, pod: e.Pod}
 	s.mu.Unlock()
 	safego.Go(func() { s.pump(h) })
 	return up, warn, nil
