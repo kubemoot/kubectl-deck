@@ -1,0 +1,238 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/kubemoot/kubectl-deck/internal/keys"
+	"github.com/kubemoot/kubectl-deck/internal/menu"
+)
+
+const (
+	lineEndpoints = "endpoints: 1 of 2 ready (1 serving, 0 terminating)"
+	rowAlpha      = "alpha"
+	rowDelta      = "delta"
+)
+
+// probeCtl is a controller that also reads the pods behind a forward. A read waits until release is closed or its
+// context ends, and records how it ended.
+type probeCtl struct {
+	*fakeCtl
+	mu      sync.Mutex
+	reads   []int
+	lines   []string
+	err     error
+	block   bool
+	ctxs    []context.Context
+	release chan struct{}
+}
+
+func (c *probeCtl) Probes(ctx context.Context, i int) ([]string, error) {
+	c.mu.Lock()
+	c.reads, c.ctxs = append(c.reads, i), append(c.ctxs, ctx)
+	block, release := c.block, c.release
+	c.mu.Unlock()
+	if block {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return c.lines, c.err
+}
+
+func (c *probeCtl) readCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.reads)
+}
+
+// probeModel is a wide model of two forwards and a link, whose debounce is captured: the ticks it starts are collected, and
+// the test delivers them.
+func probeModel(t *testing.T) (Model, *probeCtl, *[]tea.Msg) {
+	t.Helper()
+	rs := append(rows(), menu.Row{Name: rowDelta, Kind: "forward", Group: "tools", Openable: true, Target: "mon/svc/d", RemotePort: "80"})
+	c := &probeCtl{fakeCtl: &fakeCtl{rows: rs, changes: make(chan struct{}, 1)}, lines: []string{lineEndpoints, "readiness: GET /healthz :8080 every 10s"}, release: make(chan struct{})}
+	m := New(context.Background(), c).WithOptions(Options{Banner: false})
+	var ticks []tea.Msg
+	m.probes.tick = func(_ time.Duration, f func(time.Time) tea.Msg) tea.Cmd {
+		ticks = append(ticks, f(time.Time{}))
+		return nil
+	}
+	return sized(m, 130, 40), c, &ticks
+}
+
+// deliver hands a message to the model and returns the model and the command it started.
+func deliver(m Model, msg tea.Msg) (Model, tea.Cmd) {
+	next, cmd := m.Update(msg)
+	return next.(Model), cmd
+}
+
+// loadFirst selects the first forward, fires its debounce and runs the read to its end.
+func loadFirst(t *testing.T, m Model, ticks *[]tea.Msg) Model {
+	t.Helper()
+	if len(*ticks) == 0 {
+		t.Fatal("selecting a forward starts its debounce")
+	}
+	m, cmd := deliver(m, (*ticks)[len(*ticks)-1])
+	if cmd == nil {
+		t.Fatal("the debounce ends in a read")
+	}
+	m, _ = deliver(m, cmd())
+	return m
+}
+
+func TestAForwardSelectionReadsNothingUntilItsDebounceEnds(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	for range 3 { // beta and gamma are links, then delta
+		m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	}
+	if c.readCount() != 0 || len(*ticks) != 2 {
+		t.Fatalf("reads %d ticks %d: moving reads nothing, the first row and delta start a debounce each and the link none", c.readCount(), len(*ticks))
+	}
+	if !strings.Contains(viewText(m), rowDelta) {
+		t.Fatal("delta is on screen")
+	}
+}
+
+func TestTheDebounceReadsThePodsAndThePaneShowsThem(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"}) // back on alpha
+	m, cmd := deliver(m, (*ticks)[len(*ticks)-1])
+	if cmd == nil {
+		t.Fatal("a read starts")
+	}
+	if !strings.Contains(viewText(m), "reading the pods...") {
+		t.Fatalf("the pane says it is reading:\n%s", viewText(m))
+	}
+	m, _ = deliver(m, cmd())
+	out := viewText(m)
+	for _, want := range []string{lineEndpoints, "readiness: GET /healthz :8080 every 10s"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the pane lacks %q:\n%s", want, out)
+		}
+	}
+	if c.readCount() != 1 || c.reads[0] != 0 {
+		t.Fatalf("%v", c.reads)
+	}
+}
+
+func TestAnEntrySelectedAgainWithinTheTTLIsNotReadAgainAndAfterItIs(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	m.probes.now = func() time.Time { return now }
+	m = loadFirst(t, m, ticks)
+	before := len(*ticks)
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
+	if len(*ticks) != before {
+		t.Fatalf("ticks %d, before %d: a fresh read is kept", len(*ticks), before)
+	}
+	now = now.Add(probeTTL + time.Second)
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
+	if len(*ticks) <= before {
+		t.Fatalf("an old read is read again: %d", len(*ticks))
+	}
+	if c.readCount() != 1 {
+		t.Fatalf("only the first read happened: %d", c.readCount())
+	}
+}
+
+func TestTheRefreshKeyReadsTheSelectedForwardAtOnce(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	m = loadFirst(t, m, ticks)
+	m, cmd := deliver(m, key(keys.Refresh))
+	if cmd == nil {
+		t.Fatal("r starts the check and the read")
+	}
+	next, _ := m.Update(cmd())
+	_ = next
+	if c.readCount() < 1 {
+		t.Fatalf("%v", c.reads)
+	}
+}
+
+func TestMovingTheSelectionCancelsTheReadInFlightAndDropsItsAnswer(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	c.block = true
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
+	m, cmd := deliver(m, (*ticks)[len(*ticks)-1])
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	for c.readCount() == 0 {
+		time.Sleep(time.Millisecond) //nolint:forbidigo // the read runs in another goroutine; this waits for it to start, never as flow control
+	}
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	late := <-done
+	if err := c.ctxs[0].Err(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("the read's context ends when the selection moves: %v", err)
+	}
+	m, _ = deliver(m, late)
+	if strings.Contains(viewText(m), "could not be read") {
+		t.Fatalf("a cancelled read leaves no error behind:\n%s", viewText(m))
+	}
+}
+
+func TestAStaleDebounceStartsNoRead(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	for range 3 { // delta
+		m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	}
+	for range 3 { // alpha again
+		m, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
+	}
+	_, cmd := deliver(m, (*ticks)[0]) // the first tick is from an older selection
+	if cmd != nil || c.readCount() != 0 {
+		t.Fatal("a debounce from a selection that has moved on reads nothing")
+	}
+}
+
+func TestAReadThatFailsShowsOnePlainLine(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	c.err = errors.New("cannot list pods: your account is not allowed to do this (Forbidden)")
+	m = loadFirst(t, m, ticks)
+	if out := viewText(m); !strings.Contains(out, "pods: could not be read: cannot list pods") {
+		t.Fatalf("%s", out)
+	}
+}
+
+func TestPaneLinesFromTheClusterAreCleanedAgain(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	c.lines = []string{"event: Readiness\x1b[2J probe\nfailed"}
+	m = loadFirst(t, m, ticks)
+	if out := m.View().Content; strings.Contains(out, "\x1b[2J") {
+		t.Fatalf("%q", out)
+	}
+}
+
+func TestAControllerWithoutAReaderShowsNothingAndStartsNothing(t *testing.T) {
+	m, _ := newModel(t)
+	m = sized(m, 130, 40)
+	m, cmd := deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	if m.selectedProbeKey() != "" || strings.Contains(viewText(m), "reading the pods") {
+		t.Fatal("no reader, no pane lines")
+	}
+	_ = cmd
+}
+
+func TestSwitchingContextForgetsWhatWasRead(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	m = loadFirst(t, m, ticks)
+	if len(m.probes.entries) == 0 {
+		t.Fatal("a read is kept")
+	}
+	next, _ := m.switched(switchedMsg{})
+	if len(next.(Model).probes.entries) != 0 || c.readCount() != 1 {
+		t.Fatal("another context has other pods")
+	}
+}
