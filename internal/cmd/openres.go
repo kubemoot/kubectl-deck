@@ -45,7 +45,7 @@ func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Se
 	}
 	built, err := resource.Build(ctx, pin.Client, resource.Request{Ref: ref, Namespace: ns, Port: a.resPort, Path: a.resPath, Identity: pin.Identity, Pod: a.pod, Pick: a.pick})
 	if err != nil {
-		return openPlan{}, false, err
+		return openPlan{}, false, withElsewhere(ctx, pin.Client, err)
 	}
 	if built.Note != "" {
 		_, _ = fmt.Fprintln(errOut, built.Note)
@@ -129,7 +129,9 @@ func (a *app) fallbackToService(ctx context.Context, cmd *cobra.Command, s *sess
 	plan, _, err := a.buildResource(ctx, cmd.ErrOrStderr(), s, m, ref)
 	var missing resource.NotFoundError
 	if errors.As(err, &missing) {
-		return openPlan{}, fmt.Errorf("no entry named %q, and no Service %q in namespace %q", sanitize.Line(name), sanitize.Line(name), sanitize.Line(missing.Namespace))
+		var elsewhere elsewhereError
+		errors.As(err, &elsewhere)
+		return openPlan{}, fmt.Errorf("no entry named %q, and no Service %q in namespace %q%s", sanitize.Line(name), sanitize.Line(name), sanitize.Line(missing.Namespace), elsewhere.hint)
 	}
 	return plan, err
 }
