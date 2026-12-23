@@ -58,6 +58,10 @@ func (l looked) line() string {
 // Otherwise nothing opens, every port is listed with what it answered, and the person passes --port.
 func (a *app) openChoices(ctx context.Context, cmd *cobra.Command, s *session.Session, plan openPlan) error {
 	errOut := cmd.ErrOrStderr()
+	// With no ready pod no port can answer, and blaming the port would send the person the wrong way.
+	if err := s.Unready(ctx, plan.choices.EntryFor(plan.choices.Choices[0])); err != nil {
+		return err
+	}
 	results := a.lookAtAll(ctx, s, plan.choices)
 	chosen := onlyPage(results)
 	if ctx.Err() != nil {

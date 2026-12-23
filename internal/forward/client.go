@@ -53,12 +53,13 @@ func (c *Client) Start(ctx context.Context, spec Spec) (Handle, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	r := &run{
 		c: c, spec: spec, ctx: ctx, cancel: cancel,
-		res:     resolver{client: c.Kubernetes},
-		wake:    make(chan struct{}, 1),
-		updates: make(chan Status, updateBuffer),
-		done:    make(chan struct{}),
-		local:   spec.LocalPort,
-		status:  Status{State: Starting, LocalPort: spec.LocalPort},
+		res:      resolver{client: c.Kubernetes},
+		wake:     make(chan struct{}, 1),
+		updates:  make(chan Status, updateBuffer),
+		rechecks: make(chan struct{}, 1),
+		done:     make(chan struct{}),
+		local:    spec.LocalPort,
+		status:   Status{State: Starting, LocalPort: spec.LocalPort},
 	}
 	safego.Go(r.loop)
 	return r, nil
@@ -79,9 +80,10 @@ type run struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	wake    chan struct{}
-	updates chan Status
-	done    chan struct{}
+	wake     chan struct{}
+	updates  chan Status
+	rechecks chan struct{}
+	done     chan struct{}
 
 	mu         sync.Mutex
 	status     Status
@@ -109,6 +111,16 @@ func (r *run) Status() Status {
 }
 
 func (r *run) Updates() <-chan Status { return r.updates }
+
+// Rechecks delivers a signal each time the pods changed and there is still none Ready to forward to.
+func (r *run) Rechecks() <-chan struct{} { return r.rechecks }
+
+func (r *run) recheck() {
+	select {
+	case r.rechecks <- struct{}{}:
+	default:
+	}
+}
 
 func (r *run) Done() <-chan struct{} { return r.done }
 
@@ -189,6 +201,7 @@ func (r *run) reconcile() {
 	case errors.Is(err, errNoReadyPod):
 		r.stopForward()
 		r.set(Reconnecting, ReasonNoReadyPod)
+		r.recheck()
 	case errors.As(err, &bad):
 		r.stopForward()
 		r.deny(bad.denied)

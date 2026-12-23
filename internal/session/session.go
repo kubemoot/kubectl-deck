@@ -30,6 +30,8 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
 
+const noPodBecameReady = "no pod became ready"
+
 // OpenTimeout is the safety net for a forward that never becomes ready; the normal path ends when the
 // forward reports up or lost.
 const OpenTimeout = 2 * time.Minute
@@ -70,8 +72,12 @@ type Session struct {
 	Terminal string
 	// ClearCopy clears the clipboard when it still holds a credential this deck copied; nil when none is tracked.
 	ClearCopy func(ctx context.Context) bool
+	// OnWait is told what an open waits for, each time that changes; nil when nobody asks.
+	OnWait func(note string)
 
 	mu sync.Mutex
+	// waiting is what the open in progress waits for.
+	waiting string
 	// switched is true once Switch changed the context.
 	switched bool
 	running  map[string]*started
@@ -352,6 +358,10 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 	case lock.NotServing:
 		return Opened{}, errors.New("another deck holds this forward but its port does not answer; it may be starting, try again")
 	}
+	defer s.setWaiting("")
+	if err := s.checkBeforeWaiting(ctx, c, e); err != nil {
+		return Opened{}, err
+	}
 	start, want, busy := s.localPortFor(e)
 	l, err := s.startForward(ctx, c, e, key, start)
 	if err != nil && e.LocalPort == 0 && start != 0 && strings.Contains(err.Error(), forward.ErrPortInUse.Error()) {
@@ -456,8 +466,14 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 		held.Release()
 		return launch{}, err
 	}
-	up, err := awaitUp(ctx, h)
+	up, err := awaitUpLooking(ctx, h, func() { s.lookAgain(ctx, c, e) })
 	if err != nil {
+		var notReady NoReadyPodError
+		if errors.As(err, &notReady) && errors.Is(err, context.DeadlineExceeded) {
+			// The wait's own time is spent, so the last read has a context of its own.
+			notReady.Line = readinessLine(context.WithoutCancel(ctx), c, e)
+			err = notReady
+		}
 		stopStarted(&started{handle: h, held: held})
 		return launch{}, err
 	}
@@ -496,6 +512,18 @@ func (s *Session) record(c Connection, e entry.Entry) lock.Info {
 // awaitUp waits for the forward's state: up returns the port, lost returns its reason. Waiting for a
 // Ready pod is the normal path and goes on until the safety timeout.
 func awaitUp(ctx context.Context, h forward.Handle) (int, error) {
+	return awaitUpLooking(ctx, h, nil)
+}
+
+// rechecker is a forward that says when it looked again for a ready pod and found none.
+type rechecker interface{ Rechecks() <-chan struct{} }
+
+// awaitUpLooking is awaitUp that calls look each time the forward saw the pods change while it waits.
+func awaitUpLooking(ctx context.Context, h forward.Handle, look func()) (int, error) {
+	var rechecks <-chan struct{}
+	if r, ok := h.(rechecker); ok && look != nil {
+		rechecks = r.Rechecks()
+	}
 	ctx, cancel := context.WithTimeout(ctx, OpenTimeout)
 	defer cancel()
 	st := h.Status()
@@ -505,6 +533,8 @@ func awaitUp(ctx context.Context, h forward.Handle) (int, error) {
 	waiting := waitsForPod(st)
 	for {
 		select {
+		case <-rechecks:
+			look()
 		case st := <-h.Updates():
 			waiting = waitsForPod(st)
 			switch {
@@ -529,15 +559,24 @@ func waitsForPod(st forward.Status) bool {
 	return st.State == forward.Reconnecting && st.Reason == forward.ReasonNoReadyPod
 }
 
-// NoReadyPodError is the error of a forward that did not come up while it waited for a Ready pod. Its text is the usual
-// one; the type lets a caller read the cluster's record of why no pod is ready.
-type NoReadyPodError struct{ err error }
+// NoReadyPodError is the error of a forward that did not come up while it waited for a Ready pod. When the wait ran out of
+// time its text says so with the readiness line; else it is the cause's own.
+type NoReadyPodError struct {
+	err error
+	// Line is the readiness line read when the wait ran out of time, or "".
+	Line string
+}
 
 func (e NoReadyPodError) Error() string {
-	if e.err == nil {
+	switch {
+	case e.err == nil:
 		return "the forward did not come up"
+	case !errors.Is(e.err, context.DeadlineExceeded):
+		return e.err.Error()
+	case e.Line == "":
+		return noPodBecameReady
 	}
-	return e.err.Error()
+	return noPodBecameReady + ": " + e.Line
 }
 
 // Unwrap gives the cause, so errors.Is still finds the deadline.

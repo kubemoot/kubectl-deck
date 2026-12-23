@@ -182,6 +182,8 @@ deck never calls a probe endpoint. It only reads what the kubelet and the API se
 
 `kubectl deck open` prints the same cause in one line when it cannot start a forward and no pod is ready, for example `0 of 3 pods ready: Readiness probe failed: HTTP probe failed with statuscode: 503 (event 2m ago)` (see [Commands](commands.md#open-a-service-deployment-replicaset-statefulset-daemonset-or-pod)). With no event, the line gives the first pod's own reason.
 
+Opening a Service looks at its pods first. When the Service's selector matches no pod (scaled to zero, for example), the open fails at once with `0 of 0 pods ready: the Service has no endpoints and no pod matches its selector`. When pods exist and none is ready, deck waits for one, because that can change, and says what it waits for: `waiting for a ready pod: 0 of 2 ready (readiness GET /healthz failing)`. `kubectl deck open` prints that once, when the wait starts; in the menu the status line keeps it up to date. A wait that runs out of time ends with `no pod became ready` and the readiness line. A Service with several ports and no ready pod reports the pods, not the port.
+
 ### Choosing the pod of a forward
 
 A forward to a Service or a workload goes to one Ready pod. To send it to a particular replica, for example the one that misbehaves, select the forward, which must be up in this terminal, and press `R`. A panel over the menu lists the pods behind that Service or workload, ready or not, with each pod's node, restarts, age and IP, and marks the pod the forward uses now. Up and down move, type `/` to filter, Enter restarts this terminal's forward to the chosen pod on the same local port, and Esc cancels.

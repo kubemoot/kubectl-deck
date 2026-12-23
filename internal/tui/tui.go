@@ -125,6 +125,12 @@ type Controller interface {
 	CopyText(ctx context.Context, text string) error
 }
 
+// WaitReporter is the part of a controller that says what an open in progress waits for. A controller without it shows
+// the "opening" line until the open ends.
+type WaitReporter interface {
+	WaitingNote() string
+}
+
 // ErrSavedNotReloaded wraps a failure that came after the file was saved: the edit is in place, only the
 // menu could not be rebuilt from it.
 var ErrSavedNotReloaded = errors.New("the settings file was saved but the menu could not be rebuilt")
@@ -384,7 +390,19 @@ func (m Model) changed() (tea.Model, tea.Cmd) {
 	if say := stateChange(before, m.rows); say != "" && !m.hold {
 		m.message = say
 	}
+	m.showWait()
 	return m, tea.Batch(waitForChange(m.ctl), m.refreshForwards())
+}
+
+// showWait puts what the open in progress waits for on the status line.
+func (m *Model) showWait() {
+	w, ok := m.ctl.(WaitReporter)
+	if !ok || !m.busy {
+		return
+	}
+	if note := w.WaitingNote(); note != "" {
+		m.message = sanitize.Clean(note)
+	}
 }
 
 func doneText(err error) string {

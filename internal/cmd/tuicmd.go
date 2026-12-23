@@ -220,6 +220,9 @@ func (c *controller) Rows() []menu.Row {
 
 func (c *controller) Changes() <-chan struct{} { return c.s.Changes() }
 
+// WaitingNote is what the open in progress waits for.
+func (c *controller) WaitingNote() string { return c.s.WaitingNote() }
+
 func (c *controller) at(i int) (entry.Entry, error) {
 	entries := c.cur().Entries
 	if i < 0 || i >= len(entries) {
