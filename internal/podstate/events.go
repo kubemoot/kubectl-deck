@@ -32,16 +32,21 @@ func (st *State) fillEvents(ctx context.Context, c kubernetes.Interface, namespa
 	for _, r := range reps {
 		names[r.Name] = true
 	}
+	if best := newest(list.Items, names); best != nil {
+		st.Event = &Event{Pod: sanitize.Line(best.InvolvedObject.Name), Message: cut(sanitize.Line(best.Message)), Age: now.Sub(eventTime(best))}
+	}
+}
+
+// newest is the latest Unhealthy event of one of the pods, or nil.
+func newest(events []corev1.Event, pods map[string]bool) *corev1.Event {
 	var best *corev1.Event
-	for i := range list.Items {
-		ev := &list.Items[i]
-		if ev.Reason == reasonUnhealthy && ev.InvolvedObject.Kind == "Pod" && names[ev.InvolvedObject.Name] && (best == nil || eventTime(ev).After(eventTime(best))) {
+	for i := range events {
+		ev := &events[i]
+		if ev.Reason == reasonUnhealthy && ev.InvolvedObject.Kind == "Pod" && pods[ev.InvolvedObject.Name] && (best == nil || eventTime(ev).After(eventTime(best))) {
 			best = ev
 		}
 	}
-	if best != nil {
-		st.Event = &Event{Pod: sanitize.Line(best.InvolvedObject.Name), Message: cut(sanitize.Line(best.Message)), Age: now.Sub(eventTime(best))}
-	}
+	return best
 }
 
 // eventTime is when the event last happened: its series, its last timestamp, its own time, or its creation.

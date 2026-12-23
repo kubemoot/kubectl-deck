@@ -206,6 +206,16 @@ func (e NotFoundError) Error() string {
 	return fmt.Sprintf("%s %s in namespace %s was not found", e.Kind, sanitize.Line(e.Name), sanitize.Line(e.Namespace))
 }
 
+// NotReadyError says the object has no pod that is ready to forward to. Its text is the words of the message; the fields
+// let a caller read the cluster's record of why.
+type NotReadyError struct {
+	Ref       Ref
+	Namespace string
+	text      string
+}
+
+func (e NotReadyError) Error() string { return e.text }
+
 func describe(req Request) string {
 	return fmt.Sprintf("%s %s in namespace %s", req.Ref.Kind, sanitize.Line(req.Ref.Name), sanitize.Line(req.Namespace))
 }
@@ -253,7 +263,8 @@ func fromWorkload(ctx context.Context, client kubernetes.Interface, req Request)
 	}
 	picked := firstReady(pods.Items)
 	if picked == "" && !req.chooses() {
-		return source{}, fmt.Errorf("%s has no ready pod to forward to; check kubectl get pods", describe(req))
+		return source{}, NotReadyError{Ref: req.Ref, Namespace: req.Namespace,
+			text: fmt.Sprintf("%s has no ready pod to forward to; check kubectl get pods", describe(req))}
 	}
 	note := ""
 	if req.Ref.Kind == DaemonSet && !req.chooses() {
@@ -287,7 +298,8 @@ func fromPod(ctx context.Context, client kubernetes.Interface, req Request) (sou
 		return source{}, failure(err, "get", "pods", req)
 	}
 	if !forward.PodReady(pod) {
-		return source{}, fmt.Errorf("%s is not running and ready (phase %s)", describe(req), sanitize.Line(string(pod.Status.Phase)))
+		return source{}, NotReadyError{Ref: req.Ref, Namespace: req.Namespace,
+			text: fmt.Sprintf("%s is not running and ready (phase %s)", describe(req), sanitize.Line(string(pod.Status.Phase)))}
 	}
 	return source{target: Ref{Kind: Pod, Name: pod.Name}.String(), ports: containerPorts(pod.Spec.Containers)}, nil
 }
