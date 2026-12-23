@@ -110,7 +110,7 @@ func (a *app) runStatus(cmd *cobra.Command, name string, o statusOptions) error 
 	if err != nil {
 		return err
 	}
-	defer s.Close()
+	defer a.release(s)
 	target, err := a.statusTargetOf(ctx, s, name)
 	if err != nil {
 		return err
@@ -131,7 +131,7 @@ func (a *app) runStatus(cmd *cobra.Command, name string, o statusOptions) error 
 
 // statusTargetOf reads the argument: a kind/name, else an entry of the menu, else the Service of that name.
 func (a *app) statusTargetOf(ctx context.Context, s *session.Session, name string) (statusTarget, error) {
-	namespace := namespaceOf(*a.flags.Namespace, s.Current().Namespace)
+	namespace := a.namespaceFor(s.Current())
 	if ref, err := entry.ParseRef(name); err == nil {
 		return statusTarget{source: podstate.Source{Namespace: namespace, Target: name}, ref: ref}, nil
 	}

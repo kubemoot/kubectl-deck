@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/kubemoot/kubectl-deck/internal/cluster"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/resource"
@@ -17,6 +18,11 @@ import (
 )
 
 const defaultNamespace = "default"
+
+// namespaceFor is the namespace a command reads: -n, else the context's, else default.
+func (a *app) namespaceFor(pin *cluster.Pinned) string {
+	return namespaceOf(*a.flags.Namespace, pin.Namespace)
+}
 
 // resourceEntry builds the plan for a kind/name argument. found is false when the argument is not one: it has no slash,
 // --favorite is set, an entry has exactly this name (entry names may hold a slash, and the entry wins), or the prefix is
@@ -33,10 +39,7 @@ func (a *app) resourceEntry(ctx context.Context, errOut io.Writer, s *session.Se
 // Service deck already lists opens as its entry; anything else is read from the cluster.
 func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, ref resource.Ref) (openPlan, bool, error) {
 	pin := s.Current()
-	ns := pin.Namespace
-	if ns == "" {
-		ns = defaultNamespace
-	}
+	ns := a.namespaceFor(pin)
 	if ref.Kind == resource.Service {
 		if listed, ok := listedService(m.Entries, ns, ref.Name); ok {
 			a.noteListed(errOut, ref, listed)

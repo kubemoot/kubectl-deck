@@ -58,6 +58,7 @@ func (l looked) line() string {
 // Otherwise nothing opens, every port is listed with what it answered, and the person passes --port.
 func (a *app) openChoices(ctx context.Context, cmd *cobra.Command, s *session.Session, plan openPlan) error {
 	errOut := cmd.ErrOrStderr()
+	held := heldPorts(s, plan.choices) // forwards that were up before the look stay up after it
 	if err := a.awaitPod(ctx, s, plan.choices); err != nil {
 		return err
 	}
@@ -67,7 +68,7 @@ func (a *app) openChoices(ctx context.Context, cmd *cobra.Command, s *session.Se
 		chosen = -1
 	}
 	for i, r := range results {
-		if i != chosen {
+		if i != chosen && !held[i] {
 			s.StopForward(r.e)
 		}
 	}
@@ -86,6 +87,15 @@ func (a *app) openChoices(ctx context.Context, cmd *cobra.Command, s *session.Se
 	pick := results[chosen]
 	_, _ = fmt.Fprintf(errOut, "chose %s: the only port that serves a web page\n", label(pick.port))
 	return a.openLooked(ctx, cmd, s, pick)
+}
+
+// heldPorts says which candidate ports this session forwards already, by position.
+func heldPorts(s *session.Session, plan *resource.Plan) []bool {
+	out := make([]bool, len(plan.Choices))
+	for i, port := range plan.Choices {
+		out[i] = s.Status(plan.EntryFor(port)).State != ""
+	}
+	return out
 }
 
 // awaitPod waits for a ready pod before the ports are looked at, the way a single-port open waits: with none ready no
@@ -125,9 +135,7 @@ func (a *app) openLooked(ctx context.Context, cmd *cobra.Command, s *session.Ses
 	if err != nil {
 		return err
 	}
-	if a.noBrowser {
-		res.URL = ""
-	}
+	a.hideUnopened(&res)
 	reportOpen(errOut, res)
 	if res.Held {
 		return a.holdOpen(ctx, cmd, s, pick.e, false)

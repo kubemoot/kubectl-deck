@@ -17,6 +17,12 @@ func (m Model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if m.forwards != nil {
 		return m.forwardsWheel(msg, at)
 	}
+	if m.prompt != nil {
+		return m, nil
+	}
+	if m.output != nil {
+		return m.outputWheel(msg, at), nil
+	}
 	if m.details != nil {
 		return m.detailsWheel(msg, at), nil
 	}

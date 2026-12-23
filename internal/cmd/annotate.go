@@ -79,16 +79,13 @@ func (a *app) runAnnotate(cmd *cobra.Command, arg, output string) error {
 	if err != nil {
 		return err
 	}
-	defer s.Close()
+	defer a.release(s)
 	m, err := s.Load(ctx)
 	if err != nil {
 		return err
 	}
 	pin := s.Current()
-	ns := pin.Namespace
-	if ns == "" {
-		ns = defaultNamespace
-	}
+	ns := a.namespaceFor(pin)
 	existing, err := serviceAnnotations(ctx, s, ns, ref.Name)
 	if err != nil {
 		return err
@@ -160,8 +157,11 @@ func suggestionFrom(e entry.Entry) annotate.Suggestion {
 func (a *app) lookAtPort(ctx context.Context, s *session.Session, e entry.Entry, declared string) []string {
 	lctx, cancel := context.WithTimeout(ctx, lookLimit)
 	defer cancel()
+	held := s.Status(e).State != ""
 	rep, err := a.lookDeclared(lctx, s, e, declared)
-	s.StopForward(e)
+	if !held {
+		s.StopForward(e)
+	}
 	port := "port " + string(e.RemotePort)
 	if err != nil {
 		return []string{port + " was not checked: " + sanitize.Line(err.Error())}
@@ -172,11 +172,14 @@ func (a *app) lookAtPort(ctx context.Context, s *session.Session, e entry.Entry,
 // lookAtChoices looks at every port the Service has when none is named like a web page, as open does. The port that is the
 // only one serving a page is the suggestion; otherwise none is, and each answer is listed.
 func (a *app) lookAtChoices(ctx context.Context, s *session.Session, plan *resource.Plan) (string, []string) {
+	held := heldPorts(s, plan)
 	results := a.lookAtAll(ctx, s, plan)
 	chosen := onlyPage(results)
 	var notes []string
-	for _, r := range results {
-		s.StopForward(r.e)
+	for i, r := range results {
+		if !held[i] {
+			s.StopForward(r.e)
+		}
 		notes = append(notes, r.line())
 	}
 	if plan.More > 0 {

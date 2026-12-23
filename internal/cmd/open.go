@@ -129,7 +129,7 @@ func (a *app) completeNames(cmd *cobra.Command) []string {
 	if err != nil {
 		return nil
 	}
-	defer s.Close()
+	defer a.release(s)
 	m, err := s.Load(cmd.Context())
 	if err != nil {
 		return nil
@@ -149,8 +149,8 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 	if err != nil {
 		return err
 	}
-	defer s.Close()
-	sayWaitOnce(cmd.ErrOrStderr(), s)
+	defer a.release(s)
+	a.sayWait(cmd.ErrOrStderr(), s)
 	m, err := s.Load(ctx)
 	if err != nil {
 		return err
@@ -171,10 +171,11 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 		return err
 	}
 	errOut := cmd.ErrOrStderr()
-	if a.noBrowser {
-		res.URL = "" // the address was printed in place of the "opened" line
-	}
+	a.hideUnopened(&res)
 	reportOpen(errOut, res)
+	if len(res.Command) > 0 && a.menu != nil {
+		return errors.New("a command entry runs from the menu with Enter, not from the prompt")
+	}
 	if len(res.Command) > 0 {
 		return execx.Foreground(ctx, res.Command, cmd.InOrStdin(), cmd.OutOrStdout(), errOut)
 	}
@@ -182,6 +183,25 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 		return a.holdOpen(ctx, cmd, s, e, plan.stopOnLost)
 	}
 	return nil
+}
+
+// sayWait prints what an open waits for; the menu shows that itself.
+func (a *app) sayWait(w io.Writer, s *session.Session) {
+	if a.menu == nil {
+		sayWaitOnce(w, s)
+	}
+}
+
+// hideUnopened drops the "opened" line with --no-browser: the address was printed in its place. The menu prints no
+// address of its own, so there the line says where the forward answers.
+func (a *app) hideUnopened(res *session.Opened) {
+	switch {
+	case !a.noBrowser:
+	case a.menu != nil && res.URL != "":
+		res.NotOpened, res.Address, res.URL = true, res.URL, ""
+	default:
+		res.URL = ""
+	}
 }
 
 // sayWaitOnce prints what an open waits for when the wait starts.
@@ -325,6 +345,10 @@ func proxiedWords(res session.Opened, sep string) string {
 
 // holdOpen holds the forward, then ends it and, when a termination signal ended the run, says so.
 func (a *app) holdOpen(ctx context.Context, cmd *cobra.Command, s *session.Session, e entry.Entry, stopOnLost bool) error {
+	if a.menu != nil {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "the menu keeps this forward; f lists it")
+		return nil
+	}
 	err := holdForward(ctx, cmd, s, e, stopOnLost)
 	s.Close()
 	a.sayTerminated(cmd.ErrOrStderr())

@@ -63,7 +63,7 @@ func (a *app) runRoutes(cmd *cobra.Command, name, output string) error {
 	if err != nil {
 		return err
 	}
-	defer s.Close()
+	defer a.release(s)
 	m, err := s.Load(ctx)
 	if err != nil {
 		return err
@@ -104,7 +104,7 @@ func (a *app) routedEntry(ctx context.Context, s *session.Session, m *session.Me
 	case ref.Kind != resource.Service:
 		err = fmt.Errorf("routes lists the public routes of a Service; write svc/<name> in place of %s", sanitize.Line(ref.String()))
 	default:
-		e, err = serviceEntry(ctx, s, m, ref.Name)
+		e, err = serviceEntry(ctx, s, m, a.namespaceFor(s.Current()), ref.Name)
 	}
 	if err != nil {
 		return entry.Entry{}, routes.Query{}, err
@@ -118,12 +118,8 @@ func (a *app) routedEntry(ctx context.Context, s *session.Session, m *session.Me
 
 // serviceEntry is the entry deck lists for the Service in the namespace, else one made for it. The Service must exist; one
 // that only cannot be read is still looked for, and routes names what it could not read.
-func serviceEntry(ctx context.Context, s *session.Session, m *session.Menu, name string) (entry.Entry, error) {
+func serviceEntry(ctx context.Context, s *session.Session, m *session.Menu, ns, name string) (entry.Entry, error) {
 	pin := s.Current()
-	ns := pin.Namespace
-	if ns == "" {
-		ns = defaultNamespace
-	}
 	if listed, ok := listedService(m.Entries, ns, name); ok {
 		return listed, nil
 	}

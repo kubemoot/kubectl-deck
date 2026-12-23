@@ -223,6 +223,12 @@ type Model struct {
 	forwards *forwardsView
 	// details is the panel of the selected entry's details, or nil.
 	details *detailsView
+	// prompt is the command line being typed and output the panel of the last command's output, or nil; history holds the
+	// lines run in this run.
+	prompt     *promptView
+	output     *outputView
+	history    []string
+	commandSeq int
 	// mouseFlip says the person turned the mouse on or off with m: it inverts Options.Mouse.
 	mouseFlip bool
 	asks      []Event
@@ -389,6 +395,12 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.details != nil {
 		return m.detailsKey(msg.String())
 	}
+	if m.prompt != nil {
+		return m.promptKey(msg)
+	}
+	if m.output != nil {
+		return m.outputKey(msg.String())
+	}
 	if m.filtering && !m.busy && !m.help && !m.pendingDel {
 		return m.filterKey(msg)
 	}
@@ -416,6 +428,8 @@ func (m Model) refreshed(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.forwardsRead(msg)
 	case replicaMsg:
 		return msg.apply(m)
+	case commandMsg:
+		return m.gotCommand(msg), nil
 	case commandDoneMsg:
 		m.busy = false
 		m.message = doneText(msg.err)
@@ -634,6 +648,10 @@ func (m Model) dispatchEntry(k string) (tea.Model, tea.Cmd) {
 		return m.toggleMouse()
 	case keyCredential:
 		return m.openCredential()
+	case keys.Command:
+		return m.openPrompt()
+	case keys.Annotate:
+		return m.annotateSelected()
 	case keyRefresh:
 		m.message = "checking the links..."
 		return m, tea.Batch(m.checkCmd(), m.reloadProbes())
