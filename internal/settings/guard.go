@@ -62,7 +62,7 @@ func (s *Server) hostOK(host string) bool {
 	s.mu.Lock()
 	port := s.port
 	s.mu.Unlock()
-	return port > 0 && host == loopback.SettingsHost(port)
+	return port > 0 && loopback.HostIn(host, port, loopback.HostV4)
 }
 
 func (s *Server) hostGuard(h http.HandlerFunc) http.Handler {

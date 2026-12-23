@@ -107,6 +107,17 @@ func TestAnEntryThatAsksForTheProxyStartsItAndOpensPlainHTTP(t *testing.T) {
 	}
 }
 
+func TestTheProxyIsToldTheHostLabelOfItsForward(t *testing.T) {
+	r := newProxyRig(t)
+	r.proxyUp(4005)
+	if _, err := r.s.Open(context.Background(), tlsEntry(entry.ViaProxy)); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.px.starts[0].Label; got != "grafana" {
+		t.Fatalf("the proxy answers to the names of this forward: label %q", got)
+	}
+}
+
 func TestTheLockRecordSaysItIsAProxyAndAnotherTerminalOpensItAsPlainHTTP(t *testing.T) {
 	r := newProxyRig(t)
 	l, err := loopback.Listen(0) // what the proxy listens on, so that another deck finds it answering

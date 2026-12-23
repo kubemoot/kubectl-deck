@@ -39,7 +39,7 @@ func newUpstream(ctx context.Context, c kubernetes.Interface, spec forward.Spec)
 	if ref, err := entry.ParseRef(spec.Target); err == nil && ref.Kind == entry.ResService && spec.Pod == "" {
 		u.service = ref.Name
 	}
-	if !segment(spec.Namespace) || !segment(u.service) && u.service != "" || !segment(string(spec.RemotePort)) {
+	if !segment(spec.Namespace) || (!segment(u.service) && u.service != "") || !segment(string(spec.RemotePort)) {
 		return nil, errNoSegment
 	}
 	if u.service != "" {
