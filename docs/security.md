@@ -162,6 +162,18 @@ and closes the connection when it has the status line and headers; a server that
 off at the cap, and one that drips bytes is cut off at the 2 second bound. What deck prints is one line with control
 characters removed, cut short, and never raw binary: a binary reply is described by its size.
 
+## The service proxy listener
+
+When the cluster refuses a port-forward, or you ask for `--via proxy`, deck opens one more listener: an HTTP server on `127.0.0.1` and `::1` only (the same loopback helper that opens every other listener), on the entry's stable local port and under the same lock as a forward. It reverse-proxies to `/api/v1/namespaces/<namespace>/services/<scheme>:<name>:<port>/proxy/` (or `pods/<name>:<port>/proxy/`) with the transport of your kubeconfig, so every request runs as you and your RBAC decides.
+
+- **Host check.** Any other program on the machine, or a web page that points a name at `127.0.0.1`, can reach a loopback port. The listener answers 403 to every request whose `Host` is not `localhost`, `127.0.0.1`, `[::1]` or a single label under `.localhost`, with this listener's port. A name such as `evil.localhost.attacker.com` or `x.localhost:1` on another port is refused. One function (`loopback.OwnHost`) makes this check.
+- **Paths.** A request path with a `..` segment, plain or encoded, is refused with 400, so a request cannot climb out of the object's proxy path.
+- **Headers.** `Authorization`, `Proxy-Authorization`, `Impersonate-*` and `X-Remote-*` headers from the browser are dropped before the request leaves, so a page cannot ask the API server to act as someone else. deck adds no header, and never logs request headers, tokens or addresses with user information. Credentials move as they do for a forward, through the clipboard.
+- **Responses.** `Location` and cookie `Path` values that carry the API prefix are rewritten to the local address; an error from the API server is replaced by a short fixed text.
+- **Access it needs.** `get` on `services/proxy` or `pods/proxy`, and `create` on `selfsubjectaccessreviews` to decide the fallback. Both are checked by the cluster, not by deck. A `POST` through the proxy needs `create` on the same subresource.
+
+The proxy stops when the deck that started it stops, and closes its listeners and open connections then.
+
 ## The link check
 
 When the menu opens, and when you press `r`, deck checks each link entry once, so its dot can show whether it answers.
