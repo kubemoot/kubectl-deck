@@ -13,31 +13,75 @@ import (
 // helpWheelLines is how many lines one notch of the wheel scrolls the help.
 const helpWheelLines = 3
 
-// The two lines that open the help: how to scroll and close it, and what the repository keys open.
+// The two lines that open the help: how to scroll and close it, and what the repository keys open. Their text starts in
+// helpColumn, under each other.
 const (
-	helpScrollText = "   ↑↓ j/k PgUp/PgDn g/G or the wheel scroll it; ? esc q close it"
+	helpColumn     = 7
+	helpScrollText = "↑↓ j/k PgUp/PgDn g/G Home/End or the wheel scroll it; ? esc q close it"
 	helpRepoText   = "o opens the deck repository on GitHub"
 	helpReleases   = ", v its releases"
 )
 
-// helpAll is every line of the help, and where the repository link sits among them (-1 without one).
-func (m Model) helpAll() (lines []string, linkLine, linkX0, linkX1 int) {
-	lines = []string{m.th.group.Render("Help") + m.th.dim.Render(helpScrollText)}
-	linkLine = -1
-	if m.opts.Repository != "" {
-		linkLine, linkX0 = len(lines), ansi.StringWidth("Keys   ")
-		linkX1 = linkX0 + ansi.StringWidth(helpRepoText)
-		lines = append(lines, m.th.group.Render("Keys")+"   "+m.th.key.Render("o")+m.th.dim.Render(helpRepoText[1:]+helpReleases))
-	} else {
-		lines = append(lines, m.th.group.Render("Keys"))
+// linkSeg is the part of one help line that opens the repository when it is clicked.
+type linkSeg struct{ line, x0, x1 int }
+
+// helpLead is a help label padded to the column the text starts in.
+func (m Model) helpLead(label string) string {
+	return m.th.group.Render(label) + strings.Repeat(" ", max(helpColumn-ansi.StringWidth(label), 1))
+}
+
+// helpAll is every line of the help, wrapped to the width, and the parts of it that open the repository.
+func (m Model) helpAll() (lines []string, links []linkSeg) {
+	for _, l := range hangLines(m.helpLead("Help"), helpScrollText, m.width) {
+		lines = append(lines, dimAfter(m, l, helpColumn))
 	}
-	return append(lines, strings.Split(strings.TrimRight(m.helpText(), "\n"), "\n")...), linkLine, linkX0, linkX1
+	if m.opts.Repository == "" {
+		lines = append(lines, m.th.group.Render("Keys"))
+	} else {
+		keysLines, segs := m.repoKeyLines()
+		for _, g := range segs {
+			links = append(links, linkSeg{len(lines) + g.line, g.x0, g.x1})
+		}
+		lines = append(lines, keysLines...)
+	}
+	return append(lines, strings.Split(strings.TrimRight(m.helpText(), "\n"), "\n")...), links
+}
+
+// dimAfter dims what follows the first col columns of a line whose lead is already styled.
+func dimAfter(m Model, line string, col int) string {
+	return ansi.Truncate(line, col, "") + m.th.dim.Render(ansi.TruncateLeft(line, col, ""))
+}
+
+// repoKeyLines is the Keys line, wrapped, and the columns of each wrapped line that the link covers: the words that say
+// what o opens.
+func (m Model) repoKeyLines() ([]string, []linkSeg) {
+	text := helpRepoText + helpReleases
+	wrapped := hangLines(strings.Repeat(" ", helpColumn), text, m.width)
+	var lines []string
+	var segs []linkSeg
+	left := len([]rune(helpRepoText))
+	for i, l := range wrapped {
+		body := strings.TrimLeft(l, " ")
+		n := min(len([]rune(body)), left)
+		if left > 0 {
+			segs = append(segs, linkSeg{i, helpColumn, helpColumn + n})
+		}
+		left -= n + 1
+		lead := strings.Repeat(" ", helpColumn)
+		if i == 0 {
+			lead = m.helpLead("Keys")
+			lines = append(lines, lead+m.th.key.Render("o")+m.th.dim.Render(body[1:]))
+			continue
+		}
+		lines = append(lines, lead+m.th.dim.Render(body))
+	}
+	return lines, segs
 }
 
 // helpRows is how many help lines the screen shows at once, and how many lines the help has. Without a known height
 // everything shows. The rows are one less than fit when the help is longer, because the last line is the position hint.
 func (m Model) helpRows() (rows, total int) {
-	all, _, _, _ := m.helpAll()
+	all, _ := m.helpAll()
 	total = len(all)
 	if m.height <= 0 {
 		return total, total
@@ -57,21 +101,17 @@ func (m Model) linesBelowHelp() int {
 	return 1 + min(len(m.messageLines()), maxStatusLines)
 }
 
-// scrollHelp moves the help by delta lines and stops at its ends.
-func (m *Model) scrollHelp(delta int) {
-	rows, total := m.helpRows()
-	m.helpTop = max(0, min(m.helpTop+delta, total-rows))
-}
-
 // addHelp draws the window of the help that fits, the position hint under it when it does not all fit, and the
 // repository link's click target.
 func (m Model) addHelp(s *screen) {
-	all, linkLine, x0, x1 := m.helpAll()
+	all, links := m.helpAll()
 	rows, total := m.helpRows()
 	top := max(0, min(m.helpTop, total-rows))
 	y := s.add(all[top : top+rows]...)
-	if linkLine >= top && linkLine < top+rows {
-		s.hit(hit{kind: hitRepo, y: y + linkLine - top, x0: x0, x1: x1, h: 1})
+	for _, g := range links {
+		if g.line >= top && g.line < top+rows {
+			s.hit(hit{kind: hitRepo, y: y + g.line - top, x0: g.x0, x1: g.x1, h: 1})
+		}
 	}
 	if rows < total {
 		s.add(m.th.dim.Render(scrollHint("lines", top+1, top+rows, total, top+rows < total)))
@@ -101,36 +141,28 @@ func (m Model) helpKey(k string) (tea.Model, tea.Cmd) {
 // helpScrollKey scrolls the help by the key: a line, a page (the rows less one), or to an end.
 func (m *Model) helpScrollKey(k string) {
 	rows, total := m.helpRows()
-	switch k {
-	case keyUp, "k":
-		m.scrollHelp(-1)
-	case keyDown, "j":
-		m.scrollHelp(1)
-	case keyPgUp:
-		m.scrollHelp(-max(rows-1, 1))
-	case keyPgDown:
-		m.scrollHelp(max(rows-1, 1))
-	case "g", "home":
-		m.helpTop = 0
-	case "G", "end":
-		m.helpTop = max(0, total-rows)
+	if to, ok := scrollKey(k, m.helpTop, total-rows, rows-1); ok {
+		m.helpTop = to
 	}
 }
 
-// helpText lists the keys, the hotkeys of the entries that have one, and the repository.
+// helpText lists the keys, the dots, the hotkeys of the entries that have one, and the repository, every line wrapped
+// to the width with a hanging indent under its description.
 func (m Model) helpText() string {
 	var b strings.Builder
 	b.WriteString(m.keyHelp())
 	b.WriteString("\n")
 	b.WriteString("\n" + m.th.group.Render("Dots") + "\n")
 	for _, l := range legend {
-		fmt.Fprintf(&b, "  %s  %s\n", m.legendDot(l.glyph), l.words)
+		b.WriteString(hang("  "+m.legendDot(l.glyph)+"  ", l.words, m.width) + "\n")
 	}
 	if hot := m.hotkeyLines(); len(hot) > 0 {
 		b.WriteString("\n" + m.th.group.Render("Hotkeys") + "\n" + strings.Join(hot, "\n") + "\n")
 	}
 	if m.opts.Repository != "" {
-		fmt.Fprintf(&b, "\n%s\n  %s   o opens it in the browser, v opens its releases\n", m.th.group.Render("Repository"), sanitize.Clean(m.opts.Repository))
+		b.WriteString("\n" + m.th.group.Render("Repository") + "\n")
+		b.WriteString(hang("  ", sanitize.Clean(m.opts.Repository), m.width) + "\n")
+		b.WriteString(hang("  ", "o opens it in the browser, v opens its releases", m.width) + "\n")
 	}
 	return b.String()
 }
@@ -139,7 +171,7 @@ func (m Model) hotkeyLines() []string {
 	var out []string
 	for _, r := range m.rows {
 		if r.Hotkey != "" {
-			out = append(out, fmt.Sprintf("  %-16s opens %s", r.Hotkey, r.Name))
+			out = append(out, hang(fmt.Sprintf("  %-16s ", r.Hotkey), "opens "+r.Name, m.width))
 		}
 	}
 	return out

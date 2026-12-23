@@ -68,7 +68,7 @@ func (m Model) pickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			p.filtering = true
 			break
 		}
-		p.edit(msg, len(vis))
+		p.edit(msg, len(vis), m.panelPage(m.pickerPanel()))
 	}
 	if m.picker != nil {
 		m.picker.cursor = clampTo(m.picker.cursor, len(m.picker.visibleItems()))
@@ -130,21 +130,21 @@ func (m Model) pickerPanel() panelSpec {
 	return spec
 }
 
-// edit moves the cursor or changes the query.
-func (p *picker) edit(msg tea.KeyPressMsg, shown int) {
-	switch k := msg.String(); k {
-	case keyUp, "ctrl+p":
-		p.cursor = max(0, p.cursor-1)
-	case keyDown, "ctrl+n":
-		p.cursor = min(shown-1, p.cursor+1)
-	case "k", "j":
-		if p.filtering {
-			p.typeText(msg)
-		} else if k == "k" {
-			p.cursor = max(0, p.cursor-1)
-		} else {
-			p.cursor = min(shown-1, p.cursor+1)
+// edit moves the cursor or changes the query. While the filter takes text the letters are text, so only the keys that
+// are not characters (arrows, page keys, Home, End) scroll; otherwise j, k, g and G scroll as well.
+func (p *picker) edit(msg tea.KeyPressMsg, shown, page int) {
+	k := msg.String()
+	if !p.filtering || len([]rune(k)) > 1 {
+		if to, ok := scrollKey(k, p.cursor, shown-1, page); ok {
+			p.cursor = to
+			return
 		}
+	}
+	switch k {
+	case "ctrl+p":
+		p.cursor = max(0, p.cursor-1)
+	case "ctrl+n":
+		p.cursor = max(0, min(shown-1, p.cursor+1))
 	case "backspace":
 		if r := []rune(p.query); len(r) > 0 {
 			p.query = string(r[:len(r)-1])

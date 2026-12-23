@@ -256,3 +256,22 @@ func TestEscOrFCloseTheForwardsPanelAndTheMenuIsWholeAgain(t *testing.T) {
 		}
 	}
 }
+
+func TestAPanelNeverExceedsTheTerminalHeightAndKeepsItsTitleAndKeys(t *testing.T) {
+	for _, size := range [][2]int{{30, 12}, {30, 8}, {80, 10}, {100, 24}} {
+		m, _ := manyForwards(t, 40, size[1])
+		m = sized(m, size[0], size[1])
+		m = pressAll(m, "f")
+		box := m.panelBox(m.forwardsPanel())
+		if len(box) > size[1] {
+			t.Errorf("%dx%d: the box is %d lines", size[0], size[1], len(box))
+		}
+		out := ansi.Strip(strings.Join(box, "\n"))
+		if !strings.Contains(out, "Forwards that are") || !strings.Contains(flat(out), "Close") {
+			t.Errorf("%dx%d: the title or the key line was cut:\n%s", size[0], size[1], out)
+		}
+		if got := len(strings.Split(strings.TrimRight(viewText(m), "\n"), "\n")); got > size[1] {
+			t.Errorf("%dx%d: the screen is %d lines", size[0], size[1], got)
+		}
+	}
+}

@@ -182,3 +182,20 @@ func TestAFilterThatMatchesNothingKeepsTheShortLine(t *testing.T) {
 		t.Fatalf("%s", out)
 	}
 }
+
+func TestBangIsTextInAPickersFilterAndNothingInAPickerOrTheForwardsPanel(t *testing.T) {
+	m, _ := contextModel(t)
+	m, _ = press(m, "x", "!")
+	if m.choosingReport || m.picker == nil || m.picker.query != "" {
+		t.Fatalf("! in a picker does nothing: %+v", m.picker)
+	}
+	m, _ = press(m, "/", "!")
+	if m.choosingReport || m.picker.query != "!" {
+		t.Fatalf("! in a picker's filter is text: %q", m.picker.query)
+	}
+	f, _ := forwardsModel(t)
+	f = pressAll(f, "f", "!")
+	if f.choosingReport || f.forwards == nil {
+		t.Fatal("! in the forwards panel does nothing and leaves it open")
+	}
+}

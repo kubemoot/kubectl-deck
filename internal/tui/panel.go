@@ -78,7 +78,7 @@ func (m Model) layoutPanel(p panelSpec) panelLayout {
 	if len(p.bottom) > 0 {
 		l.tail = append([]string{""}, wrapAll(p.bottom, inner)...)
 	}
-	l.room = m.panelRoom(l, len(p.items))
+	l.head, l.tail, l.room = m.fitHeight(l.head, l.tail, len(p.items))
 	return l
 }
 
@@ -91,15 +91,29 @@ func wrapAll(lines []string, w int) []string {
 	return out
 }
 
-// panelRoom is how many list lines fit: all of them when the height is unknown.
-func (m Model) panelRoom(l panelLayout, n int) int {
-	if n == 0 {
-		return 0
+// fitHeight keeps the box within the terminal: the rows left for the list once the head and the tail are placed (all
+// of them when the height is unknown), with the head and the tail cut when they leave the list fewer than
+// panelMinItems rows. The margin goes first; then the head loses lines from its end, then the tail from its start, so
+// the title and the key line stay.
+func (m Model) fitHeight(head, tail []string, items int) (h, t []string, room int) {
+	if items == 0 {
+		return head, tail, 0
 	}
 	if m.height <= 0 {
-		return 1 << 20
+		return head, tail, 1 << 20
 	}
-	return max(m.height-2-2*panelMargin-len(l.head)-len(l.tail), panelMinItems)
+	avail := m.height - 2 - 2*panelMargin
+	if avail-len(head)-len(tail) < panelMinItems {
+		avail = m.height - 2
+	}
+	keep := max(avail-panelMinItems, 2)
+	for len(head)+len(tail) > keep && len(head) > 1 {
+		head = head[:len(head)-1]
+	}
+	for len(head)+len(tail) > keep && len(tail) > 1 {
+		tail = tail[1:]
+	}
+	return head, tail, max(avail-len(head)-len(tail), 1)
 }
 
 // panelPage is the items a page key moves by: what fits, less one for the hint line.

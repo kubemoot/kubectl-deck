@@ -38,12 +38,8 @@ func (m Model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 func (m Model) helpClick(msg tea.MouseMsg, at tea.Mouse) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.MouseWheelMsg:
-		switch at.Button {
-		case tea.MouseWheelUp:
-			m.scrollHelp(-helpWheelLines)
-		case tea.MouseWheelDown:
-			m.scrollHelp(helpWheelLines)
-		}
+		rows, total := m.helpRows()
+		m.helpTop = scrollWheel(at.Button, m.helpTop, total-rows, helpWheelLines)
 	case tea.MouseClickMsg:
 		if at.Button != tea.MouseLeft {
 			return m, nil
@@ -118,9 +114,8 @@ func (m Model) forwardsWheel(msg tea.MouseMsg, at tea.Mouse) (tea.Model, tea.Cmd
 	if _, ok := msg.(tea.MouseWheelMsg); !ok || m.busy {
 		return m, nil
 	}
-	by := map[tea.MouseButton]int{tea.MouseWheelUp: -1, tea.MouseWheelDown: 1}[at.Button]
 	v := *m.forwards
-	v.cursor, v.notice = clampTo(v.cursor+by, len(v.list.Up)), ""
+	v.cursor, v.notice = scrollWheel(at.Button, v.cursor, len(v.list.Up)-1, 1), ""
 	m.forwards = &v
 	return m, nil
 }

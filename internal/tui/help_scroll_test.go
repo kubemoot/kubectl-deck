@@ -162,7 +162,22 @@ func TestTheHelpListsTheReportKeyAndItsFirstLineSaysHowToScroll(t *testing.T) {
 	if !strings.Contains(out, "!              report a bug or request a feature") {
 		t.Fatalf("the key table's line for !:\n%s", out)
 	}
-	if !strings.Contains(out, "Help   ↑↓ j/k PgUp/PgDn g/G or the wheel scroll it; ? esc q close it") {
+	if !strings.Contains(out, "Help   ↑↓ j/k PgUp/PgDn g/G Home/End or the wheel scroll it; ? esc q close it") {
 		t.Fatalf("the first line:\n%s", out)
+	}
+}
+
+func TestAClickOnTheHeaderHelpHintClosesTheHelpAndOtherHeaderHintsDoNothing(t *testing.T) {
+	m := helpScrollModel(t, 40)
+	m, _ = press(m, "?")
+	ctx := hitOf(t, m, hitFooter, func(h hit) bool { return h.key == keyContext })
+	next, _ := m.Update(tea.MouseClickMsg{X: ctx.x0, Y: ctx.y, Button: tea.MouseLeft})
+	if !next.(Model).help {
+		t.Fatal("the Context line has no key on the help screen")
+	}
+	hint := hitOf(t, m, hitFooter, func(h hit) bool { return h.key == keyHelp })
+	next, _ = m.Update(tea.MouseClickMsg{X: hint.x0, Y: hint.y, Button: tea.MouseLeft})
+	if next.(Model).help {
+		t.Fatal("the ? hint closes the help")
 	}
 }

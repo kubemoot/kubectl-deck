@@ -380,7 +380,7 @@ func TestTheHeaderHintsAndTheHelpComeFromOneKeyTable(t *testing.T) {
 	}
 	for _, g := range keyTable {
 		for _, k := range g.Keys {
-			if !strings.Contains(help, k.Desc) {
+			if !strings.Contains(flat(help), k.Desc) {
 				t.Errorf("%s is in the key table and not in the help", k.Label)
 			}
 		}

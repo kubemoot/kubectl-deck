@@ -25,7 +25,7 @@ func TestXOpensAPickerOfContextsWithTheirClusterUserAndNamespaceAndTheCurrentOne
 	m, _ := contextModel(t)
 	m, _ = press(m, "x")
 	out := viewText(m)
-	for _, want := range []string{"Switch context", "kubeconfig is not changed", "prod", "homelab", "cluster lab-k8s-1, user me", "namespace apps", "↑↓ j/k Select   Enter Switch   / Filter   Esc Cancel", "> selected   * current"} {
+	for _, want := range []string{"Switch context", "kubeconfig is not changed", "prod", "homelab", "cluster lab-k8s-1, user me", "namespace apps", "↑↓ j/k Select   PgUp/PgDn g/G Home/End Scroll   Enter Switch   / Filter   Esc Cancel", "> selected   * current"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the picker lacks %q:\n%s", want, out)
 		}
