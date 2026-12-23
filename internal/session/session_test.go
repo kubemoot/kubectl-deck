@@ -570,11 +570,11 @@ func TestReloadRecomputesThePageWarnings(t *testing.T) {
 	}
 }
 
-func TestAnEntryWithNoLoginSaysSoAndCopiesNothing(t *testing.T) {
+func TestAnEntryThatAsksForALoginAndHasNoneSaysSoAndCopiesNothing(t *testing.T) {
 	r := newRig(t)
 	for _, e := range []entry.Entry{
-		{Name: "x", Kind: entry.KindURL, URL: "https://a.example"},
-		{Name: "y", Kind: entry.KindURL, URL: "https://a.example", Credential: &entry.Credential{Source: entry.CredNone}},
+		{Name: "x", Kind: entry.KindURL, URL: "https://a.example", LoginHint: "a login form"},
+		{Name: "y", Kind: entry.KindURL, URL: "https://a.example", LoginHint: "a login form", Credential: &entry.Credential{Source: entry.CredNone}},
 	} {
 		got, err := r.s.Open(context.Background(), e)
 		if err != nil || got.Hint != "no login is configured, so nothing was copied" || !got.NoLogin {
