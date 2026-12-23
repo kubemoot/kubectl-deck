@@ -128,6 +128,11 @@ func cleanNames(in []string) []string {
 	return out
 }
 
+// NoForward says why the forward of a link entry is not there: a plain address has no Service behind it.
+func NoForward(name string) string {
+	return name + " is a link, not a Service, so there is no forward; open svc/<name> to forward to a Service"
+}
+
 // Rows builds rows for entries; status looks up the forward state of an entry by name.
 func Rows(es []entry.Entry, status func(entry.Entry) forward.Status) []Row {
 	rows := make([]Row, len(es))

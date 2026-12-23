@@ -291,6 +291,8 @@ type Opened struct {
 	// ViaNote says in a plain sentence that the page is served through the service proxy and why, when it is by
 	// fallback (the cluster refused the port-forward) or another terminal's forward was used in place of the way asked.
 	ViaNote string
+	// Proxied is true when the page is served through the Kubernetes API's service proxy, however that was chosen.
+	Proxied bool
 }
 
 // dropNoLogin forgets the "no login" line: it is noise when nothing was opened to sign in to.
@@ -341,7 +343,7 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 	key := forwardKey(c.Pin.Identity, e)
 	if st := s.runningFor(key); st != nil {
 		now := st.handle.Status()
-		return s.openLink(ctx, c, e, forwardURLVia(e, now.LocalPort, now.Via), Opened{Held: true}, gate)
+		return s.openLink(ctx, c, e, forwardURLVia(e, now.LocalPort, now.Via), Opened{Held: true, Proxied: now.Via == entry.ViaProxy}, gate)
 	}
 	state, info := s.Locks.Inspect(ctx, key)
 	switch state {
@@ -360,7 +362,7 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 	if err != nil {
 		return Opened{}, err
 	}
-	out := Opened{Held: true, ViaNote: l.note}
+	out := Opened{Held: true, ViaNote: l.note, Proxied: l.via == entry.ViaProxy}
 	if busy {
 		out.PortNote = s.explainBusy(ctx, want, l.port)
 		s.setNote(key, out.PortNote)
@@ -376,7 +378,7 @@ func (s *Session) reuseForward(ctx context.Context, c Connection, e entry.Entry,
 	if e.Pod != "" {
 		return Opened{}, ErrPodElsewhere
 	}
-	return s.openLink(ctx, c, e, forwardURLVia(e, info.LocalPort, info.Via), Opened{Reused: true, ViaNote: reuseNote(e, info)}, gate)
+	return s.openLink(ctx, c, e, forwardURLVia(e, info.LocalPort, info.Via), Opened{Reused: true, ViaNote: reuseNote(e, info), Proxied: info.Via == entry.ViaProxy}, gate)
 }
 
 // joinWarning puts a second warning after the first.

@@ -324,7 +324,7 @@ func (c *controller) Reload(context.Context) error { return c.reload() }
 func (a *app) settingsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "settings",
-		Short: "Edit the settings in your browser, or show, check or edit the settings file",
+		Short: "Edit the settings in your browser, or validate, edit or print the path of the file",
 		Long: `With no subcommand, start a local settings page and open it in your browser. It edits the pages, entries,
 overrides, banner and mouse settings of the settings file with forms, and checks every change the way "settings
 validate" does. The settings file is JSON, holds entries that cannot be annotated in the cluster and overrides of

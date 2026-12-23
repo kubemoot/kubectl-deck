@@ -828,6 +828,10 @@ func (m Model) openRowAs(i int, forward bool) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if forward && m.rows[i].Kind == kindURL {
+		m.message = menu.NoForward(sanitize.Clean(m.rows[i].Name))
+		return m, nil
+	}
 	forward = forward && m.rows[i].Kind == kindForward
 	m.busy = true
 	m.message = "opening " + m.rows[i].Name + "..."
@@ -952,7 +956,7 @@ func (m Model) copyAddress() (tea.Model, tea.Cmd) {
 	}
 	addr := m.rows[i].Address
 	if addr == "" {
-		m.message = "this entry has no address to copy yet"
+		m.message = noAddress(m.rows[i])
 		return m, nil
 	}
 	if err := m.ctl.CopyText(m.ctx, addr); err != nil {
@@ -961,6 +965,14 @@ func (m Model) copyAddress() (tea.Model, tea.Cmd) {
 	}
 	m.message = "copied the address " + addr + " (not the credential)"
 	return m, nil
+}
+
+// noAddress says why y copied nothing: an idle forward has an address once it is open.
+func noAddress(r menu.Row) string {
+	if r.Kind == kindForward {
+		return "open it first (enter); then y copies its address"
+	}
+	return "this entry has no address to copy"
 }
 
 // chooseGroup opens the picker of groups for the selected entry: choosing one moves the entry there, last in the group.

@@ -13,6 +13,9 @@ import (
 // kindForward is the kind of a row that is a port-forward.
 const kindForward = "forward"
 
+// kindURL is the kind of a row that is a link.
+const kindURL = "url"
+
 // The state dots, one per row. Each is a narrow glyph of the Geometric Shapes block (one cell wide in every terminal,
 // which a test checks), and each has its own shape, so the state does not depend on the color alone.
 const (

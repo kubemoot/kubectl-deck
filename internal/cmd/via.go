@@ -35,9 +35,12 @@ func (a *app) applyVia(plan *openPlan) error {
 	return nil
 }
 
+// throughProxyWords is how every line says a page goes through the service proxy.
+const throughProxyWords = "through the service proxy"
+
 // throughProxy says in a report line that the look went through the service proxy, so its response time is the
 // API server's and not the application's alone.
 func throughProxy(r portcheck.Report) portcheck.Report {
-	r.Line += ", through the service proxy"
+	r.Line += ", " + throughProxyWords
 	return r
 }
