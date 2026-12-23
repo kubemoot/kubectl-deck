@@ -63,6 +63,7 @@ Each row starts with a dot for its state:
 | Dot | Meaning |
 |-----|---------|
 | `●` | answering: a forward is up, or a link answered |
+| `◉` | up in another terminal: a deck there holds the forward; `enter` opens its address |
 | `○` | not checked, or idle, or disabled |
 | `◌` | a forward is starting (the dot turns while it starts) |
 | `◍` | no answer: a forward is lost, or a link did not answer |

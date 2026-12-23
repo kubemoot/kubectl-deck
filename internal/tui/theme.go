@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/kubemoot/kubectl-deck/internal/banner"
+	"github.com/kubemoot/kubectl-deck/internal/menu"
 
 	"charm.land/lipgloss/v2"
 )
@@ -121,7 +122,7 @@ func (t theme) kind(kind string) lipgloss.Style {
 // state styles the state badge of a row: up is green, a failure red, anything on its way amber.
 func (t theme) state(status string) lipgloss.Style {
 	switch status {
-	case "up":
+	case "up", menu.StatusElsewhere:
 		return t.up
 	case "error", "failed", "down":
 		return t.down

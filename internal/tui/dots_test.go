@@ -39,8 +39,8 @@ func TestEveryStateHasItsOwnGlyph(t *testing.T) {
 		}
 		seen[l.glyph] = l.words
 	}
-	if len(seen) != 6 {
-		t.Fatalf("six distinct dots: %v", seen)
+	if len(seen) != 7 {
+		t.Fatalf("seven distinct dots: %v", seen)
 	}
 }
 

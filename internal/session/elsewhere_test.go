@@ -1,0 +1,29 @@
+package session
+
+import (
+	"context"
+	"net"
+	"testing"
+
+	"github.com/kubemoot/kubectl-deck/internal/lock"
+)
+
+func TestAForwardAnotherDeckHoldsIsUpElsewhere(t *testing.T) {
+	r := newRig(t)
+	if r.s.HeldElsewhere(context.Background())(fwdEntry()) {
+		t.Fatal("no forward is up")
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	held, err := r.s.Locks.Acquire(forwardKey(identity, fwdEntry()), lock.Info{PID: 4312, LocalPort: l.Addr().(*net.TCPAddr).Port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	if !r.s.HeldElsewhere(context.Background())(fwdEntry()) {
+		t.Fatal("another deck holds it")
+	}
+}

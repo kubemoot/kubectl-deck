@@ -25,6 +25,7 @@ const (
 	dotUntrusted = "◐" // a link answers, but its certificate is not trusted on this machine
 	dotWarn      = "▲" // a link answered 4xx or 5xx
 	dotStarting  = "◌" // a forward is starting; the spinner's still frame
+	dotElsewhere = "◉" // a forward is up, held by a deck in another terminal
 )
 
 // spinFrames are the frames of the dot of a forward that is starting; the first is the still picture. All are narrow
@@ -43,6 +44,7 @@ type legendEntry struct{ glyph, words string }
 // legend lists every dot with its words, in the order the help screen shows them.
 var legend = []legendEntry{
 	{dotUp, wordAnswering},
+	{dotElsewhere, menu.StatusElsewhere},
 	{dotIdle, "not checked, or idle"},
 	{dotStarting, "starting (the dot turns)"},
 	{dotNoAnswer, wordNoAnswer},
@@ -72,6 +74,8 @@ func (m Model) forwardDot(status string) dotInfo {
 	switch status {
 	case "up":
 		return dotInfo{dotUp, wordAnswering, m.th.up}
+	case menu.StatusElsewhere:
+		return dotInfo{dotElsewhere, menu.StatusElsewhere, m.th.up}
 	case "starting", "reconnecting":
 		if m.opts.NoMotion {
 			return dotInfo{dotStarting, status, m.th.warn} // a still dot: nothing turns
