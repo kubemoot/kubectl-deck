@@ -188,6 +188,7 @@ const (
 	keyForward     = keys.PortFwd
 	keyDuplicate   = keys.Duplicate
 	keyMouse       = keys.Mouse
+	keyDetails     = keys.Details
 )
 
 type openedMsg struct {
@@ -220,6 +221,8 @@ type Model struct {
 	picker *picker
 	// forwards is the overlay of every live forward, or nil.
 	forwards *forwardsView
+	// details is the panel of the selected entry's details, or nil.
+	details *detailsView
 	// mouseFlip says the person turned the mouse on or off with m: it inverts Options.Mouse.
 	mouseFlip bool
 	asks      []Event
@@ -382,6 +385,9 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.forwards != nil {
 		return m.forwardsKey(msg.String())
+	}
+	if m.details != nil {
+		return m.detailsKey(msg.String())
 	}
 	if m.filtering && !m.busy && !m.help && !m.pendingDel {
 		return m.filterKey(msg)
@@ -605,6 +611,8 @@ func (m Model) dispatchAct(k string) (tea.Model, tea.Cmd) {
 		return m.openSettings()
 	case keyForwards:
 		return m.openForwards()
+	case keyDetails:
+		return m.openDetails()
 	case keyReplica:
 		return m.chooseReplica()
 	case keyContext:

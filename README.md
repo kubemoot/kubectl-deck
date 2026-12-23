@@ -113,6 +113,10 @@ page, deck opens that in place of the forward. A route from the cluster is check
 `kubectl deck list -o wide` show each route and why a page may not load: pods not ready, a route its Gateway did not accept,
 a certificate that ends soon, a login wall in front. See [how deck finds dashboards](docs/discovery.md#public-routes-to-a-service).
 
+On a narrow terminal, a status line under the list says whether the selected forward's pods are ready, and Space opens a
+panel with its details. `f` lists every forward that is up, and `s` there stops one, in this terminal or, after a
+question, in another.
+
 Other commands: `kubectl deck list` (an aligned table, `-o wide` for more, `-o name` for scripts), `kubectl deck open grafana`,
 `kubectl deck open svc/myservice -n foo` (any Service, workload or Pod),
 `kubectl deck routes svc/grafana -n monitoring` (the public routes to a Service),

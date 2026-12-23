@@ -7,7 +7,8 @@ import (
 // mouse handles a mouse message. A click on a tab opens the page; a click on a row selects it, and a click on the
 // selected row opens it; a click on a footer hint presses its key; the wheel moves the selection; the pointer over a
 // row highlights it. Keyboard behavior is unchanged, and nothing here runs while a command, the help or a delete
-// question has the screen. The forwards panel takes the wheel and nothing else.
+// question has the screen. The forwards and
+// details panels take the wheel and nothing else.
 func (m Model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if !m.mouseOn() || m.mouseBlocked() {
 		return m, nil
@@ -15,6 +16,9 @@ func (m Model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	at := msg.Mouse()
 	if m.forwards != nil {
 		return m.forwardsWheel(msg, at)
+	}
+	if m.details != nil {
+		return m.detailsWheel(msg, at), nil
 	}
 	if m.help {
 		return m.helpClick(msg, at)

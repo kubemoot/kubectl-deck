@@ -14,11 +14,11 @@ import (
 func TestTheControllerReadsThePodsOfAForwardRowForThePane(t *testing.T) {
 	c := probeSession(t, unreadyAPI(true), apiForward())
 	var reader tui.ProbeReader = c
-	lines, err := reader.Probes(context.Background(), 0, c.Rows()[0])
+	report, err := reader.Probes(context.Background(), 0, c.Rows()[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := strings.Join(lines, "\n")
+	got := strings.Join(report.Lines, "\n")
 	for _, want := range []string{"pods: 0 of 1 ready", "pod api-1: started unknown, not ready", "readiness: none", probeMessage} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lacks %q in:\n%s", want, got)

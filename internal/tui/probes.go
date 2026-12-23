@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,14 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
+// PodReport is what was read of the pods of one forward.
+type PodReport struct {
+	// Headline is the readiness in one line, for the status line of a narrow screen.
+	Headline string
+	// Lines are the detail pane's lines.
+	Lines []string
+}
+
 // ProbeReader is the part of a controller that reads why the pods behind a forward are or are not ready, for the detail
 // pane. A controller without it shows nothing there. Probes returns the lines to show, plain text; the pane cleans them
 // again before it draws them.
@@ -21,7 +30,7 @@ type ProbeReader interface {
 	// Probes reads the pods of the forward of the row at index i, which the text UI saw as row want. It returns ErrRowMoved
 	// when the row at i is no longer that entry (the list was reordered in between), so another entry's state is never
 	// shown. It must stop when ctx is cancelled: the selection moved.
-	Probes(ctx context.Context, i int, want menu.Row) ([]string, error)
+	Probes(ctx context.Context, i int, want menu.Row) (PodReport, error)
 }
 
 // ErrRowMoved says the row the pane meant to read is no longer at its index.
@@ -43,10 +52,11 @@ const (
 
 // probeEntry is what was read for one row.
 type probeEntry struct {
-	lines   []string
-	err     string
-	at      time.Time
-	loading bool
+	lines    []string
+	headline string
+	err      string
+	at       time.Time
+	loading  bool
 }
 
 // probeView is the text UI's reads of pod state: one entry per forward row, the read in flight, and the count that makes a
@@ -77,18 +87,18 @@ func (msg probeTickMsg) apply(m Model) (tea.Model, tea.Cmd) { return m.probeTick
 
 // probeLoadedMsg delivers a read. Both probe messages are handled with the pod chooser's, through replicaMsg.
 type probeLoadedMsg struct {
-	seq   int
-	key   string
-	lines []string
-	err   error
+	seq    int
+	key    string
+	report PodReport
+	err    error
 }
 
 func (msg probeLoadedMsg) apply(m Model) (tea.Model, tea.Cmd) { return m.probesLoaded(msg) }
 
 // selectedProbeKey names the selected row for the cache, or "" when the row is not a forward or the controller cannot read
-// pod state, or the screen has no detail pane.
+// pod state. A screen with no detail pane reads too, for its status line and the details panel.
 func (m Model) selectedProbeKey() string {
-	if _, ok := m.ctl.(ProbeReader); !ok || m.probes == nil || !m.split() {
+	if _, ok := m.ctl.(ProbeReader); !ok || m.probes == nil {
 		return ""
 	}
 	i := m.current()
@@ -169,8 +179,8 @@ func (m Model) readProbes(key string) tea.Cmd {
 	seq := pv.seq
 	return tea.Cmd(safego.Cmd(func() tea.Msg {
 		defer cancel()
-		lines, err := pr.Probes(ctx, i, want)
-		return probeLoadedMsg{seq: seq, key: key, lines: lines, err: err}
+		report, err := pr.Probes(ctx, i, want)
+		return probeLoadedMsg{seq: seq, key: key, report: report, err: err}
 	}, func(err error) tea.Msg {
 		cancel()
 		return probeLoadedMsg{seq: seq, key: key, err: err}
@@ -192,13 +202,45 @@ func (m Model) probesLoaded(msg probeLoadedMsg) (tea.Model, tea.Cmd) {
 		m.probes.shown = ""
 		return m, nil
 	}
-	e.loading, e.at, e.lines, e.err = false, m.probes.now(), msg.lines, ""
+	e.loading, e.at, e.err = false, m.probes.now(), ""
+	e.lines, e.headline = msg.report.Lines, msg.report.Headline
 	if msg.err != nil {
-		e.lines, e.err = nil, sanitize.Line(msg.err.Error())
+		e.lines, e.headline, e.err = nil, "", sanitize.Line(msg.err.Error())
 	}
 	// The pane refreshes itself: when what it shows is as old as the TTL and the entry is still selected, it is read again.
 	pv, seq := m.probes, msg.seq
 	return m, pv.tick(probeTTL, func(time.Time) tea.Msg { return probeTickMsg{seq: seq, key: msg.key} })
+}
+
+const (
+	podsUnread  = "pods: could not be read: "
+	podsReading = "reading the pods..."
+)
+
+// statusOfRow is the one line under the list of a screen with no detail pane, for a forward: the readiness and the number
+// of public routes, cut to the width. It is "" for any other row.
+func (m Model) statusOfRow(r menu.Row) string {
+	key := m.selectedProbeKey()
+	if key == "" {
+		return ""
+	}
+	head := podsReading
+	if e := m.probes.entries[key]; e != nil {
+		switch {
+		case e.err != "":
+			head = podsUnread + e.err
+		case e.headline != "":
+			head = sanitize.Line(e.headline)
+		}
+	}
+	return trim(head+", "+routeCount(len(r.Routes)), max(m.width, 1))
+}
+
+func routeCount(n int) string {
+	if n == 1 {
+		return "1 route"
+	}
+	return strconv.Itoa(n) + " routes"
 }
 
 // probeLines is the pane's lines for the selected row: what was read, the wait for a read, or why there is none. They are
@@ -214,11 +256,11 @@ func (m Model) probeLines(w int) []string {
 	case e == nil:
 		return nil
 	case e.err != "":
-		text = []string{"pods: could not be read: " + e.err}
+		text = []string{podsUnread + e.err}
 	case len(e.lines) > 0:
 		text = e.lines
 	case e.loading:
-		text = []string{"reading the pods..."}
+		text = []string{podsReading}
 	default:
 		return nil
 	}

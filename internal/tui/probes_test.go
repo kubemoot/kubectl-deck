@@ -24,17 +24,19 @@ const (
 // context ends, and records how it ended.
 type probeCtl struct {
 	*fakeCtl
-	mu      sync.Mutex
-	reads   []int
-	lines   []string
-	err     error
-	block   bool
-	ctxs    []context.Context
-	release chan struct{}
-	waits   []time.Duration
+	mu    sync.Mutex
+	reads []int
+	lines []string
+	// headline is the readiness line of the status line.
+	headline string
+	err      error
+	block    bool
+	ctxs     []context.Context
+	release  chan struct{}
+	waits    []time.Duration
 }
 
-func (c *probeCtl) Probes(ctx context.Context, i int, _ menu.Row) ([]string, error) {
+func (c *probeCtl) Probes(ctx context.Context, i int, _ menu.Row) (PodReport, error) {
 	c.mu.Lock()
 	c.reads, c.ctxs = append(c.reads, i), append(c.ctxs, ctx)
 	block, release := c.block, c.release
@@ -43,10 +45,10 @@ func (c *probeCtl) Probes(ctx context.Context, i int, _ menu.Row) ([]string, err
 		select {
 		case <-release:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return PodReport{}, ctx.Err()
 		}
 	}
-	return c.lines, c.err
+	return PodReport{Headline: c.headline, Lines: c.lines}, c.err
 }
 
 func (c *probeCtl) readCount() int {
@@ -63,12 +65,17 @@ func probeModel(t *testing.T) (Model, *probeCtl, *[]tea.Msg) {
 	c := &probeCtl{fakeCtl: &fakeCtl{rows: rs, changes: make(chan struct{}, 1)}, lines: []string{lineEndpoints, "readiness: GET /healthz :8080 every 10s"}, release: make(chan struct{})}
 	m := New(context.Background(), c).WithOptions(Options{Banner: false})
 	var ticks []tea.Msg
+	captureTicks(m, c, &ticks)
+	return sized(m, 130, 40), c, &ticks
+}
+
+// captureTicks collects the ticks the model starts, so the test delivers them.
+func captureTicks(m Model, c *probeCtl, ticks *[]tea.Msg) {
 	m.probes.tick = func(d time.Duration, f func(time.Time) tea.Msg) tea.Cmd {
 		c.waits = append(c.waits, d)
-		ticks = append(ticks, f(time.Time{}))
+		*ticks = append(*ticks, f(time.Time{}))
 		return nil
 	}
-	return sized(m, 130, 40), c, &ticks
 }
 
 // deliver hands a message to the model and returns the model and the command it started.
@@ -238,20 +245,19 @@ func TestSwitchingContextForgetsWhatWasRead(t *testing.T) {
 	}
 }
 
-func TestANarrowScreenHasNoPaneAndReadsNothingUntilItIsWideEnough(t *testing.T) {
+func TestANarrowScreenHasNoPaneAndReadsTheSelectedForwardForItsStatusLine(t *testing.T) {
 	m, c, ticks := probeModel(t)
 	*ticks = nil
 	m = sized(m, splitMinWidth-1, 40)
 	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
 	m, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
-	if len(*ticks) != 0 || c.readCount() != 0 {
-		t.Fatalf("a narrow screen reads nothing: %d ticks", len(*ticks))
-	}
-	m = sized(m, splitMinWidth, 40)
 	if len(*ticks) == 0 {
-		t.Fatal("widening the screen starts the debounce of the selected forward")
+		t.Fatal("a narrow screen starts the debounce of the selected forward")
 	}
-	_ = m
+	m = loadFirst(t, m, ticks)
+	if out := viewText(m); c.readCount() != 1 || strings.Contains(out, lineEndpoints) {
+		t.Fatalf("reads %d, and no pane:\n%s", c.readCount(), out)
+	}
 }
 
 func TestTheReadStartsAgainWhenItsStateExpiresWhileTheEntryStaysSelected(t *testing.T) {
@@ -298,7 +304,9 @@ func TestSelectingAFreshEntryAgainSchedulesItsExpiryForTheRestOfTheTTL(t *testin
 // movingCtl answers every read with ErrRowMoved, as a controller does when the list was reordered after the debounce.
 type movingCtl struct{ *probeCtl }
 
-func (c movingCtl) Probes(context.Context, int, menu.Row) ([]string, error) { return nil, ErrRowMoved }
+func (c movingCtl) Probes(context.Context, int, menu.Row) (PodReport, error) {
+	return PodReport{}, ErrRowMoved
+}
 
 func TestARowThatMovedPaintsNothingAndIsLookedAtAgain(t *testing.T) {
 	m, c, ticks := probeModel(t)
