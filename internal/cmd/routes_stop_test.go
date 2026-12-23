@@ -2,40 +2,50 @@ package cmd
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/kubemoot/kubectl-deck/internal/cluster"
+	k8sruntime "k8s.io/apimachinery/pkg/runtime"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/routes"
 )
 
-// blockingBook is a book whose first probe waits until its context ends, and tells the test when it started and how it ended.
-type blockingBook struct {
+// blockingLook is an inspector whose first connection waits until its context ends, and tells the test when it started and
+// how it ended; the connections after it answer as a page.
+type blockingLook struct {
 	started chan struct{}
 	ended   chan error
 	sent    atomic.Int32
+	page    string
 }
 
-func newBlockingBook() *blockingBook {
-	return &blockingBook{started: make(chan struct{}, 4), ended: make(chan error, 4)}
+func newBlockingBook(t *testing.T) *blockingLook {
+	return &blockingLook{started: make(chan struct{}, 4), ended: make(chan error, 4), page: pageServer(t)}
 }
 
-func (b *blockingBook) bookFor(pin *cluster.Pinned) *routes.Book {
-	base := routeBookOf(answered())(pin)
-	return routes.NewBook(base.Dynamic(), nil, func(ctx context.Context, _ string) portcheck.Public {
+func (b *blockingLook) inspector() portcheck.Inspector {
+	return portcheck.Inspector{Dial: func(ctx context.Context, _ string) (net.Conn, error) {
 		if b.sent.Add(1) > 1 {
-			return answered()
+			var d net.Dialer
+			return d.DialContext(ctx, "tcp", b.page)
 		}
 		b.started <- struct{}{}
 		<-ctx.Done()
 		b.ended <- ctx.Err()
-		return silent()
-	})
+		return nil, ctx.Err()
+	}}
 }
 
-func (b *blockingBook) waitStarted(t *testing.T) {
+func (b *blockingLook) waitStarted(t *testing.T) {
 	t.Helper()
 	select {
 	case <-b.started:
@@ -44,7 +54,7 @@ func (b *blockingBook) waitStarted(t *testing.T) {
 	}
 }
 
-func (b *blockingBook) waitEnded(t *testing.T) {
+func (b *blockingLook) waitEnded(t *testing.T) {
 	t.Helper()
 	select {
 	case err := <-b.ended:
@@ -57,9 +67,9 @@ func (b *blockingBook) waitEnded(t *testing.T) {
 }
 
 func TestStoppingTheRoutesEndsTheRunThatIsInFlight(t *testing.T) {
-	b := newBlockingBook()
-	c := routeControllerWith(t, answered(), true)
-	c.bookFor = b.bookFor
+	b := newBlockingBook(t)
+	c := routeControllerWith(t, answered(t), true)
+	c.bookFor, c.public = routeBookOf, b.inspector()
 	c.startRoutes(context.Background())
 	b.waitStarted(t)
 	c.stopRoutes()
@@ -68,9 +78,9 @@ func TestStoppingTheRoutesEndsTheRunThatIsInFlight(t *testing.T) {
 }
 
 func TestAResetOfTheChecksEndsTheRunBeforeIt(t *testing.T) {
-	b := newBlockingBook()
-	c := routeControllerWith(t, answered(), true)
-	c.bookFor = b.bookFor
+	b := newBlockingBook(t)
+	c := routeControllerWith(t, answered(t), true)
+	c.bookFor, c.public = routeBookOf, b.inspector()
 	c.startRoutes(context.Background())
 	b.waitStarted(t)
 	c.Check(context.Background())
@@ -78,5 +88,46 @@ func TestAResetOfTheChecksEndsTheRunBeforeIt(t *testing.T) {
 	waitRoutes(t, c)
 	if row := grafanaRow(t, c); row.Public != publicURL {
 		t.Fatalf("the new run answered: %+v", row)
+	}
+}
+
+func TestRoutesAreLookedAtNoMoreThanMaxChecksEntriesAtOnce(t *testing.T) {
+	var objs []k8sruntime.Object
+	var entries []entry.Entry
+	for i := 0; i < 3*routes.MaxChecks; i++ {
+		name := fmt.Sprintf("svc%d", i)
+		objs = append(objs, httpRouteObject("mon", name, name+".example.com"))
+		entries = append(entries, entry.Entry{Name: name, Kind: entry.KindForward, Namespace: "mon", Target: "svc/" + name, RemotePort: "http"})
+	}
+	var running, peak atomic.Int32
+	release := make(chan struct{})
+	look := portcheck.Inspector{Dial: func(context.Context, string) (net.Conn, error) {
+		n := running.Add(1)
+		raisePeak(&peak, n)
+		<-release
+		running.Add(-1)
+		return nil, errors.New("no such host")
+	}}
+	book := routes.NewBook(dynamicfake.NewSimpleDynamicClientWithCustomListKinds(k8sruntime.NewScheme(), listKinds, objs...), fake.NewSimpleClientset())
+	c := routeControllerWith(t, look, true)
+	done := make(chan struct{})
+	go func() { c.checkRoutes(context.Background(), book, entries, nil); close(done) }()
+	for running.Load() < int32(routes.MaxChecks) {
+		runtime.Gosched()
+	}
+	close(release)
+	<-done
+	if peak.Load() != int32(routes.MaxChecks) {
+		t.Fatalf("peak %d, want %d", peak.Load(), routes.MaxChecks)
+	}
+}
+
+// raisePeak keeps the highest value seen.
+func raisePeak(peak *atomic.Int32, n int32) {
+	for {
+		p := peak.Load()
+		if n <= p || peak.CompareAndSwap(p, n) {
+			return
+		}
 	}
 }

@@ -73,6 +73,8 @@ type app struct {
 	inspect func(ctx context.Context, address, declared string) portcheck.Report
 	// routeBook builds the book of public routes of a cluster; tests replace it.
 	routeBook func(pin *cluster.Pinned) *routes.Book
+	// publicInspect looks at the address of a public route; the zero value is the real look, and tests give it a connection.
+	publicInspect portcheck.Inspector
 	// forward is --forward of open: the forward even when a public route answers.
 	forward bool
 	// openTUI runs the text UI; tests replace it.

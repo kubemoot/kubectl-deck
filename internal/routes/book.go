@@ -7,20 +7,16 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/kubemoot/kubectl-deck/internal/safego"
+	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 )
 
-// MaxChecks is how many entries are looked at at once.
+// MaxChecks is how many entries the caller looks at at once.
 const MaxChecks = 6
 
 // Job is one entry to find the routes of: Key is how the caller looks the result up again.
 type Job struct {
 	Key   string
 	Query Query
-	// Probe says whether a request may be sent to the address of a route. It is the caller's link-check rule: deck sends
-	// a request only to loopback addresses and the person's own links, never to a host a cluster object names, unless the
-	// settings say all. Nil allows none, so a route is found and shown but never looked at.
-	Probe func(address string) bool
 }
 
 // Book finds and checks the routes of many entries, keeps what it found for the run, and tells the caller as each result
@@ -29,7 +25,6 @@ type Job struct {
 type Book struct {
 	dynamic dynamic.Interface
 	client  kubernetes.Interface
-	probe   Probe
 
 	mu     sync.Mutex
 	finder *Finder
@@ -37,9 +32,9 @@ type Book struct {
 	gen    int
 }
 
-// NewBook returns a Book that reads the cluster through the clients and looks at routes with probe (nil: the real look).
-func NewBook(dyn dynamic.Interface, client kubernetes.Interface, probe Probe) *Book {
-	return &Book{dynamic: dyn, client: client, probe: probe, finder: NewFinder(dyn, client), found: map[string]Found{}}
+// NewBook returns a Book that reads the cluster through the clients.
+func NewBook(dyn dynamic.Interface, client kubernetes.Interface) *Book {
+	return &Book{dynamic: dyn, client: client, finder: NewFinder(dyn, client), found: map[string]Found{}}
 }
 
 // Reset forgets what the run found and the lists it read, so the next Run reads the cluster again.
@@ -63,38 +58,56 @@ func (b *Book) Lookup(key string) (Found, bool) {
 	return f, ok
 }
 
-// Run finds and checks the routes of every job, at most MaxChecks entries at a time, and returns when all are done or the
-// context ends. notify is called each time a result changes; it may be nil, and it is called without a lock held.
-func (b *Book) Run(ctx context.Context, jobs []Job, notify func()) {
-	b.mu.Lock()
-	finder, gen := b.finder, b.gen
-	b.mu.Unlock()
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, MaxChecks)
-	for _, j := range jobs {
-		wg.Add(1)
-		safego.Go(func() {
-			defer wg.Done()
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			b.one(ctx, finder, gen, j, notify)
-		})
-	}
-	wg.Wait()
+// Run is one pass over the entries: it finds their routes and takes the judged results of the look at each. It belongs to the
+// Book that began it, and what it delivers after the Book was reset is dropped.
+type Run struct {
+	book   *Book
+	finder *Finder
+	gen    int
+
+	mu     sync.Mutex
+	routes map[string][]Result
 }
 
-// one finds the routes of a job and checks them one after the other, keeping each result as it comes.
-func (b *Book) one(ctx context.Context, finder *Finder, gen int, j Job, notify func()) {
-	results := finder.Find(ctx, j.Query)
-	checker := Checker{Probe: b.probe, Finder: finder}
-	b.set(gen, j.Key, Found{Results: results, Done: len(results) == 0}, notify)
-	for i := range results {
-		if ctx.Err() != nil {
-			return
-		}
-		results[i] = checker.Check(ctx, results[i].Route, j.Probe != nil && j.Probe(results[i].URL))
-		b.set(gen, j.Key, Found{Results: results, Done: i == len(results)-1}, notify)
+// Begin starts a pass over the cluster as it is now.
+func (b *Book) Begin() *Run {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return &Run{book: b, finder: b.finder, gen: b.gen, routes: map[string][]Result{}}
+}
+
+// Find reads the routes of the job from the cluster and keeps them, not yet looked at; notify is called as for Settle. It
+// returns them for the caller to look at.
+func (r *Run) Find(ctx context.Context, j Job, notify func()) []Route {
+	results := r.finder.Find(ctx, j.Query)
+	r.mu.Lock()
+	r.routes[j.Key] = results
+	r.mu.Unlock()
+	r.book.set(r.gen, j.Key, Found{Results: results, Done: len(results) == 0}, notify)
+	out := make([]Route, len(results))
+	for i, res := range results {
+		out[i] = res.Route
 	}
+	return out
+}
+
+// Settle keeps the judged result of route i of the key. look is what the look at its address found, or nil when the route
+// was not looked at. notify is called each time a result changes, without a lock held; it may be nil.
+func (r *Run) Settle(ctx context.Context, key string, i int, look *portcheck.Public, notify func()) {
+	r.mu.Lock()
+	results := r.routes[key]
+	if i < 0 || i >= len(results) {
+		r.mu.Unlock()
+		return
+	}
+	route := results[i].Route
+	r.mu.Unlock()
+	res := Checker{Finder: r.finder}.Check(ctx, route, look)
+	r.mu.Lock()
+	results[i] = res
+	snapshot := append([]Result(nil), results...)
+	r.mu.Unlock()
+	r.book.set(r.gen, key, Found{Results: snapshot, Done: i == len(snapshot)-1}, notify)
 }
 
 // set keeps the result unless the Book was reset since the run began.

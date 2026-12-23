@@ -10,6 +10,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/banner"
 	"github.com/kubemoot/kubectl-deck/internal/cluster"
 	"github.com/kubemoot/kubectl-deck/internal/config"
+	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/routes"
 	"github.com/kubemoot/kubectl-deck/internal/tui"
 	"github.com/kubemoot/kubectl-deck/internal/version"
@@ -30,6 +31,8 @@ type uiConfig struct {
 	ContextFlag bool
 	// Routes builds the book of public routes of a cluster; nil looks for none.
 	Routes func(pin *cluster.Pinned) *routes.Book
+	// Public looks at the address of a public route; the zero value is the real look.
+	Public portcheck.Inspector
 }
 
 // colorEnabled reports whether the UI uses color: not with --no-color, NO_COLOR set (to anything), TERM=dumb, or

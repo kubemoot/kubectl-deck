@@ -15,13 +15,9 @@ const (
 	day       = 24 * time.Hour
 )
 
-// Probe looks once at a public address; portcheck.Inspector.InspectPublic is the real one.
-type Probe func(ctx context.Context, address string) portcheck.Public
-
-// Checker looks at routes and words what it found.
+// Checker judges what the look at a route found and words it. It sends no request: the controller looks at the address,
+// when the link-check rule allows it, and hands the answer here.
 type Checker struct {
-	// Probe is the look at an address; nil uses the port check's.
-	Probe Probe
 	// Finder reads the cluster for the cert-manager facts; nil leaves them out.
 	Finder *Finder
 	// Now is the clock the certificate's days are counted from; nil uses time.Now.
@@ -35,27 +31,20 @@ func (c Checker) now() time.Time {
 	return time.Now()
 }
 
-func (c Checker) probe(ctx context.Context, address string) portcheck.Public {
-	if c.Probe != nil {
-		return c.Probe(ctx, address)
-	}
-	return portcheck.Inspector{}.InspectPublic(ctx, address)
-}
-
-// Check looks at the route and says whether it works, behind which login, and what an admin needs to know. A route with no
-// address yet is not looked at, and neither is one the caller did not allow (probe false): it is marked Skipped and carries
-// only the facts that need no request, the ones from object status. The certificate's facts and the login wall come from the
-// request, so they appear only when the route was looked at.
-func (c Checker) Check(ctx context.Context, r Route, probe bool) Result {
+// Check says whether the route works, behind which login, and what an admin needs to know, from what the look at its address
+// found. A nil look means the route was not looked at (the link-check settings did not allow a request to it): it is marked
+// Skipped and carries only the facts that need no request, the ones from object status. A route with no address yet is
+// never looked at. The certificate's facts and the login wall come from the look, so they appear only when there was one.
+func (c Checker) Check(ctx context.Context, r Route, look *portcheck.Public) Result {
 	res := Result{Route: r, Notes: append([]string(nil), r.Facts...)}
 	if r.URL == "" {
 		return res
 	}
-	if !probe {
+	if look == nil {
 		res.Skipped = true
 		return res.withCertManager(ctx, c.Finder)
 	}
-	pub := c.probe(ctx, r.URL)
+	pub := *look
 	res.Checked, res.Line = true, pub.Line
 	res.Working = pub.Page
 	if portcheck.IsRedirect(pub.Status) {
