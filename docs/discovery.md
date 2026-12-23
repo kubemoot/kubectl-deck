@@ -76,7 +76,7 @@ for the same app does not show it twice.
 | SonarQube | Platform | `app=sonarqube` | `http` | `/` | sonarqube chart |
 | Rancher | Platform | `app=rancher` and `release=rancher` and the Service named `rancher` | `https`, `http` | `/` | rancher chart |
 | Chaos Mesh | Platform | `app.kubernetes.io/component=chaos-dashboard` and `app.kubernetes.io/name=chaos-mesh` | `http` | `/` | chaos-mesh chart |
-| Kubemoot Dashboard | Platform | `app.kubernetes.io/name=kubemoot-dashboard` | `http` | `/dashboard` | the kubemoot chart |
+| Kubemoot Dashboard | Platform | `app.kubernetes.io/name=dashboard` and `app.kubernetes.io/part-of=kubemoot` | `http` | `/dashboard` | the kubemoot chart |
 | Kiali | Networking | `app.kubernetes.io/name=kiali` | `http` | `/kiali` | kiali-server chart |
 | Hubble UI | Networking | `k8s-app=hubble-ui` | `http` | `/` | cilium chart |
 | Linkerd Viz | Networking | `component=web` and `linkerd.io/extension=viz` | `http` | `/` | linkerd-viz chart |

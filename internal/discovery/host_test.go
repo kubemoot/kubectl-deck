@@ -9,12 +9,16 @@ import (
 
 const (
 	nameKubemootDashboard = "Kubemoot Dashboard"
-	labelKubemootDash     = "kubemoot-dashboard"
 	annotatedService      = "s"
 )
 
+// dashboardLabels are the labels the kubemoot chart puts on its dashboard Service.
+func dashboardLabels() map[string]string {
+	return map[string]string{labelName: "dashboard", labelPartOf: "kubemoot", labelInstance: "kubemoot-operator"}
+}
+
 func addDashboard(w *world, ann map[string]string) {
-	w.addService("kubemoot", "dash", map[string]string{labelName: labelKubemootDash}, ann, svcPorts(port("http", 80)))
+	w.addService("kubemoot", "kubemoot-operator-dashboard", dashboardLabels(), ann, svcPorts(port("http", 80)))
 }
 
 func TestTheKubemootDashboardRowOpensOnPlainLocalhostBecauseItPinsItsOrigin(t *testing.T) {
@@ -86,5 +90,19 @@ func TestAnEmptyHostAnnotationChangesNothing(t *testing.T) {
 	e := w.build(t).Discover(t.Context(), nil).Entries[0]
 	if e.Host != "" || e.Refused == "" {
 		t.Errorf("a blank host is not a choice: %+v", e)
+	}
+}
+
+func TestADashboardOfAnotherProjectIsNotTheKubemootRow(t *testing.T) {
+	for _, lbls := range []map[string]string{
+		{labelName: "dashboard"},
+		{labelName: "dashboard", labelPartOf: "other"},
+		{labelName: "kubernetes-dashboard", labelPartOf: "kubemoot"},
+	} {
+		w := newWorld()
+		w.addService("kube-system", "dash", lbls, nil, svcPorts(port("http", 80)))
+		if e, ok := byName(discoverWithCatalog(t, w, true), nameKubemootDashboard); ok {
+			t.Errorf("%v matched the Kubemoot row: %+v", lbls, e)
+		}
 	}
 }
