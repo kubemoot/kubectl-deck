@@ -157,7 +157,7 @@ A deck stops only the forwards it started. For a forward another terminal holds,
 
 ### Why a pod is not ready
 
-"The page will not load" is often "no pod is ready". When a forward to a Service or a workload stays selected for a moment, the detail pane reads the cluster's record of its pods and shows it under the usual lines. Moving through the list reads nothing; a read is cancelled when the selection moves on, kept for 15 seconds for its row, and read again when you select the row again after that or press `r`. Nothing is read for a link or a command entry, and nothing on a screen under 100 columns.
+"The page will not load" is often "no pod is ready". When a forward to a Service or a workload stays selected for a moment, the detail pane reads the cluster's record of its pods and shows it under the usual lines. Moving through the list reads nothing; a read is cancelled when the selection moves on. What was read is kept for its row, and the pane refreshes itself: while the entry stays selected, it reads again once what it shows is 15 seconds old, and `r` reads at once. Nothing is read for a link or a command entry, and nothing on a screen under 100 columns.
 
 ```text
 endpoints: 1 of 2 ready (1 serving, 0 terminating)

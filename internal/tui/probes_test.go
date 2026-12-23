@@ -31,9 +31,10 @@ type probeCtl struct {
 	block   bool
 	ctxs    []context.Context
 	release chan struct{}
+	waits   []time.Duration
 }
 
-func (c *probeCtl) Probes(ctx context.Context, i int) ([]string, error) {
+func (c *probeCtl) Probes(ctx context.Context, i int, _ menu.Row) ([]string, error) {
 	c.mu.Lock()
 	c.reads, c.ctxs = append(c.reads, i), append(c.ctxs, ctx)
 	block, release := c.block, c.release
@@ -62,7 +63,8 @@ func probeModel(t *testing.T) (Model, *probeCtl, *[]tea.Msg) {
 	c := &probeCtl{fakeCtl: &fakeCtl{rows: rs, changes: make(chan struct{}, 1)}, lines: []string{lineEndpoints, "readiness: GET /healthz :8080 every 10s"}, release: make(chan struct{})}
 	m := New(context.Background(), c).WithOptions(Options{Banner: false})
 	var ticks []tea.Msg
-	m.probes.tick = func(_ time.Duration, f func(time.Time) tea.Msg) tea.Cmd {
+	m.probes.tick = func(d time.Duration, f func(time.Time) tea.Msg) tea.Cmd {
+		c.waits = append(c.waits, d)
 		ticks = append(ticks, f(time.Time{}))
 		return nil
 	}
@@ -125,25 +127,24 @@ func TestTheDebounceReadsThePodsAndThePaneShowsThem(t *testing.T) {
 	}
 }
 
-func TestAnEntrySelectedAgainWithinTheTTLIsNotReadAgainAndAfterItIs(t *testing.T) {
+func TestAnEntrySelectedAgainWithinTheTTLWaitsForItsExpiryAndAfterItIsReadAfterTheDebounce(t *testing.T) {
 	m, c, ticks := probeModel(t)
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	m.probes.now = func() time.Time { return now }
 	m = loadFirst(t, m, ticks)
-	before := len(*ticks)
 	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
 	m, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
-	if len(*ticks) != before {
-		t.Fatalf("ticks %d, before %d: a fresh read is kept", len(*ticks), before)
+	if got := c.waits[len(c.waits)-1]; got != probeTTL {
+		t.Fatalf("a fresh read is kept, and waits out its TTL: %v", got)
 	}
 	now = now.Add(probeTTL + time.Second)
 	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
-	m, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
-	if len(*ticks) <= before {
-		t.Fatalf("an old read is read again: %d", len(*ticks))
+	_, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
+	if got := c.waits[len(c.waits)-1]; got != probeDebounce {
+		t.Fatalf("an old read is read again after the debounce: %v", got)
 	}
 	if c.readCount() != 1 {
-		t.Fatalf("only the first read happened: %d", c.readCount())
+		t.Fatalf("reads %d", c.readCount())
 	}
 }
 
@@ -251,4 +252,96 @@ func TestANarrowScreenHasNoPaneAndReadsNothingUntilItIsWideEnough(t *testing.T) 
 		t.Fatal("widening the screen starts the debounce of the selected forward")
 	}
 	_ = m
+}
+
+func TestTheReadStartsAgainWhenItsStateExpiresWhileTheEntryStaysSelected(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	m = loadFirst(t, m, ticks)
+	if got := c.waits[len(c.waits)-1]; got != probeTTL {
+		t.Fatalf("the load arms its own expiry: %v", got)
+	}
+	m, cmd := deliver(m, (*ticks)[len(*ticks)-1])
+	if cmd == nil {
+		t.Fatal("the entry is still selected, so it is read again")
+	}
+	m, _ = deliver(m, cmd())
+	if c.readCount() != 2 || len(c.waits) < 3 {
+		t.Fatalf("reads %d, waits %v: the second read arms the next expiry", c.readCount(), c.waits)
+	}
+	_ = m
+}
+
+func TestAnExpiryOfAnEntryThatIsNoLongerSelectedReadsNothing(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	m = loadFirst(t, m, ticks)
+	expiry := (*ticks)[len(*ticks)-1]
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	_, cmd := deliver(m, expiry)
+	if cmd != nil || c.readCount() != 1 {
+		t.Fatal("no read for an entry the selection left")
+	}
+}
+
+func TestSelectingAFreshEntryAgainSchedulesItsExpiryForTheRestOfTheTTL(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	m.probes.now = func() time.Time { return now }
+	m = loadFirst(t, m, ticks)
+	now = now.Add(5 * time.Second)
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	_, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
+	if got := c.waits[len(c.waits)-1]; got != probeTTL-5*time.Second {
+		t.Fatalf("%v", got)
+	}
+}
+
+// movingCtl answers every read with ErrRowMoved, as a controller does when the list was reordered after the debounce.
+type movingCtl struct{ *probeCtl }
+
+func (c movingCtl) Probes(context.Context, int, menu.Row) ([]string, error) { return nil, ErrRowMoved }
+
+func TestARowThatMovedPaintsNothingAndIsLookedAtAgain(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	m.ctl = movingCtl{c}
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
+	before := len(*ticks)
+	m, cmd := deliver(m, (*ticks)[before-1])
+	m, _ = deliver(m, cmd())
+	if strings.Contains(viewText(m), lineEndpoints) || strings.Contains(viewText(m), "could not be read") {
+		t.Fatalf("a moved row paints nothing:\n%s", viewText(m))
+	}
+	if len(m.probes.entries) != 0 {
+		t.Fatal("the moved row's entry is forgotten")
+	}
+	m, _ = deliver(m, tickMsg{})
+	if len(*ticks) != before+1 {
+		t.Fatalf("the selection is looked at again: %d ticks, before %d", len(*ticks), before)
+	}
+	_ = m
+}
+
+func TestTwoEntriesOfOneNameInDifferentNamespacesKeepSeparateReads(t *testing.T) {
+	rs := []menu.Row{
+		{Name: rowAlpha, Kind: "forward", Openable: true, Target: "mon/svc/a", RemotePort: "80"},
+		{Name: rowAlpha, Kind: "forward", Openable: true, Target: "other/svc/a", RemotePort: "80"},
+	}
+	c := &probeCtl{fakeCtl: &fakeCtl{rows: rs, changes: make(chan struct{}, 1)}, lines: []string{lineEndpoints}, release: make(chan struct{})}
+	m := New(context.Background(), c).WithOptions(Options{Banner: false})
+	var ticks []tea.Msg
+	m.probes.tick = func(_ time.Duration, f func(time.Time) tea.Msg) tea.Cmd {
+		ticks = append(ticks, f(time.Time{}))
+		return nil
+	}
+	m = loadFirst(t, sized(m, 130, 40), &ticks)
+	if !strings.Contains(viewText(m), lineEndpoints) {
+		t.Fatal("the first entry shows its read")
+	}
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	if strings.Contains(viewText(m), lineEndpoints) || len(m.probes.entries) != 1 {
+		t.Fatalf("the second entry must not show the first one's read:\n%s", viewText(m))
+	}
+	if ProbeKey(rs[0]) == ProbeKey(rs[1]) {
+		t.Fatal("the key tells the namespaces apart")
+	}
 }
