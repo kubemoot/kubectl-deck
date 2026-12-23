@@ -42,7 +42,7 @@ func (m Model) keyHelp() string {
 		}
 		b.WriteString(m.th.group.Render(g.Title) + "\n")
 		for _, k := range g.Keys {
-			fmt.Fprintf(&b, "  %-14s %s\n", k.Keys, k.Desc)
+			b.WriteString(hang(fmt.Sprintf("  %-14s ", k.Keys), k.Desc, m.width) + "\n")
 		}
 	}
 	return b.String()
@@ -87,12 +87,14 @@ func (p *picker) keyPairs() []keyPair {
 	enter := firstNonEmpty(p.enter, "Choose")
 	selectKeys := tableKeys(labelSelect)
 	cancel := keyPair{named(tableKeys("Cancel")), "Cancel"}
+	scroll := keyPair{panelScrollKeys, "Scroll"}
 	if p.filtering {
 		selectKeys = strings.Fields(selectKeys)[0]
+		scroll.keys = filterScrollKeys
 		if !p.allowNew {
 			cancel.label = "Clear filter"
 		}
-		return []keyPair{{selectKeys, labelSelect}, {named(tableKeys("Open")), enter}, cancel}
+		return []keyPair{{selectKeys, labelSelect}, scroll, {named(tableKeys("Open")), enter}, cancel}
 	}
-	return []keyPair{{selectKeys, labelSelect}, {named(tableKeys("Open")), enter}, {tableKeys(labelFilter), labelFilter}, cancel}
+	return []keyPair{{selectKeys, labelSelect}, scroll, {named(tableKeys("Open")), enter}, {tableKeys(labelFilter), labelFilter}, cancel}
 }

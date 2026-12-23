@@ -42,6 +42,10 @@ func (m Model) startReport(kind ReportKind) Model {
 }
 
 // reportKeys handles the keys of the report panel and of the report question, and the key that opens the panel.
+//
+// The key opens the panel only when the key reaches the menu's own handler, which is the menu and the help. The menu's
+// filter, the pickers and the forwards panel take their keys before it (keyPress sends them to filterKey, pickerKey
+// and forwardsKey), so ! is text in a filter and nothing in a picker or the forwards panel.
 func (m Model) reportKeys(k string) (tea.Model, tea.Cmd, bool) {
 	if m.choosingReport {
 		next, cmd := m.reportChoiceKey(k)

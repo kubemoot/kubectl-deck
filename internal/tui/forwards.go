@@ -137,26 +137,11 @@ func (m Model) forwardsKey(k string) (tea.Model, tea.Cmd) {
 	case keyStopForward:
 		return m, m.stopSelected()
 	default:
-		if by, ok := m.panelMove(k, m.forwardsPanel()); ok {
-			v.cursor, v.notice = clampTo(v.cursor+by, len(v.list.Up)), ""
+		if to, ok := scrollKey(k, v.cursor, len(v.list.Up)-1, m.panelPage(m.forwardsPanel())); ok {
+			v.cursor, v.notice = to, ""
 		}
 	}
 	return m, nil
-}
-
-// panelMove is how far a key moves the selection of the panel: a row, or a page.
-func (m Model) panelMove(k string, p panelSpec) (int, bool) {
-	switch k {
-	case keyUp, "k":
-		return -1, true
-	case keyDown, "j":
-		return 1, true
-	case keyPgUp:
-		return -m.panelPage(p), true
-	case keyPgDown:
-		return m.panelPage(p), true
-	}
-	return 0, false
 }
 
 // stopSelected stops the selected forward, in a command, when this deck holds it, and says why when it does not.
@@ -205,7 +190,7 @@ func (m Model) forwardsPanel() panelSpec {
 	if len(spec.bottom) > 0 {
 		spec.bottom = append(spec.bottom, "")
 	}
-	spec.bottom = append(spec.bottom, m.keyLine(keyPair{"↑↓ PgUp/PgDn", "Select"}, keyPair{keyStopForward, "Stop (this terminal's only)"}, keyPair{"esc", "Close"}))
+	spec.bottom = append(spec.bottom, m.keyLine(keyPair{"↑↓ j/k", "Select"}, keyPair{panelScrollKeys, "Scroll"}, keyPair{keyStopForward, "Stop (this terminal's only)"}, keyPair{"esc", "Close"}))
 	return spec
 }
 

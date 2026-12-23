@@ -77,8 +77,8 @@ func TestEveryKeyLineIsDrawnFromTheKeyTable(t *testing.T) {
 	m, _ := contextModel(t)
 	m, _ = press(m, "x")
 	line := ansi.Strip(m.keyLine(m.picker.keyPairs()...))
-	want := tableKeys("Select") + " Select   " + named(tableKeys("Open")) + " Switch   " + tableKeys("Filter") + " Filter   " + named(tableKeys("Cancel")) + " Cancel"
-	if line != want || line != "↑↓ j/k Select   Enter Switch   / Filter   Esc Cancel" {
+	want := tableKeys("Select") + " Select   " + panelScrollKeys + " Scroll   " + named(tableKeys("Open")) + " Switch   " + tableKeys("Filter") + " Filter   " + named(tableKeys("Cancel")) + " Cancel"
+	if line != want || line != "↑↓ j/k Select   PgUp/PgDn g/G Home/End Scroll   Enter Switch   / Filter   Esc Cancel" {
 		t.Fatalf("%q", line)
 	}
 	for _, label := range []string{"Select", "Open", "Filter", "Cancel"} {
@@ -88,7 +88,7 @@ func TestEveryKeyLineIsDrawnFromTheKeyTable(t *testing.T) {
 	}
 	g, _ := favModel(t)
 	g, _ = press(g, "M")
-	if got := ansi.Strip(g.keyLine(g.picker.keyPairs()...)); got != "↑↓ Select   Enter Move   Esc Cancel" {
+	if got := ansi.Strip(g.keyLine(g.picker.keyPairs()...)); got != "↑↓ Select   PgUp/PgDn Home/End Scroll   Enter Move   Esc Cancel" {
 		t.Fatalf("typing is the filter in the group picker: %q", got)
 	}
 }

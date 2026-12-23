@@ -90,8 +90,8 @@ var Table = []Group{
 		{Delete, "Delete", "delete an entry of your settings file (y confirms)", Delete, true, Delete},
 	}},
 	{"Help and quit", []Def{
-		{Help, "Help", "this help; ↑↓ j/k, PgUp/PgDn, g/G and the wheel scroll it; ?, esc or q closes it; o opens the repository, v its releases", Help, true, Help + Releases},
-		{Report, "Report", "report a bug or request a feature: a panel asks which, then shows exactly what would be filled in before anything opens", Report, false, Report},
+		{Help, "Help", "this help; ↑↓ j/k, PgUp/PgDn, g/G, Home/End and the wheel scroll it; ?, esc or q closes it; o opens the repository, v its releases", Help, true, Help + Releases},
+		{Report, "Report", "report a bug or request a feature: a panel asks which, then shows exactly what would be filled in before anything opens; works in the menu and the help, not while typing a filter, and not inside a picker or the forwards panel", Report, false, Report},
 		{Esc, "Cancel", "cancel a picker or a question; in the filter, clear it", Esc, false, ""},
 		{Quit, "Quit", "quit (ctrl+c does too) and stop the forwards this deck started", Quit, true, Quit},
 	}},
