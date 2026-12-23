@@ -243,7 +243,7 @@ response time, from sending the request (or from the connection, for a greeting)
 | What answers | What deck does | What it prints |
 |--------------|----------------|----------------|
 | HTTP, `text/html` | opens the page | `HTTP 200 text/html in 42 ms` (a 401 or 403 with `text/html` counts as a page behind a login) |
-| HTTP, other `text/*`, `application/json`, `*/xml`, `+json`, `+xml` | opens the address | the status line and `: not a web page`, for example `HTTP 200 application/json in 42 ms: not a web page`; a 404 adds `; check the path` |
+| HTTP, other `text/*`, `application/json`, `*/xml`, `+json`, `+xml` | opens the address | the status line and `: not a web page`, for example `HTTP 200 application/json in 42 ms: not a web page`; a 404 reads `HTTP 404 at /x in 42 ms: the page may be at another path (--path); opening it anyway` |
 | HTTP, any other content type | does not open; keeps the forward | the type and the address |
 | HTTP 3xx | opens the original address | the status and the redirect's host and path |
 | TLS (the handshake succeeds; the certificate is not verified, it names another host) | opens an `https` address | the page's line as above |

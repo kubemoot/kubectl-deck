@@ -309,17 +309,22 @@ func httpReport(out outcome, address, declared string) Report {
 	}
 	ct := out.resp.Header.Get("Content-Type")
 	if ct == "" {
-		return Report{Open: true, Address: address, Line: head + " in " + ms(out.elapsed) + notFoundHint(code, "(")}
+		return opened(Report{Open: true, Address: address, Line: head + " in " + ms(out.elapsed)}, out)
 	}
 	media, class := classifyContentType(ct)
 	base := fmt.Sprintf("%s %s in %s", head, sanitize.Line(media), ms(out.elapsed))
 	switch class {
 	case classPage:
-		return Report{Open: true, Page: isPage(code), Address: address, Line: base + notFoundHint(code, "(")}
+		return opened(Report{Open: true, Page: isPage(code), Address: address, Line: base}, out)
 	case classText:
-		return Report{Open: true, Address: address, Line: base + ": " + notAPage + notFoundHint(code, "; ")}
+		return opened(Report{Open: true, Address: address, Line: base + ": " + notAPage}, out)
 	}
-	return Report{Address: address, Line: base + ": " + notAPage + notFoundHint(code, "; ") + "; not opened" + declaredNote(declared)}
+	if code == http.StatusNotFound {
+		base += ": " + notAPage + "; " + otherPath
+	} else {
+		base += ": " + notAPage
+	}
+	return Report{Address: address, Line: base + "; not opened" + declaredNote(declared)}
 }
 
 // isPage says whether a text/html answer with this status is a web page: any below 400, and a 401 or 403, which is a
@@ -328,15 +333,21 @@ func isPage(code int) bool {
 	return code < http.StatusBadRequest || code == http.StatusUnauthorized || code == http.StatusForbidden
 }
 
-// notFoundHint is the advice for a 404: in parentheses after a page, or a clause of its own after the verdict.
-func notFoundHint(code int, joiner string) string {
-	if code != http.StatusNotFound {
-		return ""
+// otherPath is the advice for a 404.
+const otherPath = "the page may be at another path (--path)"
+
+// opened words the line of an answer that opens: a 404 says the path may be wrong and that it opens all the same, rather
+// than what the answer is not.
+func opened(r Report, out outcome) Report {
+	if out.resp.StatusCode != http.StatusNotFound {
+		return r
 	}
-	if joiner == "(" {
-		return " (check the path)"
+	path := "/"
+	if req := out.resp.Request; req != nil && req.URL.Path != "" {
+		path = req.URL.Path
 	}
-	return joiner + "check the path"
+	r.Line = fmt.Sprintf("HTTP %d at %s in %s: %s; opening it anyway", http.StatusNotFound, sanitize.Line(path), ms(out.elapsed), otherPath)
+	return r
 }
 
 // locationOf is the host and path a redirect points to, cleaned; the query and any login in it are left out.
