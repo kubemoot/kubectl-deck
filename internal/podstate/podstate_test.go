@@ -267,9 +267,9 @@ func TestAPodTargetIsItsOwnSinglePod(t *testing.T) {
 	}
 }
 
-func TestAServiceWithNoPodsSaysNoPodIsBehindIt(t *testing.T) {
+func TestAServiceWithNoEndpointsSaysSo(t *testing.T) {
 	st := readSvc(t, fake.NewSimpleClientset(webService()))
-	if st.Summary() != "0 of 0 pods ready: no pod is behind it" || st.PodsTotal != 0 {
+	if st.Summary() != "0 of 0 pods ready: the Service has no endpoints" || st.PodsTotal != 0 {
 		t.Fatalf("%q", st.Summary())
 	}
 	if got := st.Lines(); got[len(got)-1] != "probe failures: none recorded" {
@@ -319,5 +319,14 @@ func TestEventTimeFallsBackThroughTheEventsTimestamps(t *testing.T) {
 		if !eventTime(ev).Equal(at) {
 			t.Errorf("case %d: %v", i, eventTime(ev))
 		}
+	}
+}
+
+func TestAWorkloadWithNoPodsSaysNoPodBelongsToIt(t *testing.T) {
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: nsApps, Name: svcWeb, UID: stsUID},
+		Spec: appsv1.StatefulSetSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{appLabel: svcWeb}}}}
+	st, err := Read(context.Background(), fake.NewSimpleClientset(sts), Source{Namespace: nsApps, Target: "sts/" + svcWeb, Remote: portHTTP}, epoch)
+	if err != nil || st.Summary() != "0 of 0 pods ready: no pod belongs to it" {
+		t.Fatalf("%q %v", st.Summary(), err)
 	}
 }

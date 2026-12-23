@@ -72,12 +72,15 @@ func (s State) eventLine() string {
 
 // Summary is the one line the open command prints when nothing is ready: "0 of 3 pods ready: Readiness probe failed:
 // HTTP probe failed with statuscode: 503 (event 2m ago)". The cause is the kubelet's latest probe failure, else the first
-// pod's own reason; with no pods it says so.
+// pod's own reason; with no pods it says so (a Service lists only pods its EndpointSlices name, so a pod that is still
+// Pending is not counted).
 func (s State) Summary() string {
 	head := fmt.Sprintf("%d of %d pods ready", s.PodsReady, s.PodsTotal)
 	switch {
+	case s.PodsTotal == 0 && s.Service:
+		return head + ": the Service has no endpoints"
 	case s.PodsTotal == 0:
-		return head + ": no pod is behind it"
+		return head + ": no pod belongs to it"
 	case s.Event != nil:
 		return fmt.Sprintf("%s: %s (event %s)", head, s.Event.Message, ago(s.Event.Age))
 	case len(s.Pods) > 0 && !s.Pods[0].Ready:

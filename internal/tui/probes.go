@@ -72,9 +72,9 @@ type probeLoadedMsg struct {
 func (msg probeLoadedMsg) apply(m Model) (tea.Model, tea.Cmd) { return m.probesLoaded(msg) }
 
 // selectedProbeKey names the selected row for the cache, or "" when the row is not a forward or the controller cannot read
-// pod state.
+// pod state, or the screen has no detail pane.
 func (m Model) selectedProbeKey() string {
-	if _, ok := m.ctl.(ProbeReader); !ok || m.probes == nil {
+	if _, ok := m.ctl.(ProbeReader); !ok || m.probes == nil || !m.split() {
 		return ""
 	}
 	i := m.current()
