@@ -570,7 +570,7 @@ func TestReloadRecomputesThePageWarnings(t *testing.T) {
 	}
 }
 
-func TestAnEntryThatAsksForALoginAndHasNoneSaysSoAndCopiesNothing(t *testing.T) {
+func TestAnEntryWithNoLoginSaysSoAndCopiesNothing(t *testing.T) {
 	r := newRig(t)
 	for _, e := range []entry.Entry{
 		{Name: "x", Kind: entry.KindURL, URL: "https://a.example", LoginHint: "a login form"},
