@@ -1,0 +1,32 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
+	"github.com/kubemoot/kubectl-deck/internal/podstate"
+)
+
+// errNotAForward is the answer for a row that goes to no Service or workload; the pane shows nothing for it.
+var errNotAForward = errors.New("the entry is not a forward")
+
+// Probes reads why the pods behind the forward of the row are or are not ready, for the detail pane. It reads the cluster's
+// record only; it never calls a probe endpoint.
+func (c *controller) Probes(ctx context.Context, i int) ([]string, error) {
+	e, err := c.at(i)
+	if err != nil {
+		return nil, err
+	}
+	if e.Kind != entry.KindForward {
+		return nil, errNotAForward
+	}
+	st, err := podstate.Read(ctx, c.s.Current().Client, sourceOf(e), time.Now())
+	if err != nil {
+		_, words := kubeerr.Explain(err)
+		return nil, errors.New(words)
+	}
+	return st.Lines(), nil
+}

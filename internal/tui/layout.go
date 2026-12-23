@@ -440,6 +440,7 @@ func (m Model) detailPane(w int) []string {
 			out = append(out, m.field(f.label, f.value, f.link, w))
 		}
 	}
+	out = append(out, m.probeLines(w)...)
 	return strings.Split(strings.Join(out, "\n"), "\n")
 }
 

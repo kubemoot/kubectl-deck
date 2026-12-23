@@ -217,11 +217,13 @@ type Model struct {
 	page      int
 	opts      Options
 	th        theme
+	// probes holds the reads of pod state for the detail pane, shared by the copies of the model.
+	probes *probeView
 }
 
 // New builds the model.
 func New(ctx context.Context, ctl Controller) Model {
-	m := Model{ctx: ctx, ctl: ctl, header: ctl.Header(), notes: ctl.Notes(), width: 80, hover: -1, armTick: tea.Tick}
+	m := Model{ctx: ctx, ctl: ctl, header: ctl.Header(), notes: ctl.Notes(), width: 80, hover: -1, armTick: tea.Tick, probes: newProbeView()}
 	m.rows = ctl.Rows()
 	m.tabs = ctl.Tabs()
 	m.page = clampPage(ctl.Page(), len(m.tabs))
@@ -246,7 +248,7 @@ func clampPage(i, n int) int {
 
 // Init waits for the first forward change.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(waitForChange(m.ctl), waitForSettings(m.ctl), tick(), m.checkCmd())
+	return tea.Batch(waitForChange(m.ctl), waitForSettings(m.ctl), tick(), m.checkCmd(), m.watchSelection())
 }
 
 // checkedMsg says the reachability check finished.
@@ -284,6 +286,9 @@ func waitForChange(ctl Controller) tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	nm, ok := next.(Model)
+	if ok {
+		cmd = tea.Batch(cmd, nm.watchSelection())
+	}
 	if ok && nm.needSpin() && !nm.spinning {
 		nm.spinning = true
 		return nm, tea.Batch(cmd, spinTick())
@@ -418,6 +423,11 @@ func (m Model) switched(msg switchedMsg) (tea.Model, tea.Cmd) {
 	m.rows, m.notes, m.tabs = m.ctl.Rows(), m.ctl.Notes(), m.ctl.Tabs()
 	m.page = clampPage(m.ctl.Page(), len(m.tabs))
 	m.cursor, m.query, m.filtering = 0, "", false
+	if m.probes != nil {
+		m.probes.stop()
+		m.probes.shown = ""
+		clear(m.probes.entries)
+	}
 	m.clamp()
 	m.header = m.ctl.Header()
 	m.message = sanitize.Clean(joinNonEmpty(msg.res.Message, msg.res.Warning))
@@ -563,7 +573,7 @@ func (m Model) dispatchEntry(k string) (tea.Model, tea.Cmd) {
 		return m.openCredential()
 	case keyRefresh:
 		m.message = "checking the links..."
-		return m, m.checkCmd()
+		return m, tea.Batch(m.checkCmd(), m.reloadProbes())
 	}
 	return m.inPlace(k)
 }
