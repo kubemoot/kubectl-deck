@@ -56,6 +56,10 @@ func printTable(w io.Writer, rows []listRow, wide, headers, glyphs bool) error {
 	if via {
 		cols = append(slices.Clone(cols), "VIA")
 	}
+	tagged := wide && slices.ContainsFunc(rows, func(r listRow) bool { return len(r.Tags) > 0 })
+	if tagged {
+		cols = append(slices.Clone(cols), "TAGS")
+	}
 	// The ROUTES column is there when some listed Service has a public route, so a menu with none prints what it always did.
 	withRoutes := wide && anyRoutes(rows)
 	if withRoutes {
@@ -69,6 +73,9 @@ func printTable(w io.Writer, rows []listRow, wide, headers, glyphs bool) error {
 		cells := listCells(r, wide, glyphs)
 		if via {
 			cells = append(cells, cell(r.Via))
+		}
+		if tagged {
+			cells = append(cells, cell(strings.Join(r.Tags, ",")))
 		}
 		if withRoutes {
 			cells = append(cells, routesCell(r.Row))

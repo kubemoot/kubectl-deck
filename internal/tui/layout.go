@@ -493,6 +493,7 @@ func (m Model) detailFields(r menu.Row) []field {
 	fields = append(fields, opensFields(r)...)
 	fields = append(fields,
 		field{"login", r.Login, ""},
+		field{"tags", strings.Join(r.Tags, ", "), ""},
 		field{"from", r.SourceDetail(), ""},
 		field{"state", m.stateLine(r), ""},
 		field{"last", joinNonEmpty(r.Reason, r.Disabled, r.Refused), ""},

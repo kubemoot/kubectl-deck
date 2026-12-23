@@ -38,6 +38,7 @@ const pastedMode = "pasted"
 // entryView is one entry form: its values, and the errors the last save found beside its fields.
 type entryView struct {
 	Name, Group, Description, Hotkey, Namespace, Target, RemotePort, Path, URL, User, Host string
+	Tags                                                                                   string
 	LocalPort                                                                              int
 	Command, CredNamespace, CredName, CredKey, CredVariable, CredCommand                   string
 	Hide                                                                                   bool
@@ -108,7 +109,7 @@ func newEntryView(e entry.Entry) entryView {
 	v := entryView{
 		Name: e.Name, Group: e.Group, Description: e.Description, Hotkey: e.Hotkey, Namespace: e.Namespace, Target: e.Target,
 		RemotePort: string(e.RemotePort), LocalPort: e.LocalPort, Path: e.Path, URL: e.URL, User: e.User, Hide: e.Hide,
-		Command: strings.Join(e.Argv, "\n"), Context: e.Context, Host: e.Host, Via: e.Via,
+		Command: strings.Join(e.Argv, "\n"), Context: e.Context, Host: e.Host, Via: e.Via, Tags: tagsText(e.Tags),
 	}
 	v.HostChoices = hostOptions(entry.EntryHosts, e.Host)
 	v.ViaChoices = hostOptions(entry.Vias, e.Via)
@@ -133,6 +134,9 @@ func hostOptions(values []string, current string) []option {
 	return out
 }
 
+// tagsText is the tags as the forms show and post them.
+func tagsText(tags []string) string { return strings.Join(tags, ", ") }
+
 func firstNonEmpty(a, b string) string {
 	if a != "" {
 		return a
@@ -142,6 +146,7 @@ func firstNonEmpty(a, b string) string {
 
 type overrideView struct {
 	Name, Rename, Group, Description, Hotkey, Path, Host        string
+	Tags                                                        string
 	LocalPort                                                   int
 	CredNamespace, CredName, CredKey, CredVariable, CredCommand string
 	CredSources, GroupChoices, HostChoices, ViaChoices          []option
@@ -600,7 +605,7 @@ func (s *Server) discoveredView(v *view, f *config.File, sel selection) {
 	if at >= 0 {
 		o, ok := s.overrideIn(f, names[at])
 		hide := o.Hide != nil && *o.Hide
-		ov := overrideView{Name: names[at], Rename: o.Rename, Group: o.Group, Description: o.Description, Hotkey: o.Hotkey, Path: o.Path, Host: o.Host, Via: o.Via, LocalPort: o.LocalPort, Hide: hide, Exists: ok}
+		ov := overrideView{Name: names[at], Rename: o.Rename, Group: o.Group, Description: o.Description, Hotkey: o.Hotkey, Path: o.Path, Host: o.Host, Via: o.Via, LocalPort: o.LocalPort, Tags: tagsText(o.Tags), Hide: hide, Exists: ok}
 		ov.HostChoices = hostOptions(entry.OverrideHosts, o.Host)
 		ov.ViaChoices = hostOptions(entry.Vias, o.Via)
 		ov.ShowIn = s.newShowIn(o.ShowIn)

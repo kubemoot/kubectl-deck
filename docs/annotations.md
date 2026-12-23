@@ -52,6 +52,7 @@ reads them for the Service itself and opens one that answers in place of the for
 | `deck.kubemoot.org/host` | `localhost` opens the forward on plain `localhost` and `entry` on `<name>.localhost`, its own host (the default). Use `localhost` for an application that pins its origin to `http://localhost:<port>`; any other value is refused and the menu says so |
 | `deck.kubemoot.org/user` | the user name to show with the credential hint |
 | `deck.kubemoot.org/credential` | where the credential is read, below |
+| `deck.kubemoot.org/tags` | tags, separated by commas: lowercase letters, digits and hyphens, at most 32 characters each and 32 tags. A word that is no tag is left out and the menu says so |
 
 ## Credential forms
 

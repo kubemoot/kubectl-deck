@@ -15,7 +15,7 @@ import (
 
 // Suggestion is what deck learned. An empty field is not suggested.
 type Suggestion struct {
-	Name, Group, Description, TargetPort, Path, User string
+	Name, Group, Description, Tags, TargetPort, Path, User string
 }
 
 // Request is everything the printers need.
@@ -50,6 +50,7 @@ func Items(req Request) []Item {
 	s := req.Suggest
 	suggested := []struct{ key, value string }{
 		{ann.Enabled, ann.EnabledValue}, {ann.Name, s.Name}, {ann.Group, s.Group}, {ann.Description, s.Description},
+		{ann.Tags, s.Tags},
 		{ann.TargetPort, s.TargetPort}, {ann.Path, s.Path}, {ann.User, s.User},
 		{ann.Href, ""}, {ann.Forward, ""}, {ann.LocalPort, ""}, {ann.Host, ""}, {ann.Credential, ""},
 	}

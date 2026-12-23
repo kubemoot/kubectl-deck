@@ -48,6 +48,7 @@ standard output is a pipe, so a pipe gets only the table.
 | `--no-headers` | leave out the header line of the table |
 | `--all` | include hidden entries |
 | `--page` | list only the entries of this page |
+| `--tag` | list only the entries that have every given tag; repeat it or separate tags with commas |
 | `--all-contexts` | include entries that show only in other contexts (see [Contexts](usage.md#contexts)) |
 | `--forwards` | list only the forwards that are up, in every terminal (see [Live forwards](#live-forwards)) |
 
@@ -61,7 +62,7 @@ Grafana   Monitoring   forward   mon/svc/grafana :http
 The default columns are NAME, GROUP, KIND and TARGET. `-o wide` adds PAGE (the pages the entry shows on), STATE (the
 forward's state in words, with a dot before them on a terminal that takes color, none with `NO_COLOR` or when output is
 piped), LOCAL (the local port of a forward that is up), SOURCE (`catalog`, `annotation`, `settings` or `override`, the same words as the detail pane; `-o json` gives the finer values `service`, `httproute`, `ingress`, `file` and `override`) and LOGIN (who
-logs in, or where the credential is read, never the credential itself) and SHOW IN (the contexts that list the entry, `All` when none is named). `-o name` prints the names one to a line, for scripts. A forward that a deck in another terminal holds reads `up elsewhere`, in STATE and as `status` in `-o json`.
+logs in, or where the credential is read, never the credential itself) and SHOW IN (the contexts that list the entry, `All` when none is named), then TAGS when a listed entry has tags (`-o json` gives `tags`). `-o name` prints the names one to a line, for scripts. A forward that a deck in another terminal holds reads `up elsewhere`, in STATE and as `status` in `-o json`.
 
 `-o wide` and `-o json` also look for the [public routes](discovery.md#public-routes-to-a-service) of each forwarded Service and, with `checkLinks` `"all"`, check that they answer, which takes a few
 seconds on a cluster with many (20 seconds at most). When some Service has a route, `-o wide` ends with a ROUTES column: the address of the first route that answers, `(+N)` for the others, and `none answered (N)` when the Service has routes and none answers as a web page, and `found, not checked: https://nats.example.com (+N)` when the settings did not allow a request to them (the default for a route from the cluster); a long address is cut in the table and whole in `-o json`. `-o json` gives each row a `routes` field, left out when there are none: a list of `kind`, `object` (namespace/name), `url`, `hosts`, `state` (`working`, `behind SSO (Dex)`, `no answer`, `answers, not as a web page`, `not checked (checkLinks)`, `no address yet`), `working`, `login` (the sign-in product) and `notes` (why the page may not load, the certificate, pods not ready). The existing columns and fields do not change. With `settings.checkLinks` set to `"off"` no route is looked for.
@@ -73,6 +74,7 @@ kubectl deck list -o name | xargs -n1 kubectl deck open
 kubectl deck list --no-headers
 kubectl deck list --all
 kubectl deck list --page lab
+kubectl deck list --tag ai,lab
 kubectl deck list -o json | jq -r '.[].name'
 kubectl deck list --forwards
 kubectl deck list --forwards -o json | jq -r '.[] | select(.holder == "another deck") | .localPort'

@@ -130,6 +130,8 @@ type Entry struct {
 	// ShowIn lists the kubeconfig contexts the entry shows in; empty means every context. It is where the entry is
 	// listed, and Context (above) is the cluster it forwards into.
 	ShowIn []string `json:"showIn,omitempty"`
+	// Tags are short words a person selects entries by (list --tag, the tag: filter, up --tag).
+	Tags []string `json:"tags,omitempty"`
 
 	// Runtime fields, never written to the file.
 	// Slug is the DNS label of the forward's address, unique among the entries listed together; AssignSlugs sets it.
@@ -187,6 +189,8 @@ type Override struct {
 	Hotkey      string      `json:"key,omitempty"`
 	// ShowIn limits the override to these contexts; empty applies it in every context.
 	ShowIn []string `json:"showIn,omitempty"`
+	// Tags replace the discovered entry's tags; none keeps them.
+	Tags []string `json:"tags,omitempty"`
 }
 
 // LoginCommand is the kubectl command a catalog login hint names, or empty when it names none. The hint is text for the

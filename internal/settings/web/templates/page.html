@@ -63,6 +63,7 @@
 {{with .Note}}<p class="card-note">{{.}}</p>{{end}}
 <label>Rename <input type="text" id="f-rename" name="rename" value="{{.Rename}}"></label>
 <label>Description <input type="text" name="description" value="{{.Description}}"></label>
+<label>Tags <input type="text" name="tags" id="f-tags" aria-describedby="hint-tags" value="{{.Tags}}"></label><small class="hint" id="hint-tags">These replace the discovered tags. Short words separated by commas</small>
 <label>Group <select name="group" id="f-group">{{range .GroupChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
 <label>Name of the new group, when you chose New group <input type="text" name="groupNew" id="f-groupNew"></label>
 <label>Local port <input type="number" name="localPort" id="f-localPort"{{if .LocalPort}} value="{{.LocalPort}}"{{end}}></label>

@@ -26,6 +26,7 @@ var plainMessages = map[string]string{
 	fieldCommand:    "Enter the command to run, one argument per line",
 	"key":           "Use one letter or digit",
 	"group":         "Check the group name",
+	fieldTags:       "Use short words of lowercase letters, digits and hyphens, separated by commas",
 	fieldCredential: "Choose where the credential is read from, and fill in what that source needs",
 	"path":          "Enter a path that starts with /, like /dashboard/",
 	fieldHost:       "Choose one of the addresses offered",

@@ -29,7 +29,7 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `g`, `G`, Home, End, PgUp, PgDn | the first row, the last row, a screenful up or down. The pickers and the forwards panel take the same keys (in a picker's filter `g`, `G`, `j` and `k` are text, and PgUp, PgDn, Home and End still move) |
 | `h` | hide the entry, or unhide it when hidden rows are shown; saved to the settings file |
 | `a` | show or hide the hidden entries |
-| `/` | filter the page by name, group or description (fuzzy); Enter keeps the filter, Esc clears it |
+| `/` | filter the page by name, group or description (fuzzy), and by tag with `tag:<t>` words; Enter keeps the filter, Esc clears it |
 | a hotkey | the letter or digit an entry's `key` names opens that entry |
 | `f` | open a panel over the menu listing every forward that is up, in any terminal (see [Live forwards](#live-forwards)) |
 | `R` | choose the pod the selected forward goes to (see [Choosing the pod of a forward](#choosing-the-pod-of-a-forward)) |

@@ -594,6 +594,9 @@ func applyOverrideForm(o *entry.Override, form url.Values) {
 		hide := checked(form, "hide")
 		o.Hide = &hide
 	}
+	if form.Has(fieldTags) {
+		o.Tags = entry.SplitTags(form.Get(fieldTags))
+	}
 	o.Path, o.LocalPort = strings.TrimSpace(form.Get("path")), atoi(form.Get("localPort"))
 	if form.Has(fieldHost) {
 		o.Host = form.Get(fieldHost)
@@ -643,6 +646,7 @@ const (
 	fieldGroup       = "group"
 	fieldHost        = "host"
 	fieldVia         = "via"
+	fieldTags        = "tags"
 )
 
 // checked reports whether a checkbox is on. Its form posts a hidden "off" first, so a box that is unchecked still has the
@@ -694,6 +698,9 @@ func mergeEntry(base entry.Entry, form url.Values) entry.Entry {
 	}
 	if form.Has("hide") {
 		e.Hide = checked(form, "hide")
+	}
+	if form.Has(fieldTags) {
+		e.Tags = entry.SplitTags(form.Get(fieldTags))
 	}
 	if form.Has("credSource") {
 		e.Credential = credentialFromForm(form)

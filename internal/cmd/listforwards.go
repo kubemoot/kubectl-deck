@@ -40,8 +40,10 @@ type forwardJSON struct {
 }
 
 // listFlags are the flags of list that mean something else than the forwards.
-func listFlagsOtherThanForwards(all, allContexts bool, page string) string {
+func listFlagsOtherThanForwards(all, allContexts bool, page string, tags []string) string {
 	switch {
+	case len(tags) > 0:
+		return "--tag"
 	case all:
 		return "--all"
 	case allContexts:
