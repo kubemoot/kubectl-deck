@@ -94,10 +94,10 @@ Quality                                                      │ SonarQube
 > ● SonarQube                    forward  up (n)             │ code quality
 Network                                                      │ kind    forward sonarqube/svc/sonarqube
   ▲ Router                       url                         │ ports   local 3000, remote 9000
-  ◍ Wiki                         url       (w)               │ opens   localhost:3000/
+  ◍ Wiki                         url       (w)               │ opens   sonarqube.localhost:3000/
                                                              │ state   ● answering
 
-opened http://localhost:3000/
+opened http://sonarqube.localhost:3000/
 ```
 
 The left column has the context (with "(from --context)" when the flag chose it, "(switched in deck)" after an `x` switch,
@@ -312,9 +312,9 @@ announced to a screen reader without one. The page is server-rendered with a ven
 system font, the deck cyan as the accent, and a light and a dark theme that follow the browser. It never shows a secret;
 it shows where each credential is read from.
 
-**The entry form** puts the kind first and shows only the fields that kind uses (a link: the address; a forward: namespace, target, remote port, local port and path; a command: the command). A `*` marks the fields the chosen kind requires. Switching kind keeps what you typed, and the save leaves out the fields of the other kinds. An address typed without a scheme gets `https://` (and `http://` for localhost and IP addresses), and the page says "Saved as ..." with the stored value. The settings file itself stays strict: deck never rewrites addresses when it reads the file. Errors are written in plain words beside their field. `kubectl deck settings validate` keeps the schema detail and also says in words when an entry mixes the fields of two kinds ("A url entry cannot also have a Service target; remove one.").
+**The entry form** puts the kind first and shows only the fields that kind uses (a link: the address; a forward: namespace, target, remote port, local port, path and the host it opens on; a command: the command). A `*` marks the fields the chosen kind requires. Switching kind keeps what you typed, and the save leaves out the fields of the other kinds. An address typed without a scheme gets `https://` (and `http://` for localhost and IP addresses), and the page says "Saved as ..." with the stored value. The settings file itself stays strict: deck never rewrites addresses when it reads the file. Errors are written in plain words beside their field. `kubectl deck settings validate` keeps the schema detail and also says in words when an entry mixes the fields of two kinds ("A url entry cannot also have a Service target; remove one.").
 
-Each entry in the list has a star button for every page that shows it (pressed when it is that page's favorite, with the label "Make Grafana the favorite of Kubernetes") and four icon buttons: Duplicate, Move up, Move down (within the entry's group, as the menu shows it, saved at once) and Delete (it asks first). The form has none of them. A discovered entry has Edit (a pencil: the override form, with name, group, local port, path, credential and hotkey; the row says "edited" once an override exists), Duplicate (a separate copy for a variant such as another path; use Edit to change the original itself), and Hide (Unhide when hidden), in place of Delete. `D` in the text UI does the same: the copy is named "<name> copy" (made unique), sits after the original, has no hotkey, and its credential is only a reference. Saving it goes through the same checks, and a command or credential still needs your answer in the terminal.
+Each entry in the list has a star button for every page that shows it (pressed when it is that page's favorite, with the label "Make Grafana the favorite of Kubernetes") and four icon buttons: Duplicate, Move up, Move down (within the entry's group, as the menu shows it, saved at once) and Delete (it asks first). The form has none of them. A discovered entry has Edit (a pencil: the override form, with name, group, local port, path, host, credential and hotkey; the row says "edited" once an override exists), Duplicate (a separate copy for a variant such as another path; use Edit to change the original itself), and Hide (Unhide when hidden), in place of Delete. `D` in the text UI does the same: the copy is named "<name> copy" (made unique), sits after the original, has no hotkey, and its credential is only a reference. Saving it goes through the same checks, and a command or credential still needs your answer in the terminal.
 
 - The page listens on `127.0.0.1` on a random port, and only while it is in use. It stops 10 seconds after the last
   tab closes (a reload reconnects in time), a minute after launch when no page opens, and when deck
@@ -357,11 +357,21 @@ The [security page](security.md#the-settings-page) holds the threat model and wh
 
 - **forward** entry: deck resolves the Service to a ready pod through EndpointSlices, forwards a local port on
   loopback (`127.0.0.1` and, when the machine has it, `::1`, as `kubectl port-forward` does), keeps the same local
-  port when the pod is replaced, copies the credential if there is one, and opens `http://localhost:<port><path>`.
-  The address says `localhost`, not `127.0.0.1`, because an application that pins its origin to
-  `http://localhost:<port>` (the Kubemoot dashboard does) refuses a sign-in from `http://127.0.0.1:<port>` as a
-  cross-origin request. The scheme is `https` for remote ports 443 and 8443 or a port name that contains
-  `https`.
+  port when the pod is replaced, copies the credential if there is one, and opens
+  `http://<name>.localhost:<port><path>`, where `<name>` is the entry's name made safe for a host name
+  (`Kubernetes Dashboard` is `kubernetes-dashboard`). A browser keeps cookies by host and not by port, so every
+  forward on `localhost` shares one cookie jar and dashboards sign each other out. Each forward gets its own host
+  instead, and browsers resolve every `*.localhost` name to the loopback addresses ([browser support](platforms.md#browsers-and-the-localhost-names)).
+  The forward still listens on loopback only, and deck's own checks of the page connect to loopback and send the host
+  `localhost`.
+  Two entries whose names make the same host name add their namespace (`grafana-monitoring`), and then a short hash.
+  The scheme is `https` for remote ports 443 and 8443 or a port name that contains `https`.
+  An application that pins its origin to `http://localhost:<port>` (the Kubemoot dashboard does) refuses a
+  sign-in from any other host as a cross-origin request, so such an entry opens on plain `localhost`: set
+  `"host": "localhost"` on the entry or override, the annotation `deck.kubemoot.org/host: localhost`, or choose
+  "Plain localhost" in the settings page. The catalog row of the Kubemoot dashboard says so already. The address is
+  never `127.0.0.1`, which an application that pins `localhost` refuses too. `kubectl deck list -o wide` and
+  `-o json` show the address deck would open, and the copy key (`y`) copies it.
 - After a forwarded page opens, deck sends it one request (HEAD, or GET when the server refuses HEAD) through the
   forward, once, with no retry. If the page answers 404, the status line says "opened, but the page answered 404:
   check the path", because a wrong `path` is the usual cause. Pages on `https` ports are not requested, because their

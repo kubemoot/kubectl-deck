@@ -57,7 +57,7 @@ Observability                                                │ Grafana
 > ● Grafana                      forward  up                 │ Dashboards and alerts
   ○ Prometheus                   forward                     │ kind    forward monitoring/svc/grafana
   ○ Alertmanager                 forward                     │ ports   local 3000, remote service
-Platform                                                     │ opens   localhost:3000/
+Platform                                                     │ opens   grafana.localhost:3000/
   ○ Argo CD                      url                         │ login   admin, password from monitoring/grafana
   ○ Headlamp                     forward                     │ from    annotation on Service Grafana
                                                              │ state   ● answering
@@ -131,7 +131,7 @@ What comes next, and what deck leaves out, is in [docs/roadmap.md](docs/roadmap.
 - deck has the access your kubeconfig gives kubectl, and no more. It starts in one context and never follows a
   later `kubectl config use-context`. Press `x` to switch deck's own session to another context; the kubeconfig is never
   written.
-- Forwards bind to loopback only (`127.0.0.1` and `::1`), and pages open as `http://localhost:<port>`.
+- Forwards bind to loopback only (`127.0.0.1` and `::1`), and pages open as `http://<name>.localhost:<port>`, a host of their own for each dashboard, so dashboards do not share cookies.
 - Text from the cluster is untrusted: it is cleaned of terminal escape sequences before it is shown, and a
   credential annotation may name only a Secret or ServiceAccount in the annotated object's own namespace.
 - Credentials are held in memory only long enough to copy them, never logged or written to a file, and cleared
