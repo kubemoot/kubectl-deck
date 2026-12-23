@@ -385,8 +385,13 @@ func (r *run) startTargetWatch() {
 	if err == nil && ref.Kind == entry.ResService {
 		// A Pending pod is in no slice, and a probe's result shows on the pod first. This watch only adds wakes, so it
 		// says nothing when it cannot be opened (Forbidden, say): the slice watch owns the warning.
-		safego.Go(func() { r.watchLoop(r.ctx, r.servicePods(ref.Name), func(error) {}) })
+		safego.Go(func() { r.watchLoop(r.ctx, r.servicePods(ref.Name), ignoreWatchProblem) })
 	}
+}
+
+// ignoreWatchProblem drops a watch error: the slice watch reports its own, and the pod watch only adds wakes.
+func ignoreWatchProblem(error) {
+	// Nothing to report: see the slice watch.
 }
 
 // servicePods watches the pods a Service selects; a Service with no selector has none to watch.

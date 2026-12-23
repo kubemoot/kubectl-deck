@@ -8,6 +8,9 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
 )
 
+// setCookieHeader is the response header that carries cookies.
+const setCookieHeader = "Set-Cookie"
+
 // trimPrefix removes the API prefix from a path that starts with it, as a whole segment: "<prefix>" is "/" and
 // "<prefix>/x" is "/x", while "<prefix>x" is another path.
 func trimPrefix(p, prefix string) (string, bool) {
@@ -66,7 +69,7 @@ func rewriteLocation(h http.Header, r locationRule) {
 // dropCookieDomains removes the Domain attribute of each Set-Cookie, so a cookie stays host-only: the browser keeps it for
 // the host of this page and sends it nowhere a cookie for a parent domain would go.
 func dropCookieDomains(h http.Header) {
-	cookies := h.Values("Set-Cookie")
+	cookies := h.Values(setCookieHeader)
 	for i, c := range cookies {
 		parts := strings.Split(c, ";")
 		kept := parts[:1]
@@ -78,14 +81,14 @@ func dropCookieDomains(h http.Header) {
 		cookies[i] = strings.Join(kept, ";")
 	}
 	if len(cookies) > 0 {
-		h["Set-Cookie"] = cookies
+		h[setCookieHeader] = cookies
 	}
 }
 
 // rewriteCookiePaths writes the Path attribute of each Set-Cookie that carries the API prefix as the path under the
 // application. Every other attribute and the cookie itself are kept as they are, byte for byte.
 func rewriteCookiePaths(h http.Header, prefix string) {
-	cookies := h.Values("Set-Cookie")
+	cookies := h.Values(setCookieHeader)
 	if len(cookies) == 0 || prefix == "" {
 		return
 	}
@@ -93,7 +96,7 @@ func rewriteCookiePaths(h http.Header, prefix string) {
 	for i, c := range cookies {
 		out[i] = cookiePath(c, prefix)
 	}
-	h["Set-Cookie"] = out
+	h[setCookieHeader] = out
 }
 
 // cookiePath rewrites the Path attribute of one Set-Cookie value.
