@@ -17,6 +17,7 @@ const keyReplica = keys.Replica
 // ReplicaChoice is one pod of a forward's Service or workload, as the chooser shows it. The controller fills the strings;
 // the chooser cleans them again before it draws them.
 type ReplicaChoice struct {
+	// Node, IP and Age are already text: a missing value is a dash.
 	Name, Node, IP, Age string
 	Ready               bool
 	Restarts            int
@@ -138,16 +139,9 @@ func replicaDetail(c ReplicaChoice) string {
 	if c.Ready {
 		ready = "ready"
 	}
-	parts := []string{ready, "node " + dashed(c.Node), "restarts " + strconv.Itoa(c.Restarts), "age " + dashed(c.Age), "ip " + dashed(c.IP)}
+	parts := []string{ready, "node " + c.Node, "restarts " + strconv.Itoa(c.Restarts), "age " + c.Age, "ip " + c.IP}
 	if c.Note != "" {
 		parts = append(parts, c.Note)
 	}
 	return strings.Join(parts, "  ")
-}
-
-func dashed(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
 }
