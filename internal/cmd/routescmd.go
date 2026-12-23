@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -153,9 +152,7 @@ func printRoutes(w io.Writer, rows []menu.RouteRow, format string) error {
 		if rows == nil {
 			rows = []menu.RouteRow{}
 		}
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return enc.Encode(rows)
+		return writeJSON(w, rows)
 	}
 	if len(rows) == 0 {
 		return nil

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -127,9 +126,7 @@ func (a *app) printRows(w io.Writer, rows []listRow, format string, headers bool
 		for i, r := range rows {
 			plain[i] = r.Row
 		}
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return enc.Encode(plain)
+		return writeJSON(w, plain)
 	case outputName:
 		return printNames(w, rows)
 	default:

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"slices"
@@ -138,13 +139,20 @@ func routesCell(r menu.Row) string {
 func uncheckedCell(rows []menu.RouteRow) string {
 	i := slices.IndexFunc(rows, func(r menu.RouteRow) bool { return r.URL != "" })
 	if i < 0 {
-		return fmt.Sprintf("found, not checked (%d)", len(rows))
+		return fmt.Sprintf("%s (%d)", routeUnchecked, len(rows))
 	}
-	text := "found, not checked: " + ansi.Truncate(cell(rows[i].URL), maxRouteWidth, "...")
+	text := routeUnchecked + ": " + ansi.Truncate(cell(rows[i].URL), maxRouteWidth, "...")
 	if len(rows) > 1 {
 		text += fmt.Sprintf(" (+%d)", len(rows)-1)
 	}
 	return text
+}
+
+// writeJSON writes the value as indented JSON, the form of every -o json.
+func writeJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
 }
 
 // showInCell is where the entry is listed: the contexts it names, or "All" when it names none.

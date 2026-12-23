@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 
@@ -86,9 +85,7 @@ func printForwards(w io.Writer, views []forwardView, format string, headers bool
 		for i, v := range views {
 			rows[i] = v.json()
 		}
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return enc.Encode(rows)
+		return writeJSON(w, rows)
 	case outputName:
 		for _, v := range views {
 			if _, err := fmt.Fprintln(w, v.name()); err != nil {
