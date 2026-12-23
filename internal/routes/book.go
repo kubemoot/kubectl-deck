@@ -17,9 +17,9 @@ const MaxChecks = 6
 type Job struct {
 	Key   string
 	Query Query
-	// Probe says whether a request may be sent to the address of a route. It is the caller's link-check rule: deck sends a
-	// request only to loopback addresses and the person's own links, never to a host a cluster object names, unless the settings say all. Nil allows none, so a route is
-	// found and shown but never looked at.
+	// Probe says whether a request may be sent to the address of a route. It is the caller's link-check rule: deck sends
+	// a request only to loopback addresses and the person's own links, never to a host a cluster object names, unless the
+	// settings say all. Nil allows none, so a route is found and shown but never looked at.
 	Probe func(address string) bool
 }
 

@@ -2,286 +2,175 @@
 # Rule: links-probed-only-when-owned
 # ADL: ASSERT [links-probed-only-when-owned] the link check sends a request only to entries from the person's own settings file or to loopback addresses, unless checkLinks is all: every caller of the probe function asks the controller's probes first, and probes reads the checkLinks setting, the entry's file source and the loopback test
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Engine: arch_read_go_functions, judged with grep and awk (import aliases, function bodies, a closure of the functions that send a request)
+# Engine: arch_read_go_functions (the shipped Go sources by function), judged with awk over each function's code lines; one awk pass per case.
 set -uo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
 arch_init links-probed-only-when-owned "${1:-}"
-PROBE_NAMES="$(arch_define probe-functions)"
-LOOP_ONLY="$(arch_define loopback-only-probes)"
-LOOP_TEST="$(arch_define loopback-test)"
-OWN_NAMES="$(arch_define ownership-evidence)"
-PUBLIC_PROBE="$(arch_define public-probe)"
-RULE_NAME="$(arch_define route-probe-rule)"
-PC_PATH="$(arch_define pagecheck-package)"
-CTRL_RE="$(arch_path_re controller-package)"
-PCK_RE="$(arch_path_re pagecheck-package)"
-FWD_RE="$(arch_path_re forward-checker)"
-CHK_RE="$(arch_path_re route-checker)"
-BOOK_RE="$(arch_path_re route-book)"
-export PROBE_NAMES LOOP_ONLY LOOP_TEST OWN_NAMES PUBLIC_PROBE RULE_NAME PC_PATH CTRL_RE PCK_RE FWD_RE CHK_RE
+funcs="$(arch_read_go_functions)" || { arch_fail "no Go source found, so nothing can be checked"; arch_done; }
 
-# Shared awk functions. Input lines are ./path:line:[function] text, as arch_read_go_functions prints them.
-# shellcheck disable=SC2016 # the awk program is in single quotes on purpose
-PARSE_AWK='
-function parse(s,   p, q, r, rest) {
-  p = index(s, ":"); P = substr(s, 1, p - 1); rest = substr(s, p + 1)
-  q = index(rest, ":"); LN = substr(rest, 1, q - 1); rest = substr(rest, q + 1)
-  r = index(rest, "] ")
-  if (r == 0) { FNAME = substr(rest, 2, length(rest) - 2); TX = "" }
-  else { FNAME = substr(rest, 2, r - 2); TX = substr(rest, r + 2) }
+# Shared awk helpers: parse an evidence line, follow the pagecheck import of each file (alias, dot import), mark the
+# references to probe names as SOH name STX, and scan one top-level element of a Go argument list.
+read -r -d '' awklib <<'AWK_EOF'
+function parse(r,   i) {
+  i = index(r, ":"); path = substr(r, 1, i - 1); r = substr(r, i + 1)
+  i = index(r, ":"); ln = substr(r, 1, i - 1) + 0; r = substr(r, i + 1)
+  i = index(r, "]"); fn = substr(r, 2, i - 2); text = substr(r, i + 2)
 }
-function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
-function closeat(s, from,   i, c, d) {
-  d = 1
-  for (i = from; i <= length(s); i++) {
-    c = substr(s, i, 1)
-    if (c == "(") d++
-    else if (c == ")") { d--; if (d == 0) return i }
+function track(   pre) {
+  if (path != curfile) { curfile = path; base = pkg; sub(/^.*\//, "", base); ares = base; dot = 0 }
+  if (match(text, "\"([^\"]*/)?" pkg "\"")) {
+    pre = substr(text, 1, RSTART - 1)
+    sub(/[ \t]+$/, "", pre); sub(/^.*[ \t]/, "", pre)
+    if (pre == ".") dot = 1
+    else if (pre != "" && pre != "import" && pre != "_") ares = ares "|" pre
   }
-  return 0
 }
-function splitargs(s, arr,   i, c, d, n, cur) {
-  n = 0; d = 0; cur = ""
-  for (i = 1; i <= length(s); i++) {
-    c = substr(s, i, 1)
-    if (c == "(" || c == "[" || c == "{") d++
-    else if (c == ")" || c == "]" || c == "}") d--
-    if (c == "," && d == 0) { arr[++n] = cur; cur = "" } else cur = cur c
+function mark(t, re,   out, m, lead, trail, nm) {
+  out = ""
+  while (match(t, re)) {
+    m = substr(t, RSTART, RLENGTH)
+    lead = (m ~ /^[A-Za-z0-9_]/) ? "" : substr(m, 1, 1)
+    trail = (m ~ /[A-Za-z0-9_]$/) ? "" : substr(m, length(m), 1)
+    nm = substr(m, 1 + length(lead), length(m) - length(lead) - length(trail))
+    sub(/^.*[.]/, "", nm)
+    out = out substr(t, 1, RSTART - 1) lead "\001" nm "\002" trail
+    t = substr(t, RSTART + RLENGTH)
   }
-  if (trim(cur) != "") arr[++n] = cur
-  return n
+  return out t
 }
-function firstarg(s,   i, c, d) {
-  d = 0
-  for (i = 1; i <= length(s); i++) {
+function norm(t) {
+  t = mark(t, "(^|[^A-Za-z0-9_.])(" ares ")[.](" pnames ")([^A-Za-z0-9_]|$)")
+  if (dot) t = mark(t, "(^|[^A-Za-z0-9_.\001])(" pnames ")([^A-Za-z0-9_]|$)")
+  return t
+}
+function scan(s, i,   d, c, q) {
+  d = 0; q = ""
+  for (; i <= length(s); i++) {
     c = substr(s, i, 1)
-    if (c == "(" || c == "[" || c == "{") d++
-    else if (c == ")" || c == "]" || c == "}") { d--; if (d < 0) return substr(s, 1, i - 1) }
-    else if (c == "," && d == 0) return substr(s, 1, i - 1)
+    if (q != "") { if (c == "\\" && q == "\"") i++; else if (c == q) q = ""; continue }
+    if (c == "\"" || c == "`") { q = c; continue }
+    if (c ~ /[(\[{]/) d++
+    else if (c ~ /[)\]}]/) { if (d == 0) return i; d-- }
+    else if (c == "," && d == 0) return i
   }
-  return s
+  return i
 }
-'
+AWK_EOF
 
-# report <case> <lines>: one arch_fail per non-empty line.
-report() {
-  local case_id="$1" line
-  while IFS= read -r line; do
-    if [ -n "${line}" ]; then arch_fail "${case_id}" "${line}"; fi
-  done <<<"$2"
-}
-
-# nothing_to_read: the tree holds no Go source, so no case has anything to judge; fail every case that can fail.
-nothing_to_read() {
-  local c
-  for c in ${ARCH_CASES}; do
-    case "${c}" in
-      *-may-be-asked-by-*|*-may-call-*) ;;
-      *) arch_fail "${c}" "the tree holds no Go source to read" ;;
-    esac
-  done
-  arch_done
-}
-
-# pagecheck_facts: from the pagecheck package, which functions send a request (a call of the HTTP client, or of a
-# function that sends), which exported ones are probes beyond the named ones, and whether Status calls the loopback test.
-# shellcheck disable=SC2016 # the awk program is in single quotes on purpose
-pagecheck_facts() {
-  printf '%s\n' "${FUNCS}" | arch_in "${PCK_RE}" | awk "${PARSE_AWK}"'
-    { parse($0); if (FNAME != "") { body[FNAME] = body[FNAME] "\n" TX; seen[FNAME] = 1 } }
-    END {
-      direct = "[Cc]lient\\.(Do|Get|Head|Post|PostForm)\\(|http\\.(Get|Head|Post|PostForm)\\(|\\.Do\\(|\\.RoundTrip\\(|net\\.Dial|\\.DialContext\\("
-      for (n in seen) if (body[n] ~ direct) snd[n] = 1
-      do {
-        ch = 0
-        for (n in seen) {
-          if (n in snd) continue
-          for (s in snd) if (body[n] ~ ("(^|[^A-Za-z0-9_])" s "\\(")) { snd[n] = 1; ch = 1; break }
-        }
-      } while (ch)
-      for (n in snd) {
-        print "SENDER " n
-        if (n ~ /^[A-Z]/ && index(" " ENVIRON["PROBE_NAMES"] " ", " " n " ") == 0) print "EXTRA " n
-      }
-      if ("Status" in seen) {
-        print "STATUS_FOUND"
-        if (body["Status"] !~ ("(^|[^A-Za-z0-9_.])" ENVIRON["LOOP_TEST"] "\\(")) print "NOLOOP"
-      }
-    }'
-}
-
-# probe_events: every reference to a probe function (REF, with kind pkg when the file imports the pagecheck package and
-# method for a call that passes arguments in a file that does not), every call of probes (ASK) and every call of a probe
-# held in a field, variable or parameter of function type (HELD), as ./path:line:KIND:function:name:kind.
-# shellcheck disable=SC2016 # the awk program is in single quotes on purpose
-probe_events() {
-  printf '%s\n' "${FUNCS}" | awk "${PARSE_AWK}"'
-    function qualbody(a, nm) { return ((a == ".") ? "" : a "\\.") nm "([^A-Za-z0-9_]|$)" }
-    function usable(a) { return (a != "" && a != "_") }
-    function addheld(s) { if (s != "" && s != "return" && s != "go" && s != "defer" && s != "case") held[s] = 1 }
-    function heldscan(i,   t, a, k, re, s) {
-      t = Ta[i]; a = (Pa[i] in A) ? A[Pa[i]] : BASE
-      if (usable(a)) for (k = 1; k <= np; k++) {
-        re = IDENT "[ \t]*(:=|=|:)[ \t]*" qualbody(a, pn[k])
-        if (match(t, re)) { s = substr(t, RSTART, RLENGTH); sub(/[ \t]*(:=|=|:).*/, "", s); sub(/^.*[^A-Za-z0-9_]/, "", s); addheld(s) }
-      }
-      if (match(t, TYPED)) { s = substr(t, RSTART, RLENGTH); sub(/[ \t]+func\(.*/, "", s); addheld(s) }
-    }
-    function propagate(   i, h, re, s, k, add) {
-      for (i = 1; i <= n; i++) {
-        if (Pa[i] !~ CTRL) continue
-        for (h in held) {
-          re = IDENT "[ \t]*(:=|=)[ \t]*([A-Za-z_][A-Za-z0-9_]*\\.)*" h "([^A-Za-z0-9_(]|$)"
-          if (match(Ta[i], re)) { s = substr(Ta[i], RSTART, RLENGTH); sub(/[ \t]*(:=|=).*/, "", s); sub(/^.*[^A-Za-z0-9_]/, "", s); add[s] = 1 }
-        }
-      }
-      for (k in add) addheld(k)
-    }
-    function refs(i,   t, a, q, k, nm, hit, kind, isdef) {
-      t = Ta[i]; q = (Pa[i] in A) ? A[Pa[i]] : BASE; a = (Pa[i] in A) ? A[Pa[i]] : ""; isdef = (t ~ /^func /)
-      for (k = 1; k <= np; k++) {
-        nm = pn[k]; hit = 0; kind = usable(a) ? "pkg" : "method"
-        if (nm in isloop) {
-          if (!isdef && t ~ ("\\." nm "\\([ \t]*[^ \t)]")) hit = 1
-          if (!isdef && a == "." && t ~ ("(^|[^A-Za-z0-9_.])" nm "\\([ \t]*[^ \t)]")) hit = 1
-        } else if (usable(q) && t ~ ("(^|[^A-Za-z0-9_.])" qualbody(q, nm))) { hit = 1; kind = "pkg" }
-        if (hit) print Pa[i] ":" La[i] ":REF:" Fa[i] ":" nm ":" kind
-      }
-    }
-    function helds(i,   t, h) {
-      t = Ta[i]
-      if (Pa[i] !~ CTRL) return
-      for (h in held) {
-        if (t ~ ("^func (\\([^)]*\\) )?" h "\\(")) continue
-        if (t ~ ("(^|[^A-Za-z0-9_])" h "\\(")) print Pa[i] ":" La[i] ":HELD:" Fa[i] ":" h ":call"
-      }
-    }
-    BEGIN {
-      m = split(ENVIRON["PC_PATH"], bp, "/"); BASE = bp[m]; CTRL = ENVIRON["CTRL_RE"]
-      np = split(ENVIRON["PROBE_NAMES"] " " ENVIRON["EXTRA_NAMES"], pn, " ")
-      nl = split(ENVIRON["LOOP_ONLY"], lo, " ")
-      for (i = 1; i <= nl; i++) isloop[lo[i]] = 1
-      IDENT = "[A-Za-z_][A-Za-z0-9_]*"
-      TYPED = IDENT "[ \t]+func\\((" IDENT "[ \t]+)?context\\.Context,[ \t]*(" IDENT "[ \t]+)?string\\)[ \t]*(int|string)"
-    }
-    {
-      parse($0); n++; Pa[n] = P; La[n] = LN; Fa[n] = FNAME; Ta[n] = TX
-      if (index(TX, ENVIRON["PC_PATH"] "\"") > 0 && TX ~ /^[ \t]*(import[ \t]+)?([A-Za-z_.][A-Za-z0-9_]*[ \t]+)?"/) {
-        t = TX; sub(/^[ \t]*(import[ \t]+)?/, "", t)
-        if (substr(t, 1, 1) == "\"") A[P] = BASE; else { sub(/[ \t].*/, "", t); A[P] = t }
-      }
-    }
-    END {
-      for (i = 1; i <= n; i++) if (Pa[i] ~ CTRL) heldscan(i)
-      propagate(); propagate()
-      for (i = 1; i <= n; i++) {
-        refs(i); helds(i)
-        if (Ta[i] !~ /^func / && Ta[i] ~ /(^|[^A-Za-z0-9_])probes\(/) print Pa[i] ":" La[i] ":ASK:" Fa[i] ":probes:call"
-      }
-    }'
-}
-
-# route_flag_param: the position and name of the boolean parameter of the Check function of the route checker.
-# shellcheck disable=SC2016 # the awk program is in single quotes on purpose
-route_flag_param() {
-  printf '%s\n' "${FUNCS}" | arch_in "${CHK_RE}" | awk "${PARSE_AWK}"'
-    { parse($0) }
-    FNAME == "Check" && TX ~ /^func / {
-      i = index(TX, "Check("); rest = substr(TX, i + 6); rest = substr(rest, 1, closeat(rest, 1) - 1)
-      c = splitargs(rest, a)
-      for (k = 1; k <= c; k++) if (trim(a[k]) ~ /[ \t]bool$/) { w = trim(a[k]); sub(/[ \t].*/, "", w); print k, w; exit }
-    }'
-}
-
-# route_book_calls <position> <name>: each Check call of the route book whose probing flag does not ask the rule of the job.
-# shellcheck disable=SC2016 # the awk program is in single quotes on purpose
-route_book_calls() {
-  printf '%s\n' "${FUNCS}" | arch_in "${BOOK_RE}" | IDX="$1" FLAG="$2" awk "${PARSE_AWK}"'
-    function lineat(q,   k) { for (k = nl; k > 1; k--) if (off[k] <= q) break; return lnum[k] }
-    { parse($0); nl++; off[nl] = length(s) + 1; lnum[nl] = LN; s = s TX " " }
-    END {
-      nm = ENVIRON["RULE_NAME"]
-      nilchk = nm "[ \t]*!=[ \t]*nil|nil[ \t]*!=[ \t]*[A-Za-z0-9_.]*" nm
-      pos = 1; calls = 0
-      while ((p = index(substr(s, pos), ".Check(")) > 0) {
-        start = pos + p - 1 + 7; calls++
-        inner = substr(s, start, closeat(s, start) - start)
-        expr = ""
-        if (match(tolower(inner), "(^|[^a-z0-9_.])" tolower(ENVIRON["FLAG"]) "[ \t]*:")) expr = firstarg(substr(inner, RSTART + RLENGTH))
-        else { c = splitargs(inner, a); expr = (ENVIRON["IDX"] == "last") ? a[c] : a[ENVIRON["IDX"] + 0] }
-        if (!(expr ~ nilchk && expr ~ (nm "\\("))) print "line " lineat(start) ": the route book passes the probing flag as " trim(expr) ", not a test of " nm " that the job has a rule and that it allowed the address"
-        pos = start
-      }
-      if (calls == 0) print "the route book holds no call of the checker Check, so nothing shows the flag asking the rule of the job"
-    }'
-}
-
-if ! FUNCS="$(arch_read_go_functions)"; then nothing_to_read; fi
-
-FACTS="$(pagecheck_facts)"
-EXTRA_NAMES="$(sed -n 's/^EXTRA //p' <<<"${FACTS}" | tr '\n' ' ')"
-export EXTRA_NAMES
-EVENTS="$(probe_events)"
+# report <case>: one arch_fail per non-empty line of standard input
+lawk() { local prog="$1"; shift; awk "$@" "${awklib}"$'\n'"${prog}"; }
+report() { local l; while IFS= read -r l; do [ -z "${l}" ] || arch_fail "$1" "${l}"; done; }
+pkg="$(arch_define pagecheck-package)"
+ctl_re="$(arch_path_re controller-package)"
+pc_re="$(arch_path_re pagecheck-package)"
+probes_names="$(arch_define probe-functions)"
 
 # probe-outside-the-controller
-# loopback-only-probes-may-be-asked-by-the-forward-checker: honored here, the forward checker's Status and Note are not
-# findings, and its Reach is.
-OUTSIDE="$(grep ':REF:' <<<"${EVENTS}" | arch_out "${CTRL_RE}" | arch_out "${PCK_RE}" |
-  awk -F: '
-    BEGIN { n = split(ENVIRON["LOOP_ONLY"], a, " "); for (i = 1; i <= n; i++) lo[a[i]] = 1 }
-    $1 ~ ENVIRON["FWD_RE"] && ($5 in lo) { next }
-    { print $1 ":" $2 " refers to the probe function " $5 }' | sort -u)" || true
-report probe-outside-the-controller "${OUTSIDE}"
+# loopback-only-probes-may-be-asked-by-the-forward-checker: Status and Note are honored in the forward checker
+senders="$(arch_in "${pc_re}" <<<"${funcs}" | lawk '
+  { parse($0); body[fn] = body[fn] " " text }
+  END {
+    for (f in body) if (body[f] ~ /[.]Do[(]|http[.](Get|Head|Post|PostForm|NewRequest|NewRequestWithContext)/) send[f] = 1
+    do { grew = 0
+      for (f in body) if (!(f in send)) for (s in send) if (body[f] ~ ("(^|[^A-Za-z0-9_])" s "[(]")) { send[f] = 1; grew = 1; break }
+    } while (grew)
+    for (f in send) if (f ~ /^[A-Z]/) print f }')"
+names="$(printf '%s\n%s\n' "${probes_names// /$'\n'}" "${senders}" | sort -u | grep -v '^$' | paste -sd'|')"
+outside="$(arch_out "${ctl_re}" <<<"${funcs}" | arch_out "${pc_re}")"
+ARCH_FC="$(arch_path_re forward-checker)"
+export ARCH_FC
+report probe-outside-the-controller < <(lawk '
+  function hit(nm) {
+    if (path ~ ENVIRON["ARCH_FC"] && nm ~ ("^(" lo ")$")) return
+    if (!((path ln nm) in seen)) { seen[path ln nm] = 1; print path ":" ln ": refers to the probe function " nm }
+  }
+  { parse($0); track(); t = norm(text)
+    while (match(t, "\001[A-Za-z]+\002")) { hit(substr(t, RSTART + 1, RLENGTH - 2)); t = substr(t, RSTART + RLENGTH) }
+    u = text
+    while (match(u, "[.](" lo ")[(][^)]")) { nm = substr(u, RSTART + 1, RLENGTH - 3); hit(nm); u = substr(u, RSTART + RLENGTH) } }' \
+  -v pkg="${pkg}" -v pnames="${names}" -v lo="$(arch_define loopback-only-probes | tr ' ' '|')" <<<"${outside}")
 
 # loopback-probe-skips-the-loopback-test
-if ! grep -q '^STATUS_FOUND$' <<<"${FACTS}"; then
-  arch_fail loopback-probe-skips-the-loopback-test "no Status function in the pagecheck package to read"
-elif grep -q '^NOLOOP$' <<<"${FACTS}"; then
-  arch_fail loopback-probe-skips-the-loopback-test "Status in the pagecheck package does not call ${LOOP_TEST}"
+status="$(arch_in "${pc_re}" <<<"${funcs}" | grep -E ':[0-9]+:\[Status\] ')"
+if [ -z "${status}" ]; then
+  arch_fail loopback-probe-skips-the-loopback-test "the pagecheck package has no Status function"
+elif ! grep -Eq "(^|[^A-Za-z0-9_])$(arch_define loopback-test)[(]" <<<"${status}"; then
+  arch_fail loopback-probe-skips-the-loopback-test "Status in the pagecheck package does not call $(arch_define loopback-test)"
 fi
 
 # probe-without-asking
-UNASKED="$(grep -E ':(REF:[^:]*:[^:]*:pkg|HELD:.*)$|:ASK:' <<<"${EVENTS}" | arch_in "${CTRL_RE}" |
-  awk -F: '
-    $4 == "" { next }
-    $3 == "ASK" { ask[$1 ":" $4] = 1; next }
-    { k = $1 ":" $4; if (!(k in use)) { use[k] = $1 ":" $2; nm[k] = $5; fnm[k] = $4 } }
-    END { for (k in use) if (!(k in ask)) print use[k] " the controller function " fnm[k] " uses " nm[k] " and never calls probes" }' | sort -u)" || true
-report probe-without-asking "${UNASKED}"
+report probe-without-asking < <(arch_in "${ctl_re}" <<<"${funcs}" | lawk '
+  function learn(i,   m, s, t, nm, st, j, c, k) {
+    m = M[i]
+    while (match(m, "[A-Za-z_][A-Za-z0-9_]*[ \t]*(:=|=|:)[ \t]*\001")) {
+      s = substr(m, RSTART, RLENGTH); sub(/[ \t]*(:=|=|:).*$/, "", s); hold[s] = 1; m = substr(m, RSTART + RLENGTH) }
+    m = M[i]
+    while (match(m, "[A-Za-z_][A-Za-z0-9_]*[(]([^()\001]*,[ \t]*)?\001")) {
+      s = substr(m, RSTART, RLENGTH); nm = s; sub(/[(].*$/, "", nm)
+      sub(/^[^(]*[(]/, "", s); sub(/\001$/, "", s); pass[nm] = pass[nm] " " gsub(/,/, ",", s); m = substr(m, RSTART + RLENGTH) }
+    if (T[i] !~ /^func /) return
+    t = T[i]; sub(/^func ([(][^)]*[)] )?/, "", t); nm = t; sub(/[(\[].*$/, "", nm); sub(/^[^(]*[(]/, "", t)
+    k = 0; st = 1
+    do { j = scan(t, st); s = substr(t, st, j - st); gsub(/^[ \t]+/, "", s); sub(/[ \t].*$/, "", s); sig[nm, k++] = s; c = substr(t, j, 1); st = j + 1 } while (c == ",")
+  }
+  function ask1(i,   m, key, pos) {
+    m = M[i]; key = P[i] SUBSEP F[i]
+    if (!(key in first) && match(m, "(^|[^A-Za-z0-9_])probes[(]")) first[key] = L[i] * 10000 + RSTART
+    pos = 0
+    if (match(m, "\001[A-Za-z]+\002[(]")) pos = RSTART
+    if (T[i] !~ /^func /) for (h in hold) if (match(m, "(^|[^A-Za-z0-9_])" h "[(]") && (pos == 0 || RSTART < pos)) pos = RSTART
+    if (pos > 0 && (!(key in first) || first[key] >= L[i] * 10000 + pos))
+      print P[i] ":" L[i] ": function " F[i] " uses a probe without calling probes before it"
+  }
+  { parse($0); track(); n++; P[n] = path; L[n] = ln; F[n] = fn; T[n] = text; M[n] = norm(text) }
+  END {
+    for (i = 1; i <= n; i++) learn(i)
+    for (f in pass) { c = split(pass[f], a, " "); for (j = 1; j <= c; j++) if ((f SUBSEP a[j]) in sig) hold[sig[f, a[j]]] = 1 }
+    for (i = 1; i <= n; i++) ask1(i) }' -v pkg="${pkg}" -v pnames="${probes_names// /|}")
 
 # probes-skips-the-ownership-check
-OWNERSHIP="$(printf '%s\n' "${FUNCS}" | arch_in "${CTRL_RE}" | awk "${PARSE_AWK}"'
-  { parse($0); if (FNAME == "probes") { body[P] = body[P] "\n" TX } }
-  END {
-    n = split(ENVIRON["OWN_NAMES"], own, " ")
-    c = 0
-    for (p in body) {
-      c++
-      for (i = 1; i <= n; i++) if (body[p] !~ ("(^|[^A-Za-z0-9_])" own[i] "([^A-Za-z0-9_]|$)")) print p " probes does not use " own[i]
-    }
-    if (c == 0) print "the controller package has no probes function to read"
-  }' | sort -u)" || true
-report probes-skips-the-ownership-check "${OWNERSHIP}"
+report probes-skips-the-ownership-check < <(arch_in "${ctl_re}" <<<"${funcs}" | grep -E ':[0-9]+:\[probes\] ' |
+  awk -v names="$(arch_define ownership-evidence)" '
+  { body = body " " $0 }
+  END { n = split(names, a, " ")
+    for (i = 1; i <= n; i++) if (body !~ ("(^|[^A-Za-z0-9_])" a[i] "([^A-Za-z0-9_]|$)")) print "the probes function does not use " a[i] }')
 
 # public-probe-outside-the-route-checker
-# route-checker-may-call-the-public-probe: honored here, every line of the route checker file is skipped.
-PUBLIC_OUT="$(printf '%s\n' "${FUNCS}" | awk "${PARSE_AWK}"'
-  { parse($0) }
-  P ~ ENVIRON["CHK_RE"] { next }
-  TX ~ ("^func (\\([^)]*\\) )?" ENVIRON["PUBLIC_PROBE"] "\\(") { next }
-  TX ~ ("(^|[^A-Za-z0-9_])" ENVIRON["PUBLIC_PROBE"] "([^A-Za-z0-9_]|$)") { print P ":" LN " refers to the public address probe " ENVIRON["PUBLIC_PROBE"] }' | sort -u)" || true
-report public-probe-outside-the-route-checker "${PUBLIC_OUT}"
+# route-checker-may-call-the-public-probe: the route checker file is left out of the search, however often it calls
+report public-probe-outside-the-route-checker < <(arch_out "$(arch_path_re route-checker)" <<<"${funcs}" |
+  awk -v name="$(arch_define public-probe)" '
+  { sub(/^[^]]*\] /, "", $0) }
+  { t = $0 }
+  t ~ ("^func ([(][^)]*[)] )?" name "[(]") || t ~ ("^[ \t]*" name "[(]") { next }
+  t ~ ("(^|[^A-Za-z0-9_])" name "([^A-Za-z0-9_]|$)") { print "refers to the public address probe " name }')
 
 # route-book-probes-without-the-rule
-if [ -z "$(printf '%s\n' "${FUNCS}" | arch_in "${BOOK_RE}")" ]; then
-  : # a tree without a route book has no Check call to judge
-else
-  # The flag is the boolean parameter of Check in the route checker; without that file it is the last argument, or a field named probe.
-  FLAG_PARAM="$(route_flag_param)"
-  : "${FLAG_PARAM:=last probe[a-z]*}"
-  read -r FLAG_POS FLAG_NAME <<<"${FLAG_PARAM}"
-  report route-book-probes-without-the-rule "$(route_book_calls "${FLAG_POS}" "${FLAG_NAME}")"
+book="$(arch_define route-book)"
+if [ -f "${book}" ]; then
+  report route-book-probes-without-the-rule < <(arch_in "$(arch_path_re route-book)" <<<"${funcs}" |
+    lawk '
+    function okflag(e) { return e ~ ("(^|[^A-Za-z0-9_])" pr "[ \t]*[!=]=[ \t]*nil") && e ~ ("(^|[^A-Za-z0-9_])" pr "[(]") }
+    function flagok(f, s,   l, n, i, id) {
+      if (okflag(f)) return 1
+      id = f; gsub(/^[ \t\n!(]+|[ \t\n)]+$/, "", id)
+      if (id !~ /^[A-Za-z_][A-Za-z0-9_]*$/) return 0
+      n = split(s, l, "\n")
+      for (i = 1; i <= n; i++) if (match(l[i], "^[ \t]*(var[ \t]+)?" id "[ \t]*:?=") && okflag(substr(l[i], RSTART + RLENGTH))) return 1
+      return 0
+    }
+    function judge(f, s,   k, i, j, c, a, n, x, t, flag) {
+      while ((k = index(s, ".Check(")) > 0) {
+        i = k + 7; n = 0
+        do { j = scan(s, i); a[++n] = substr(s, i, j - i); c = substr(s, j, 1); i = j + 1 } while (c == ",")
+        flag = a[n]
+        for (x = 1; x <= n; x++) if (match(a[x], "(^|[^A-Za-z0-9_])" pr "[ \t]*:")) {
+          t = substr(a[x], RSTART + RLENGTH); flag = substr(t, 1, scan(t, 1) - 1) }
+        if (!flagok(flag, s)) { gsub(/[ \t\n]+/, " ", flag); print path ": function " f " passes " flag " to Check without asking the job probe rule" }
+        s = substr(s, k + 7)
+      }
+    }
+    { parse($0); body[fn] = body[fn] text "\n" }
+    END { for (f in body) judge(f, body[f]) }' -v pr="$(arch_define route-probe-rule)")
 fi
-
 arch_done
