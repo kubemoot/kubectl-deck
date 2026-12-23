@@ -43,6 +43,8 @@ func (s Source) target() string {
 // Pod is one pod's readiness, as its status says.
 type Pod struct {
 	Name string
+	// Phase is the pod's phase, as its status says.
+	Phase string
 	// Started is the serving container's started flag; StartedKnown is false when the status has none.
 	Started, StartedKnown bool
 	Ready                 bool
@@ -147,7 +149,7 @@ func (st *State) fillPods(shown []forward.Replica, now time.Time) {
 	probesRead := false
 	for _, r := range shown {
 		if r.Pod == nil {
-			st.Pods = append(st.Pods, Pod{Name: sanitize.Line(r.Name), Ready: r.Ready, Restarts: r.Restarts})
+			st.Pods = append(st.Pods, Pod{Name: sanitize.Line(r.Name), Phase: sanitize.Line(r.Phase), Ready: r.Ready, Restarts: r.Restarts})
 			continue
 		}
 		container := servingContainer(r.Pod, r.Port, r.PortOK)

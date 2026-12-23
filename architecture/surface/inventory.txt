@@ -8,7 +8,9 @@ command	deck settings
 command	deck settings edit
 command	deck settings path
 command	deck settings validate
+command	deck status
 command	deck stop
+command	deck up
 command	deck version
 flag	deck	--context	
 flag	deck	--insecure-settings	
@@ -39,5 +41,10 @@ flag	deck open	--pod
 flag	deck open	--port	
 flag	deck open	--via	
 flag	deck routes	--output	-o
+flag	deck status	--output	-o
+flag	deck status	--timeout	
+flag	deck status	--wait	
 flag	deck stop	--all	
 flag	deck stop	--yes	
+flag	deck up	--output	-o
+flag	deck up	--tag	

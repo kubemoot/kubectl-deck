@@ -60,7 +60,7 @@ context once when it starts and never follows a later "kubectl config use-contex
 	root.SetErr(sanitize.NewWriter(streams.Err))
 	a.addFlags(root.PersistentFlags())
 	root.SetHelpTemplate(root.HelpTemplate() + "\n" + version.HelpFooter() + "\n")
-	root.AddCommand(a.listCmd(), a.openCmd(), versionCmd(), completionCmd(root), a.clearCmd(), a.settingsCmd(), a.annotateCmd(), a.stopCmd(), a.routesCmd())
+	root.AddCommand(a.listCmd(), a.openCmd(), versionCmd(), completionCmd(root), a.clearCmd(), a.settingsCmd(), a.annotateCmd(), a.stopCmd(), a.routesCmd(), a.upCmd(), a.statusCmd())
 	return root
 }
 
@@ -79,14 +79,31 @@ func Execute() int {
 	if err := root.ExecuteContext(ctx); err != nil {
 		errOut := sanitize.NewWriter(os.Stderr)
 		_, _ = errOut.Write([]byte("kubectl-deck: " + err.Error() + "\n"))
-		var u usageError
-		if errors.As(err, &u) {
-			return exitUsage
-		}
-		return 1
+		return exitStatus(err)
 	}
 	return 0
 }
+
+// exitStatus is the exit status of a failed command.
+func exitStatus(err error) int {
+	var u usageError
+	var n notFoundError
+	switch {
+	case errors.As(err, &u):
+		return exitUsage
+	case errors.As(err, &n):
+		return exitNotFound
+	}
+	return 1
+}
+
+// exitNotFound is the exit status of up and status when nothing has the name or the tags asked for.
+const exitNotFound = 3
+
+// notFoundError says nothing was found to act on; it exits with status 3.
+type notFoundError struct{ msg string }
+
+func (n notFoundError) Error() string { return n.msg }
 
 // exitUsage is the exit status of a command that cannot run the way it was started: the menu with no terminal.
 const exitUsage = 2

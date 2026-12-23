@@ -311,6 +311,65 @@ it and says why. It also leaves a forward whose record changed after you were as
 command covers all its forwards, the starting ones included, waits until their records and listeners are gone, and says
 when they are not after 10 seconds. It exits non-zero when a forward is not stopped.
 
+## `kubectl deck up [name...]`
+
+Starts the port-forwards of entries for a script and holds them until Ctrl-C or SIGTERM. It opens no menu and no
+browser, and copies nothing to the clipboard.
+
+```bash
+kubectl deck up grafana --context homelab
+kubectl deck up --tag lab --context homelab -o json
+```
+
+| Flag | Meaning |
+|------|---------|
+| `--context` | required: up refuses without it, so a script never acts on whatever context is current |
+| `--tag` | also start every entry that has all the given tags (hidden entries are left out; name them to include them) |
+| `-o`, `--output` | `text` (default) or `json` |
+
+It starts the entries named and the entries the tags match; a name is an entry's name, as `open` matches it. When every
+forward is up or has failed it prints one line per entry on standard output (name, address and state, separated by tabs;
+with `-o json` one object with `name`, `address`, `state` and `error`), then a line `ready` (`{"state":"ready"}`).
+States are `up`, `up (held by another deck)`, `link` (printed only), `skipped` (a command entry is never run) and
+`failed`. A forward another deck holds is used as it is and ends with that deck. Its own forwards write lock records, so
+`list --forwards` and `stop` see them. Notes and later state changes go to standard error.
+
+Exit status: 0 after a clean stop; 1 when a forward failed to start (the others stay up until you stop `up`; when none
+started it ends at once); 2 for a usage error; 3 when a name or the tags match nothing.
+
+```sh
+mkfifo lines
+kubectl deck up grafana --context homelab > lines &
+pid=$!
+while IFS=$'\t' read -r name address state; do
+  [ "$name" = ready ] && break
+  echo "$name is at $address ($state)"
+done < lines
+kill "$pid"
+```
+
+## `kubectl deck status <entry | kind/name>`
+
+Says whether the pods behind an entry, or a Service, workload or Pod, are ready, and why not. It only reads.
+
+```bash
+kubectl deck status grafana
+kubectl deck status svc/vllm -n models -o json
+kubectl deck status svc/api --wait --timeout 5m
+```
+
+It prints the readiness line, the endpoints of a Service, each pod with its phase, ready state and restarts (the first
+four, the ones not ready first), the probes and the latest probe failure. A plain name that is no entry is read as the
+Service of that name.
+
+| Flag | Meaning |
+|------|---------|
+| `-o`, `--output` | `text` (default) or `json` |
+| `--wait` | wait until a pod is ready, watching the pods as `open` does |
+| `--timeout` | with `--wait`, give up after this long (default 2m, a safety net); the message says what was last seen |
+
+Exit status: 0 ready, 1 not ready, 2 usage error, 3 not found.
+
 ## `kubectl deck routes <svc/name | entry>`
 
 Lists the public routes the cluster declares for a Service: the HTTPRoutes and Ingresses that send traffic to it, the
