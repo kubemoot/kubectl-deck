@@ -2,6 +2,7 @@ package portholder
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -67,4 +68,29 @@ func parseLsof(out string) (Process, bool) {
 		}
 	}
 	return p, p.PID != 0
+}
+
+// Program is the path of the program the process runs, as ps names it.
+func (l Lsof) Program(ctx context.Context, pid int) (string, error) {
+	if l.Run == nil {
+		return "", ErrCannotVerify
+	}
+	out, err := l.Run.Output(ctx, []string{"ps", "-o", "comm=", "-p", strconv.Itoa(pid)}, "")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// Holds says whether lsof shows the process listening on the port. lsof exits with a failure when nothing matches, so
+// a failed run with no output is a no.
+func (l Lsof) Holds(ctx context.Context, pid, port int) (bool, error) {
+	if l.Run == nil {
+		return false, ErrCannotVerify
+	}
+	out, err := l.Run.Output(ctx, []string{"lsof", "-nP", "-a", "-p", strconv.Itoa(pid), "-iTCP:" + strconv.Itoa(port), "-sTCP:LISTEN", "-Fp"}, "")
+	if errors.Is(err, execx.ErrNotFound) {
+		return false, err
+	}
+	return err == nil && strings.TrimSpace(string(out)) != "", nil
 }

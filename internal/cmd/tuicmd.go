@@ -21,6 +21,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/config"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
+	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/menu"
 	"github.com/kubemoot/kubectl-deck/internal/pagecheck"
 	"github.com/kubemoot/kubectl-deck/internal/pages"
@@ -30,6 +31,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
+	"github.com/kubemoot/kubectl-deck/internal/stopper"
 	"github.com/kubemoot/kubectl-deck/internal/tui"
 	"github.com/kubemoot/kubectl-deck/internal/version"
 	"github.com/kubemoot/kubectl-deck/internal/weburl"
@@ -55,12 +57,15 @@ func (a *app) runMenu(cmd *cobra.Command, _ []string) error {
 	if p, ok := s.Browser.(*printOpener); ok {
 		p.out = nil // the menu owns the screen: the address goes in its status line
 	}
-	return a.openTUI(ctx, s, m, uiConfig{Getenv: a.getenv, NoBanner: a.noBanner, NoColor: a.noColor, NoMouse: a.noMouse, NoMotion: a.noMotion, Reporter: a.menuReporter(m), Clipboard: a.detectClipboard, ContextFlag: flagChoseContext, Routes: a.routeBook, Public: a.publicInspect})
+	err = a.openTUI(ctx, s, m, uiConfig{Getenv: a.getenv, NoBanner: a.noBanner, NoColor: a.noColor, NoMouse: a.noMouse, NoMotion: a.noMotion, Reporter: a.menuReporter(m), Clipboard: a.detectClipboard, ContextFlag: flagChoseContext, Routes: a.routeBook, Public: a.publicInspect, Stopper: a.stopperFor})
+	s.Close() // the forwards end before anything is said about them
+	a.sayTerminated(cmd.ErrOrStderr())
+	return err
 }
 
 // runTUI runs the Bubble Tea program on the terminal.
 func runTUI(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfig) error {
-	ctl := &controller{s: s, m: m, getenv: ui.Getenv, host: newSettingsHost(s, m), reporter: ui.Reporter, clipboard: ui.Clipboard, contextFlag: ui.ContextFlag, bookFor: ui.Routes, public: ui.Public}
+	ctl := &controller{s: s, m: m, getenv: ui.Getenv, host: newSettingsHost(s, m), reporter: ui.Reporter, clipboard: ui.Clipboard, contextFlag: ui.ContextFlag, bookFor: ui.Routes, public: ui.Public, newStopper: ui.Stopper}
 	defer ctl.host.close()
 	defer ctl.stopRoutes()
 	ctl.fetchServerVersion(ctx)
@@ -109,6 +114,8 @@ type controller struct {
 	routeCancel context.CancelFunc
 	// public looks at the address of a public route; the zero value is the real look, and tests give it a connection.
 	public portcheck.Inspector
+	// newStopper builds what stops a forward another deck holds.
+	newStopper func(locks lock.Store) stopper.Stopper
 }
 
 // fetchServerVersion reads the API server version once, in the background; the header shows it when it arrives.

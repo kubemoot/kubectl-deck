@@ -10,8 +10,10 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/banner"
 	"github.com/kubemoot/kubectl-deck/internal/cluster"
 	"github.com/kubemoot/kubectl-deck/internal/config"
+	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/routes"
+	"github.com/kubemoot/kubectl-deck/internal/stopper"
 	"github.com/kubemoot/kubectl-deck/internal/tui"
 	"github.com/kubemoot/kubectl-deck/internal/version"
 )
@@ -33,6 +35,8 @@ type uiConfig struct {
 	Routes func(pin *cluster.Pinned) *routes.Book
 	// Public looks at the address of a public route; the zero value is the real look.
 	Public portcheck.Inspector
+	// Stopper builds what stops a forward another deck holds; nil uses this machine.
+	Stopper func(locks lock.Store) stopper.Stopper
 }
 
 // colorEnabled reports whether the UI uses color: not with --no-color, NO_COLOR set (to anything), TERM=dumb, or

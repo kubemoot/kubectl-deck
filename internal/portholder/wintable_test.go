@@ -54,3 +54,16 @@ func TestWindowsTableRefusesATruncatedOrEmptyBuffer(t *testing.T) {
 		t.Error("a table of no rows has no owner")
 	}
 }
+
+func TestWindowsTablesAreReadForEveryRowOfAPort(t *testing.T) {
+	v4 := table4([2]int{24001, 5}, [2]int{24001, 6})
+	v6 := table6([2]int{24001, 7})
+	for _, pid := range []int{5, 6, 7} {
+		if !listens(v4, v6, pid, 24001) {
+			t.Errorf("pid %d listens", pid)
+		}
+	}
+	if listens(v4, v6, 8, 24001) || listens(v4, v6, 5, 24002) || listens(nil, nil, 5, 24001) {
+		t.Error("another pid or port does not match")
+	}
+}

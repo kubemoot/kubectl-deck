@@ -175,7 +175,7 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 		return execx.Foreground(ctx, res.Command, cmd.InOrStdin(), cmd.OutOrStdout(), errOut)
 	}
 	if res.Held {
-		return holdForward(ctx, cmd, s, e, plan.stopOnLost)
+		return a.holdOpen(ctx, cmd, s, e, plan.stopOnLost)
 	}
 	return nil
 }
@@ -317,6 +317,14 @@ func proxiedWords(res session.Opened, sep string) string {
 		return ""
 	}
 	return sep + throughProxyWords
+}
+
+// holdOpen holds the forward, then ends it and, when a termination signal ended the run, says so.
+func (a *app) holdOpen(ctx context.Context, cmd *cobra.Command, s *session.Session, e entry.Entry, stopOnLost bool) error {
+	err := holdForward(ctx, cmd, s, e, stopOnLost)
+	s.Close()
+	a.sayTerminated(cmd.ErrOrStderr())
+	return err
 }
 
 // holdForward keeps the forward up until Ctrl-C, saying when its state changes. It also ends, saying so, when the forward

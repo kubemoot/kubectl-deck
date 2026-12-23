@@ -34,6 +34,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/proxy"
 	"github.com/kubemoot/kubectl-deck/internal/routes"
 	"github.com/kubemoot/kubectl-deck/internal/session"
+	"github.com/kubemoot/kubectl-deck/internal/stopper"
 )
 
 // app holds what the commands share.
@@ -65,6 +66,10 @@ type app struct {
 	newSession func(ctx context.Context, errOut io.Writer) (*session.Session, error)
 	// liveSession gives the session that reads the lock records for list --forwards; tests replace it.
 	liveSession func() *session.Session
+	// newStopper builds what stops the forwards of other decks; nil uses this machine. Tests replace it.
+	newStopper func(locks lock.Store) stopper.Stopper
+	// terminated says whether a termination signal ended the run.
+	terminated func() bool
 	// runEditor runs the editor on a file; tests replace it.
 	runEditor func(ctx context.Context, argv []string, out, errOut io.Writer) error
 	// detectClipboard finds the clipboard; tests replace it.

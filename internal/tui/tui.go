@@ -407,7 +407,7 @@ func (m Model) refreshed(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case changedMsg:
 		return m.changed()
 	case forwardsMsg:
-		return m.gotForwards(msg), nil
+		return m.forwardsRead(msg)
 	case replicaMsg:
 		return msg.apply(m)
 	case commandDoneMsg:
@@ -415,6 +415,15 @@ func (m Model) refreshed(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.message = doneText(msg.err)
 	}
 	return m, nil
+}
+
+// forwardsRead takes the list of forwards; after a stop it reads again what other terminals hold.
+func (m Model) forwardsRead(msg forwardsMsg) (tea.Model, tea.Cmd) {
+	m = m.gotForwards(msg)
+	if msg.notice == "" {
+		return m, nil
+	}
+	return m, m.elsewhereCmd()
 }
 
 // changed takes a change of forward state: the rows, the message, and the overlay of forwards when it is open.

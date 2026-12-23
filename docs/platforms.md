@@ -77,6 +77,13 @@ A forward is recorded in `$XDG_RUNTIME_DIR/kubectl-deck/` when that is set, and 
 the temporary directory, `kubectl-deck-<uid>`, mode `0700`. The record is protected by an operating system file
 lock, so a record whose deck is gone is recognised as stale and removed. `kubectl deck list --forwards` and the `f` panel and the menu read these records without changing them or trying a lock: a record whose process is gone is shown as stale, never as a forward that is up. A process id that the system has given to another process, with the port answering, reads as up there; opening and stopping a forward go by the lock. Each record holds the pid, the entry, the context and a name for the terminal (a tmux pane, a screen or Windows Terminal session, or the terminal device on Linux).
 
+## Stopping a forward another terminal holds
+
+`kubectl deck stop` and `s` in the live-forwards panel check the holder first. Linux reads the executable and the
+listening sockets of the process from `/proc`; macOS asks `ps` and `lsof`; Windows reads the image name and the listener
+table. A system with none of these refuses to stop another process's forward. On Linux and macOS the holder gets SIGTERM
+and cleans up; on Windows the process is ended, and the command that ended it removes the record.
+
 ## What deck can see of a busy port
 
 When the usual local port of a forward is taken, deck says what holds it. Another deck is always known from its lock record. For anything else deck asks the operating system only what an ordinary user may see, for the one port it is blocked on, and uses only the program's name and pid (never its command line, which can hold a secret):

@@ -157,7 +157,7 @@ Press `f` to open a panel over the menu listing every forward that is up, in any
 | `s` | stop the selected forward, when this deck started it |
 | Esc, `f`, `q` | close the panel |
 
-A deck stops only the forwards it started. For a forward another terminal holds, `s` says who holds it and that it has to be stopped in that terminal. The same list, without the panel, is `kubectl deck list --forwards` (see [Commands](commands.md#live-forwards)).
+`s` stops the selected forward at once when this deck holds it. For a forward another terminal holds, the panel asks "Stop the forward to <target> held by another terminal (pid N)? y/n": `y` stops it and any other key cancels. The deck that holds it then stops all its forwards and exits, with a line in its terminal saying so (on Windows it is ended and prints nothing), so the question also says how many other forwards stop with it. From a script or a shell, `kubectl deck stop` does the same (see [Commands](commands.md#kubectl-deck-stop-entry--kindname)). The same list, without the panel, is `kubectl deck list --forwards` (see [Commands](commands.md#live-forwards)).
 
 ### Why a pod is not ready
 

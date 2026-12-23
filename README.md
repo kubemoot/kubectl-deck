@@ -115,6 +115,7 @@ a certificate that ends soon, a login wall in front. See [how deck finds dashboa
 
 Other commands: `kubectl deck list` (an aligned table, `-o wide` for more, `-o name` for scripts), `kubectl deck open grafana`,
 `kubectl deck open svc/myservice -n foo` (any Service, workload or Pod),
+`kubectl deck stop grafana` or `stop --all` (end forwards, this terminal's or another's),
 `kubectl deck annotate svc/grafana -n monitoring` (prints the annotations for a Service, for you to review),
 `kubectl deck settings edit`, `kubectl deck completion zsh`. `kubectl deck open -n bar foo` opens the
 entry foo in bar if there is one, else the Service foo. Every command has `--help` with examples;

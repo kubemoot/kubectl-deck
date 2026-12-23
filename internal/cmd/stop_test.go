@@ -1,0 +1,284 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"io"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kubemoot/kubectl-deck/internal/lock"
+	"github.com/kubemoot/kubectl-deck/internal/session"
+	"github.com/kubemoot/kubectl-deck/internal/stopper"
+)
+
+// stopRig is a harness whose lock folder holds forwards of other decks, and whose stopper signals none of them.
+type stopRig struct {
+	*harness
+	locks     lock.Store
+	held      map[int][]*lock.Held
+	deaf      bool
+	signalled []int
+}
+
+func newStopRig(t *testing.T) *stopRig {
+	t.Helper()
+	h := newHarness(t)
+	r := &stopRig{harness: h, locks: lock.Store{Dir: filepath.Join(h.dir, "run")}, held: map[int][]*lock.Held{}}
+	h.app.liveSession = func() *session.Session { return &session.Session{Locks: r.locks} }
+	h.app.newStopper = func(locks lock.Store) stopper.Stopper {
+		return stopper.Stopper{Locks: locks, Verify: r, Wait: time.Second, Poll: time.Millisecond,
+			Open: func(pid int) (stopper.Process, bool) { return stopProcess{r, pid}, true }}
+	}
+	return r
+}
+
+type stopProcess struct {
+	r   *stopRig
+	pid int
+}
+
+func (p stopProcess) Terminate() error {
+	p.r.signalled = append(p.r.signalled, p.pid)
+	for _, h := range p.r.held[p.pid] {
+		h.Release()
+	}
+	return nil
+}
+
+func (stopProcess) Release() {}
+
+func (r *stopRig) Program(context.Context, int) (string, error) { return "/usr/bin/kubectl-deck", nil }
+
+func (r *stopRig) Holds(_ context.Context, pid, port int) (bool, error) {
+	for _, rec := range r.locks.List(context.Background()) {
+		if rec.PID == pid && rec.LocalPort == port && rec.State != lock.Stale {
+			return !r.deaf, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *stopRig) forward(t *testing.T, info lock.Info) *lock.Held {
+	t.Helper()
+	k := lock.Key{Cluster: info.Context, Namespace: info.Namespace, Target: info.Target, RemotePort: "80", LocalPort: info.LocalPort}
+	h, err := r.locks.Acquire(k, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.Release)
+	r.held[info.PID] = append(r.held[info.PID], h)
+	return h
+}
+
+// three are Grafana and Loki of one deck, and another Grafana of another deck in another namespace.
+func (r *stopRig) three(t *testing.T) {
+	t.Helper()
+	r.forward(t, lock.Info{PID: 11, LocalPort: 24001, Namespace: "mon", Target: "svc/grafana", Entry: "Grafana", Context: "home"})
+	r.forward(t, lock.Info{PID: 11, LocalPort: 24002, Namespace: "mon", Target: "app=loki", As: "deploy/loki", Context: "home"})
+	r.forward(t, lock.Info{PID: 12, LocalPort: 24003, Namespace: "staging", Target: "svc/grafana", Entry: "Grafana", Context: "work", Terminal: "pts/3"})
+}
+
+func (r *stopRig) stop(t *testing.T, input string, args ...string) error {
+	t.Helper()
+	root := newRoot(r.app, Streams{In: strings.NewReader(input), Out: r.out, Err: r.errOut})
+	root.SetArgs(append([]string{"stop"}, args...))
+	return root.ExecuteContext(context.Background())
+}
+
+func (r *stopRig) left() int { return len(r.locks.List(context.Background())) }
+
+func TestStopAsksAndAYesStopsTheForward(t *testing.T) {
+	r := newStopRig(t)
+	r.three(t)
+	if err := r.stop(t, "y\n", "grafana", "-n", "mon"); err != nil {
+		t.Fatal(err)
+	}
+	asked := r.errOut.String()
+	for _, want := range []string{"Stop these forwards?", "mon/svc/grafana, port 24001, pid 11", "which stop with it", "mon/deploy/loki", "y/N"} {
+		if !strings.Contains(asked, want) {
+			t.Errorf("the question lacks %q:\n%s", want, asked)
+		}
+	}
+	if len(r.signalled) != 1 || r.signalled[0] != 11 || !strings.Contains(r.out.String(), "stopped Grafana") {
+		t.Fatalf("%v %s", r.signalled, r.out.String())
+	}
+}
+
+func TestADeclinedConfirmationStopsNothing(t *testing.T) {
+	for _, answer := range []string{"n\n", "\n", "", "yess please, do it\n"} {
+		r := newStopRig(t)
+		r.three(t)
+		if err := r.stop(t, answer, "--all"); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.signalled) != 0 || r.left() != 3 || !strings.Contains(r.errOut.String(), "nothing was stopped") {
+			t.Fatalf("%q: %v", answer, r.signalled)
+		}
+	}
+}
+
+func TestYesStopsAllWithoutAsking(t *testing.T) {
+	r := newStopRig(t)
+	r.three(t)
+	r.app.terminal = func() bool { return false }
+	if err := r.stop(t, "", "--all", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.signalled) != 2 || r.left() != 0 || strings.Contains(r.errOut.String(), "y/N") {
+		t.Fatalf("%v %s", r.signalled, r.errOut.String())
+	}
+}
+
+func TestWithNoTerminalAndNoYesStopRefuses(t *testing.T) {
+	r := newStopRig(t)
+	r.three(t)
+	r.app.terminal = func() bool { return false }
+	err := r.stop(t, "y\n", "--all")
+	var usage usageError
+	if !errors.As(err, &usage) || !strings.Contains(err.Error(), "pass --yes") || len(r.signalled) != 0 {
+		t.Fatalf("%v %v", err, r.signalled)
+	}
+}
+
+func TestStopWantsOneNameOrAll(t *testing.T) {
+	for _, args := range [][]string{{}, {"a", "b"}, {"a", "--all"}} {
+		r := newStopRig(t)
+		var usage usageError
+		if err := r.stop(t, "", args...); !errors.As(err, &usage) {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}
+
+func TestANameIsAnEntryOrATargetWithinANamespaceAndContext(t *testing.T) {
+	r := newStopRig(t)
+	r.three(t)
+	records := r.locks.List(context.Background())
+	cases := []struct {
+		name, ns, context string
+		ports             []int
+		err               string
+	}{
+		{"Grafana", "mon", "", []int{24001}, ""},
+		{"GRAFANA", "", "work", []int{24003}, ""},
+		{"service/grafana", "staging", "", []int{24003}, ""},
+		{"deploy/loki", "", "", []int{24002}, ""},
+		{"", "mon", "", []int{24001, 24002}, ""},
+		{"Grafana", "", "", nil, "more than one namespace (mon, staging)"},
+		{"svc/loki", "", "", nil, "no forward of"},
+		{"Tempo", "", "", nil, "no forward of"},
+		{"pod/x", "", "", nil, "no forward of"},
+		{"what/ever", "", "", nil, "no forward of"},
+	}
+	for _, c := range cases {
+		got, err := chooseForwards(records, c.name, c.ns, c.context)
+		if c.err != "" {
+			if err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Errorf("%q: %v", c.name, err)
+			}
+			continue
+		}
+		var ports []int
+		for _, g := range got {
+			ports = append(ports, g.LocalPort)
+		}
+		if slices.Sort(ports); err != nil || !slices.Equal(ports, c.ports) {
+			t.Errorf("%q %q %q: %v %v", c.name, c.ns, c.context, ports, err)
+		}
+	}
+}
+
+func TestAStaleRecordIsRemovedAndSaidAndNothingIsSignalled(t *testing.T) {
+	r := newStopRig(t)
+	h := r.forward(t, lock.Info{PID: 11, LocalPort: 24001, Namespace: "mon", Target: "svc/grafana", Entry: "Grafana"})
+	records := r.locks.List(context.Background())
+	h.Release()
+	results := r.app.stopperFor(r.locks).Stop(context.Background(), records)
+	if err := reportStops(io.Discard, results); err != nil {
+		t.Fatal(err)
+	}
+	if words := stopWords(results[0]); !strings.Contains(words, "removed the stale record of Grafana") || len(r.signalled) != 0 {
+		t.Fatal(words)
+	}
+}
+
+func TestAForwardThatCannotBeStoppedFailsTheCommand(t *testing.T) {
+	r := newStopRig(t)
+	r.three(t)
+	r.deaf = true
+	err := r.stop(t, "", "--all", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "3 of 3 forwards were not stopped") || !strings.Contains(r.out.String(), "does not listen") {
+		t.Fatalf("%v %s", err, r.out.String())
+	}
+}
+
+func TestStopAllWithNothingUpSaysSo(t *testing.T) {
+	r := newStopRig(t)
+	if err := r.stop(t, "", "--all"); err != nil || !strings.Contains(r.errOut.String(), "no forward is up") {
+		t.Fatalf("%v %s", err, r.errOut.String())
+	}
+}
+
+func TestStopCompletesTheEntriesThatAreUp(t *testing.T) {
+	r := newStopRig(t)
+	r.three(t)
+	cmd := r.app.stopCmd()
+	cmd.SetContext(context.Background())
+	names, _ := cmd.ValidArgsFunction(cmd, nil, "")
+	if strings.Join(names, ",") != "Grafana" {
+		t.Errorf("%v", names)
+	}
+}
+
+func TestTheOverlayStopsAnotherDecksForward(t *testing.T) {
+	r := newStopRig(t)
+	r.three(t)
+	c := &controller{s: &session.Session{Locks: r.locks}, newStopper: r.app.newStopper}
+	id := r.locks.List(context.Background())[0].Stem
+	text, err := c.StopOtherForward(context.Background(), id)
+	if err != nil || !strings.HasPrefix(text, "stopped ") {
+		t.Fatalf("%q %v", text, err)
+	}
+	if _, err := c.StopOtherForward(context.Background(), id); err == nil || !strings.Contains(err.Error(), "no longer up") {
+		t.Fatalf("%v", err)
+	}
+	r.deaf = true
+	id = r.locks.List(context.Background())[0].Stem
+	if _, err := c.StopOtherForward(context.Background(), id); err == nil || !strings.Contains(err.Error(), "not stopped") {
+		t.Fatalf("%v", err)
+	}
+	if c.LiveForwards(context.Background()).Up != nil && len(r.signalled) != 1 {
+		t.Fatalf("%v", r.signalled)
+	}
+}
+
+func TestADeckThatWasToldToTerminateSaysSo(t *testing.T) {
+	for _, told := range []bool{true, false} {
+		h := newHarness(t, sample()...)
+		h.app.terminated = func() bool { return told }
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		h.app.openTUI = func(context.Context, *session.Session, *session.Menu, uiConfig) error { return nil }
+		if err := h.runCtx(ctx, t); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(h.errOut.String(), stoppedMessage); got != told {
+			t.Errorf("told %v: %q", told, h.errOut.String())
+		}
+	}
+}
+
+func TestAnOpenThatWasToldToTerminateSaysSo(t *testing.T) {
+	h := newHarness(t, sample()...)
+	h.app.terminated = func() bool { return true }
+	if err := openUntilBrowser(t, h, "Grafana", "--forward"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.errOut.String(), stoppedMessage) {
+		t.Fatalf("%q", h.errOut.String())
+	}
+}

@@ -7,6 +7,7 @@ command	deck settings
 command	deck settings edit
 command	deck settings path
 command	deck settings validate
+command	deck stop
 command	deck version
 flag	deck	--context	
 flag	deck	--insecure-settings	
@@ -35,3 +36,5 @@ flag	deck open	--pick
 flag	deck open	--pod	
 flag	deck open	--port	
 flag	deck open	--via	
+flag	deck stop	--all	
+flag	deck stop	--yes	
