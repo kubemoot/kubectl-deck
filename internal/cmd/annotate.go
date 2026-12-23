@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -147,7 +148,7 @@ func portOfRef(ref entry.PortRef) resource.Port {
 
 // suggestionFrom is what a listed entry tells: its name, group, description, user, port and a path other than the root.
 func suggestionFrom(e entry.Entry) annotate.Suggestion {
-	sug := annotate.Suggestion{Name: e.Name, Group: e.Group, Description: e.Description, User: e.User, TargetPort: string(e.RemotePort)}
+	sug := annotate.Suggestion{Name: e.Name, Group: e.Group, Description: e.Description, User: e.User, TargetPort: string(e.RemotePort), Tags: strings.Join(e.Tags, ",")}
 	if e.Path != "" && e.Path != resource.DefaultPath {
 		sug.Path = e.Path
 	}

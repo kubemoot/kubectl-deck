@@ -12,6 +12,7 @@ import annnames "github.com/kubemoot/kubectl-deck/internal/annotationnames"
 const (
 	annEnabled     = annnames.Enabled
 	annName        = annnames.Name
+	annTags        = annnames.Tags
 	annGroup       = annnames.Group
 	annDescription = annnames.Description
 	annHref        = annnames.Href

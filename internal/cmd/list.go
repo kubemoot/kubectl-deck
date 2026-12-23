@@ -21,13 +21,15 @@ const (
 func (a *app) listCmd() *cobra.Command {
 	var output string
 	var all, noHeaders, allContexts, forwards bool
+	var tags []string
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List the entries of the menu",
 		Long: `Print the menu without the text UI, as an aligned table like kubectl get: NAME, GROUP, KIND and TARGET.
 -o wide adds PAGE, STATE, LOCAL, SOURCE, LOGIN (who logs in, never the credential) and SHOW IN
-(the contexts that list the entry, All when none is named), -o name prints the names one to a line,
-and -o json prints every field. -o wide and -o json also look for the public routes of each forwarded Service (an HTTPRoute,
+(the contexts that list the entry, All when none is named), and TAGS when a listed entry has tags. -o name prints the names one to a line,
+-o json prints every field.
+--tag lists only the entries that have every given tag, like a label selector. -o wide and -o json also look for the public routes of each forwarded Service (an HTTPRoute,
 Ingress, LoadBalancer address or VirtualService), check that each answers as a web page, and show them with what an admin
 needs to know when one does not (ROUTES in the table, routes in JSON). The context and the reasons the menu may be short (a namespace you
 cannot list) go to standard error, so a pipe gets only the table. Hidden entries are left out unless
@@ -43,6 +45,7 @@ a stable array. A record whose deck ended is counted on standard error and never
   kubectl deck list --no-headers
   kubectl deck list --all
   kubectl deck list --page Homelab
+  kubectl deck list --tag ai --tag lab
   kubectl deck list --forwards
   kubectl deck list --forwards -o json
   kubectl deck list -o json | jq -r '.[].name'
@@ -52,8 +55,12 @@ a stable array. A record whose deck ended is counted on standard error and never
 			if !validOutput(output) {
 				return fmt.Errorf("--output must be %s, %s, %s or %s", outputText, outputWide, outputName, outputJSON)
 			}
+			want, err := tagFlag(tags)
+			if err != nil {
+				return err
+			}
 			if forwards {
-				if other := listFlagsOtherThanForwards(all, allContexts, a.page); other != "" {
+				if other := listFlagsOtherThanForwards(all, allContexts, a.page, tags); other != "" {
 					return fmt.Errorf("--forwards lists live forwards and cannot be combined with %s", other)
 				}
 				return a.runListForwards(cmd, output, !noHeaders)
@@ -75,6 +82,7 @@ a stable array. A record whose deck ended is counted on standard error and never
 			if err != nil {
 				return err
 			}
+			entries = withTags(entries, want)
 			printHeader(cmd.ErrOrStderr(), s, m)
 			menuRows := menu.Rows(entries, s.Status)
 			overlayElsewhere(menuRows, entries, s.HeldElsewhere(cmd.Context()))
@@ -88,6 +96,7 @@ a stable array. A record whose deck ended is counted on standard error and never
 	cmd.Flags().BoolVar(&forwards, "forwards", false, "list only the forwards that are up, in every terminal (the entry, the target, the local port and who holds it)")
 	cmd.Flags().BoolVar(&all, "all", false, "include hidden entries")
 	cmd.Flags().BoolVar(&allContexts, "all-contexts", false, "include entries that show only in other contexts (see SHOW IN with -o wide)")
+	addTagFlag(cmd, &tags, "list only the entries that have every given tag (repeat the flag, or separate with commas)")
 	cmd.Flags().StringVar(&a.page, "page", "", "list only the entries on this page of the settings file")
 	return cmd
 }

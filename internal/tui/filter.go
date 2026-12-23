@@ -30,12 +30,36 @@ func fuzzy(query, text string) bool {
 	return false
 }
 
-// matches reports whether the row passes the filter: the query is a fuzzy match of its name, group or description.
-func (m Model) matches(r menu.Row) bool {
-	if m.query == "" {
-		return true
+// tagTerm starts a word of the filter that asks for a tag.
+const tagTerm = "tag:"
+
+// splitQuery separates the tag: words of a filter from the text of it. A filter with no tag: word keeps its text as
+// typed; "tag:" with nothing after it asks for nothing.
+func splitQuery(query string) (text string, tags []string) {
+	if !strings.Contains(query, tagTerm) {
+		return query, nil
 	}
-	return fuzzy(m.query, r.Name) || fuzzy(m.query, r.Group) || fuzzy(m.query, r.Description)
+	var words []string
+	for _, w := range strings.Fields(query) {
+		tag, ok := strings.CutPrefix(w, tagTerm)
+		switch {
+		case !ok:
+			words = append(words, w)
+		case tag != "":
+			tags = append(tags, strings.ToLower(tag))
+		}
+	}
+	return strings.Join(words, " "), tags
+}
+
+// matches reports whether the row passes the filter: it has every tag the query asks for, and the rest of the query is
+// a fuzzy match of its name, group or description.
+func (m Model) matches(r menu.Row) bool {
+	text, tags := splitQuery(m.query)
+	if !r.HasTags(tags) {
+		return false
+	}
+	return text == "" || fuzzy(text, r.Name) || fuzzy(text, r.Group) || fuzzy(text, r.Description)
 }
 
 // filterKey handles a key while the filter is being typed: text goes into the query, enter keeps the filter, esc

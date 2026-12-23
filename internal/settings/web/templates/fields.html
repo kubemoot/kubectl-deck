@@ -17,6 +17,7 @@
 <label>Group <select name="group" id="f-group" aria-describedby="hint-group">{{range .GroupChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label><small class="hint" id="hint-group">The group this entry sits in</small>
 <label>Name of the new group, when you chose New group <input type="text" name="groupNew" id="f-groupNew"></label>
 <label>Description <input type="text" name="description" id="f-description" value="{{.Description}}"></label>
+<label>Tags <input type="text" name="tags" id="f-tags" {{desc .Errors "tags" "hint-tags"}} value="{{.Tags}}"></label>{{with index .Errors "tags"}}<span class="err" id="err-tags">{{.}}</span>{{end}}<small class="hint" id="hint-tags">Short words separated by commas, like ai, lab. Select by them with list --tag, up --tag or tag: in the filter</small>
 <label>Hotkey (one letter or digit) <input type="text" name="key" id="f-key" {{desc .Errors "key" "hint-key"}} value="{{.Hotkey}}" maxlength="1"></label>{{with index .Errors "key"}}<span class="err" id="err-key">{{.}}</span>{{end}}<small class="hint" id="hint-key">One key that opens this entry from the menu. The menu keeps these for itself: {{reservedKeys}}</small>
 <label>User <input type="text" name="user" id="f-user" value="{{.User}}"></label>
 {{template "showInFields" .ShowIn}}

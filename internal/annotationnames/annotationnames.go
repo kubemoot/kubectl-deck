@@ -20,6 +20,7 @@ const (
 	Credential = "deck.kubemoot.org/credential"
 	Forward    = "deck.kubemoot.org/forward"
 	Host       = "deck.kubemoot.org/host"
+	Tags       = "deck.kubemoot.org/tags"
 )
 
 // EnabledValue is the value of Enabled that puts an object in the menu, and of Forward that forwards a Service.

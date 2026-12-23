@@ -35,6 +35,8 @@ type Row struct {
 	Hidden bool     `json:"hidden,omitempty"`
 	// Hotkey is the key that opens the entry from the text UI.
 	Hotkey string `json:"key,omitempty"`
+	// Tags are the words the entry is selected by.
+	Tags []string `json:"tags,omitempty"`
 	// Target is where a forward goes: namespace/target.
 	Target     string `json:"target,omitempty"`
 	RemotePort string `json:"remotePort,omitempty"`
@@ -96,6 +98,7 @@ func NewRow(e entry.Entry, st forward.Status) Row {
 		Openable:    e.Disabled == "",
 		Editable:    e.Source == entry.SourceFile,
 		Hotkey:      sanitize.Line(e.Hotkey),
+		Tags:        cleanNames(e.Tags),
 		Login:       sanitize.Line(loginLabel(e, false)),
 		LoginShort:  sanitize.Line(loginLabel(e, true)),
 	}
@@ -111,6 +114,9 @@ func NewRow(e entry.Entry, st forward.Status) Row {
 	}
 	return r
 }
+
+// HasTags says whether the row has every tag of want.
+func (r Row) HasTags(want []string) bool { return entry.HasTags(r.Tags, want) }
 
 func firstOf(a, b string) string {
 	if a != "" {

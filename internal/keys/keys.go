@@ -66,7 +66,7 @@ var Table = []Group{
 		{"PgUp/PgDn", "Page up/down", "a screenful up or down", "", false, ""},
 		{"⇧←→", "Move page", "move the current page left or right in the tab bar; the order is saved", "", false, ""},
 		{"tab", "Page", "next page; shift+tab goes back, 1 to 9 opens that page", "tab", true, "123456789"},
-		{Filter, LabelFilter, "filter the page by name, group or description; enter keeps it, esc clears it", Filter, true, Filter},
+		{Filter, LabelFilter, "filter the page by name, group or description, or by tag:<t>; enter keeps it, esc clears it", Filter, true, Filter},
 	}},
 	{"Act", []Def{
 		{Enter, "Open", "open the selected entry; a public route to its Service that answers opens in place of the port-forward", Enter, true, ""},

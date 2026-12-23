@@ -35,6 +35,7 @@ func common(o object, source string, a *app) entry.Entry {
 		Source:      source,
 	}
 	e.Credential, e.Refused = credentialFrom(o)
+	tagsFrom(o, &e)
 	if a != nil {
 		e.LoginHint = fillHint(a.loginHint, o)
 		e.LoginToken = fillHint(a.account, o)
@@ -74,6 +75,15 @@ func limit(s string) string {
 func refuse(e *entry.Entry, why string) {
 	if e.Refused == "" {
 		e.Refused = why
+	}
+}
+
+// tagsFrom reads the comma-separated tags annotation. A word that is no tag is left out and named.
+func tagsFrom(o object, e *entry.Entry) {
+	tags, bad := entry.ParseTags(o.ann(annTags))
+	e.Tags = tags
+	if len(bad) > 0 {
+		refuse(e, fmt.Sprintf("tags ignored: %q (lowercase letters, digits and hyphens, at most %d characters, %d tags)", strings.Join(bad, ", "), entry.MaxTagLen, entry.MaxTags))
 	}
 }
 

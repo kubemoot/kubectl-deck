@@ -69,6 +69,9 @@ func applyLabels(d entry.Entry, o entry.Override) entry.Entry {
 	if o.Hide != nil {
 		d.Hide = *o.Hide
 	}
+	if len(o.Tags) > 0 {
+		d.Tags = o.Tags
+	}
 	return d
 }
 
