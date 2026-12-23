@@ -24,6 +24,7 @@ func TestProbeURLTurnsTheBrowsersHostIntoLocalhostAndKeepsTheRest(t *testing.T) 
 		"http://127.0.0.1:3000/x":                  "http://127.0.0.1:3000/x",
 		"http://[::1]:3000/":                       "http://[::1]:3000/",
 		"http://grafana.localhost/":                "http://localhost/",
+		"http://a.b.localhost:3000/":               "http://localhost:3000/",
 	}
 	for in, want := range cases {
 		u := ProbeURL(in)
@@ -36,7 +37,7 @@ func TestProbeURLTurnsTheBrowsersHostIntoLocalhostAndKeepsTheRest(t *testing.T) 
 func TestProbeURLRefusesEveryOtherHost(t *testing.T) {
 	for _, in := range []string{
 		"http://localhost.evil.example/", "http://grafana.localhost.evil.example:3000/", "http://evil.example/",
-		"http://.localhost:3000/", "http://notlocalhost:3000/", "http://10.0.0.1:3000/", "http://xlocalhost/", "://bad",
+		"http://.localhost:3000/", "http://a.localhost.:3000/", "http://notlocalhost:3000/", "http://10.0.0.1:3000/", "http://xlocalhost/", "://bad",
 	} {
 		if u := ProbeURL(in); u != nil {
 			t.Errorf("ProbeURL(%q) = %v, want nil", in, u)

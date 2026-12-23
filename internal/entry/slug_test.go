@@ -195,3 +195,72 @@ func TestValidHost(t *testing.T) {
 		}
 	}
 }
+
+func TestAssignSlugsDoesNotDependOnTheOrderEvenForEntriesThatDifferOnlyInContextPathOrLocalPort(t *testing.T) {
+	base := fwd(nameGrafana, nsMonitor)
+	a, b, c := base, base, base
+	a.Context, b.Path, c.LocalPort = "prod", "/d", 3000
+	forward := []Entry{base, a, b, c}
+	reversed := []Entry{c, b, a, base}
+	AssignSlugs(forward)
+	AssignSlugs(reversed)
+	for i := range forward {
+		if forward[i].Slug != reversed[len(reversed)-1-i].Slug {
+			t.Fatalf("order changed the slugs: %v and %v", slugs(forward), slugs(reversed))
+		}
+	}
+	if !uniqueLabels(slugs(forward)) {
+		t.Errorf("slugs are not unique: %v", slugs(forward))
+	}
+}
+
+func TestAssignSlugsNumbersEntriesEqualInEveryFieldInAFixedOrderWithoutTakingAnotherEntrysSlug(t *testing.T) {
+	// Two identical "x" entries are numbered; a third entry is named "x 1", whose own slug is x-1.
+	twin := fwd("x", nsMonitor)
+	taken := fwd("x 1", "other")
+	es := []Entry{twin, twin, taken}
+	AssignSlugs(es)
+	if !uniqueLabels(slugs(es)) {
+		t.Fatalf("slugs are not unique: %v", slugs(es))
+	}
+	if es[2].Slug != "x-1" {
+		t.Errorf("an entry with a slug of its own keeps it: %v", slugs(es))
+	}
+	again := []Entry{taken, twin, twin}
+	AssignSlugs(again)
+	if again[0].Slug != "x-1" || !uniqueLabels(slugs(again)) {
+		t.Errorf("%v", slugs(again))
+	}
+}
+
+func TestAssignSlugsKeepsAHiddenEntryCounting(t *testing.T) {
+	hidden := fwd(nameGrafana, "a")
+	hidden.Hide = true
+	es := []Entry{hidden, fwd("grafana", "b")}
+	AssignSlugs(es)
+	if es[1].Slug != "grafana-b" {
+		t.Errorf("hiding an entry must not rename another: %v", slugs(es))
+	}
+}
+
+func TestAHashThatEqualsAnotherSlugIsStillUnique(t *testing.T) {
+	a, b := fwd("n", ""), fwd("N!", "")
+	b.Target = "svc/other"
+	clash := fwd("n-"+shortHash(stableKey(a)), "z")
+	es := []Entry{a, b, clash}
+	AssignSlugs(es)
+	if !uniqueLabels(slugs(es)) {
+		t.Errorf("slugs are not unique: %v", slugs(es))
+	}
+}
+
+func uniqueLabels(labels []string) bool {
+	seen := map[string]bool{}
+	for _, l := range labels {
+		if seen[l] || !dnsLabel.MatchString(l) || len(l) > maxLabel {
+			return false
+		}
+		seen[l] = true
+	}
+	return true
+}

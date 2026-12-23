@@ -3,6 +3,7 @@ package entry
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -104,9 +105,12 @@ func (e Entry) HostLabel() string {
 }
 
 // AssignSlugs gives each forward of the list that opens on its own host a slug that no other has. A name's slug is its
-// folded name; entries that share one add the namespace, and those that still share one add a short hash of what tells
-// them apart. The result does not depend on the order of the list. Entries that are not forwards, that open on plain
-// localhost, or that belong to another context (Elsewhere) are left out, so they take no slug from the ones shown.
+// folded name; entries that share one add the namespace, those that still share one add a short hash of the fields that
+// tell entries apart (name, context, namespace, target, ports and path), and entries equal in all of those are numbered
+// in a fixed order. Every step checks again that no two slugs are equal, so a name that folds to "x-1" cannot take the
+// number of another "x". The result does not depend on the order of the list. A hidden entry counts, so hiding one does
+// not rename another. Entries that are not forwards, that open on plain localhost, or that belong to another context
+// (Elsewhere) are left out, so they take no slug from the ones shown.
 func AssignSlugs(es []Entry) {
 	var shown []int
 	for i := range es {
@@ -122,11 +126,35 @@ func AssignSlugs(es []Entry) {
 			}
 		}
 	}
+	numberTheRest(es, shown)
+}
+
+// numberTheRest numbers the entries that still share a slug, in the order of their stable fields, and skips a number
+// whose slug another entry holds.
+func numberTheRest(es []Entry, shown []int) {
+	used := map[string]bool{}
+	for _, i := range shown {
+		used[es[i].Slug] = true
+	}
 	for _, group := range sharing(es, shown) {
-		for n, i := range group { // identical entries: the position keeps them apart
-			es[i].Slug = joined(es[i].Slug, strconv.Itoa(n+1))
+		sort.SliceStable(group, func(a, b int) bool { return stableKey(es[group[a]]) < stableKey(es[group[b]]) })
+		base := es[group[0]].Slug
+		n := 0
+		for _, i := range group {
+			var next string
+			for next == "" || used[next] {
+				n++
+				next = joined(base, strconv.Itoa(n))
+			}
+			used[next] = true
+			es[i].Slug = next
 		}
 	}
+}
+
+// stableKey is what tells two entries apart without their place in the list.
+func stableKey(e Entry) string {
+	return strings.Join([]string{e.Name, e.Context, e.Namespace, e.Target, string(e.RemotePort), e.Path, strconv.Itoa(e.LocalPort)}, "\x00")
 }
 
 // sharing groups the shown entries that hold the same slug, leaving out those that hold one alone.
@@ -159,5 +187,5 @@ func withNamespace(e Entry, slug string) string {
 
 // withHash adds a short hash of what makes the entry its own.
 func withHash(e Entry, slug string) string {
-	return joined(slug, shortHash(e.Name, e.Namespace, e.Target, string(e.RemotePort)))
+	return joined(slug, shortHash(stableKey(e)))
 }

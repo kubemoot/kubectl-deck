@@ -102,3 +102,14 @@ func TestAnOverrideSavesAndKeepsTheHost(t *testing.T) {
 		t.Errorf("a save that does not post the host keeps it:\n%s", r.config())
 	}
 }
+
+func TestAnOverrideWithAHostThatIsNotOfferedIsRefusedInWords(t *testing.T) {
+	found := entry.Entry{Name: "Dash", Key: "Dash", Kind: entry.KindForward, Source: entry.SourceService, Namespace: "mon", Target: "svc/d", RemotePort: "80"}
+	r := newRig(t, found)
+	c, csrf := r.signedIn()
+	got := r.post("/overrides/save", c, csrf, url.Values{"name": {"Dash"}, "rename": {""}, hostField: {"evil.example"}})
+	if strings.Contains(r.config(), "evil.example") || !strings.Contains(got.text, "Choose one of the addresses offered") {
+		t.Fatalf("%d\n%s", got.status, got.text)
+	}
+	noSchemaText(t, got.text)
+}
