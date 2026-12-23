@@ -114,7 +114,7 @@ func ptr[T any](v T) *T { return &v }
 
 func TestOpenPickPrintsTheNumberedPodsAndTakesTheNumberTyped(t *testing.T) {
 	h, fwd := resourceHarness(t, nsApps, replicaFleet())
-	h.app.stdinTerminal = func() bool { return true }
+	h.app.terminal = func() bool { return true }
 	if err := openWithInput(t, h, "2\n", deployAPI, flagPick, "--port", "8080"); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestOpenPickPrintsTheNumberedPodsAndTakesTheNumberTyped(t *testing.T) {
 
 func TestOpenPickWithoutATerminalPrintsTheListAndAsksForPodNeverReadingInput(t *testing.T) {
 	h, fwd := resourceHarness(t, nsApps, replicaFleet())
-	h.app.stdinTerminal = func() bool { return false }
+	h.app.terminal = func() bool { return false }
 	err := h.run(t, openVerb, deployAPI, flagPick, "--port", "8080")
 	if err == nil || !strings.Contains(err.Error(), "pass --pod <name>") || len(fwd.specs) != 0 {
 		t.Fatalf("%v", err)
@@ -156,7 +156,7 @@ func TestOpenPickRefusesWhatIsNotAPodNumberOrAPodThatCannotBeForwardedTo(t *test
 	}
 	for _, c := range cases {
 		h, fwd := resourceHarness(t, nsApps, replicaFleet())
-		h.app.stdinTerminal = func() bool { return true }
+		h.app.terminal = func() bool { return true }
 		root := newRoot(h.app, Streams{In: strings.NewReader(c.input), Out: h.out, Err: h.errOut})
 		root.SetArgs([]string{openVerb, deployAPI, flagPick, "--port", "8080"})
 		if err := root.Execute(); err == nil || !strings.Contains(err.Error(), c.want) || len(fwd.specs) != 0 {
@@ -167,7 +167,7 @@ func TestOpenPickRefusesWhatIsNotAPodNumberOrAPodThatCannotBeForwardedTo(t *test
 
 func TestOpenPickOfAWorkloadWithNoPodsSaysSo(t *testing.T) {
 	h, _ := resourceHarness(t, nsApps, []runtime.Object{apiDeployment()})
-	h.app.stdinTerminal = func() bool { return true }
+	h.app.terminal = func() bool { return true }
 	if err := h.run(t, openVerb, deployAPI, flagPick, "--port", "8080"); err == nil || !strings.Contains(err.Error(), "no pods to choose from") {
 		t.Fatalf("%v", err)
 	}

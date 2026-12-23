@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/spf13/pflag"
-	"golang.org/x/term"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/metadata"
@@ -57,9 +56,6 @@ type app struct {
 	// pod and pick are --pod and --pick of open: the pod to forward to, or ask for it.
 	pod  string
 	pick bool
-	// stdinTerminal says whether standard input is a terminal, for --pick: a real one, so /dev/null and a pipe are not. Tests
-	// replace it.
-	stdinTerminal func() bool
 	getenv        func(string) string
 	// newSession builds the session; tests replace it.
 	newSession func(ctx context.Context, errOut io.Writer) (*session.Session, error)
@@ -83,7 +79,6 @@ func newApp() *app {
 	}
 	a.inspect = portcheck.Inspector{}.Inspect
 	a.openTUI = runTUI
-	a.stdinTerminal = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 	a.terminal = func() bool { return isTerminal(os.Stdin) && isTerminal(os.Stdout) }
 	a.detectClipboard = func() (clipboard.Backend, error) { return clipboard.Detect(clipboard.OSEnv()) }
 	return a

@@ -85,7 +85,7 @@ func (a *app) pickPod(ctx context.Context, cmd *cobra.Command, s *session.Sessio
 		return "", fmt.Errorf("%s in namespace %s has no pods to choose from", sanitize.Line(e.Target), sanitize.Line(e.Namespace))
 	}
 	writeReplicas(cmd.OutOrStdout(), reps, time.Now())
-	if !a.stdinTerminal() {
+	if !a.terminal() {
 		return "", errors.New("--pick needs a terminal to ask which pod; choose one from the list above and pass --pod <name>")
 	}
 	return readReplica(cmd.InOrStdin(), cmd.ErrOrStderr(), reps)
