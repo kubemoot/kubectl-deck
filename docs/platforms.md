@@ -15,6 +15,8 @@ every change.
 
 deck has its own clipboard code with no cgo, and one backend per platform. It copies the credential, and after the
 clear time (45 seconds by default) a detached helper clears the clipboard only if it still holds the same content.
+`--no-browser` does not change this: it only keeps deck from opening a browser (see
+[Choosing the browser](usage.md#choosing-the-browser)).
 
 | Platform | Backend | Marked as concealed |
 |----------|---------|---------------------|

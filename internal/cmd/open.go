@@ -30,6 +30,10 @@ shell. Names match exactly, then without regard to case. When two entries share 
 namespaces), the menu shows both as "name (namespace)"; a plain name that fits more than one is refused and the
 qualified names are listed. Give -n <namespace>, or the qualified name, to choose.
 
+--no-browser means do not open a browser: deck prints the address instead. The login is still copied to the clipboard and
+cleared after the clear time (45 seconds by default). An override with "credential": {"source": "none"} in the settings
+file makes an entry copy nothing.
+
 A kind/name argument opens any Service, Deployment, ReplicaSet, StatefulSet, DaemonSet or Pod, listed or not, the way
 kubectl port-forward names one: svc/name, deploy/name, rs/name, sts/name, ds/name or pod/name (also service, deployment,
 replicaset, statefulset, daemonset, po, the plural forms and any case). A workload opens through one Ready pod its selector
