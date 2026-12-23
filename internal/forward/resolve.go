@@ -30,7 +30,11 @@ type pick struct {
 var errNoReadyPod = errors.New("no Ready pod yet")
 
 // errUnforwardable means the target cannot be forwarded to until something changes.
-type errUnforwardable struct{ reason string }
+type errUnforwardable struct {
+	reason string
+	// denied is true when the cluster said Forbidden.
+	denied bool
+}
 
 func (e errUnforwardable) Error() string { return e.reason }
 
@@ -76,7 +80,7 @@ func (r resolver) workloadOf(ctx context.Context, namespace string, ref entry.Re
 		return w, nil
 	}
 	if IsNoSelector(err) {
-		return Workload{}, errUnforwardable{fmt.Sprintf("%s %s: %s", ref.Kind, ref.Name, err)}
+		return Workload{}, errUnforwardable{reason: fmt.Sprintf("%s %s: %s", ref.Kind, ref.Name, err)}
 	}
 	return Workload{}, classify(err, string(ref.Kind)+" "+ref.Name)
 }
@@ -188,7 +192,7 @@ func (r resolver) service(ctx context.Context, spec Spec, name, prefer string) (
 	}
 	port, ok := servicePort(svc, spec.RemotePort)
 	if !ok {
-		return pick{}, errUnforwardable{fmt.Sprintf("Service %s has no port %q", name, spec.RemotePort)}
+		return pick{}, errUnforwardable{reason: fmt.Sprintf("Service %s has no port %q", name, spec.RemotePort)}
 	}
 	slices, err := r.client.DiscoveryV1().EndpointSlices(spec.Namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: serviceNameLabel + "=" + name,
@@ -279,14 +283,14 @@ func (r resolver) pinned(ctx context.Context, spec Spec) (pk pick, notReady bool
 			continue
 		}
 		if why := rep.Unforwardable(); why != "" {
-			return pick{}, false, errUnforwardable{why + "; deck does not move to another pod"}
+			return pick{}, false, errUnforwardable{reason: why + "; deck does not move to another pod"}
 		}
 		if !rep.PortOK {
-			return pick{}, false, errUnforwardable{fmt.Sprintf("pod %s has no port %q", rep.Name, spec.RemotePort)}
+			return pick{}, false, errUnforwardable{reason: fmt.Sprintf("pod %s has no port %q", rep.Name, spec.RemotePort)}
 		}
 		return pick{Pod: rep.Name, Port: rep.Port}, !rep.Ready, nil
 	}
-	return pick{}, false, errUnforwardable{fmt.Sprintf("pod %s is not a pod of %s; deck does not move to another pod", spec.Pod, spec.Target)}
+	return pick{}, false, errUnforwardable{reason: fmt.Sprintf("pod %s is not a pod of %s; deck does not move to another pod", spec.Pod, spec.Target)}
 }
 
 func (r resolver) pod(ctx context.Context, spec Spec, name string) (pick, error) {
@@ -299,7 +303,7 @@ func (r resolver) pod(ctx context.Context, spec Spec, name string) (pick, error)
 	}
 	port, ok := containerPort(pod, spec.RemotePort)
 	if !ok {
-		return pick{}, errUnforwardable{fmt.Sprintf("Pod %s has no port %q", name, spec.RemotePort)}
+		return pick{}, errUnforwardable{reason: fmt.Sprintf("Pod %s has no port %q", name, spec.RemotePort)}
 	}
 	return pick{Pod: pod.Name, Port: port}, nil
 }
@@ -367,10 +371,10 @@ func containerPort(p *corev1.Pod, ref entry.PortRef) (int, bool) {
 // forwarded to until something changes; anything else is retried as a reconnect.
 func classify(err error, what string) error {
 	if apierrors.IsNotFound(err) {
-		return errUnforwardable{what + " was not found"}
+		return errUnforwardable{reason: what + " was not found"}
 	}
 	if kind, words := kubeerr.Explain(err); kind == kubeerr.Forbidden {
-		return errUnforwardable{"cannot read " + what + ": " + words + ". " + kubeerr.Advice(kind)}
+		return errUnforwardable{reason: "cannot read " + what + ": " + words + ". " + kubeerr.Advice(kind), denied: true}
 	}
 	return fmt.Errorf("reading %s: %w", what, err)
 }

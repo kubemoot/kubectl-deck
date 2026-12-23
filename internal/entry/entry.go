@@ -117,7 +117,10 @@ type Entry struct {
 	Path        string  `json:"path,omitempty"`
 	// Host is the host name the browser is given for a forward: HostLocalhost opens plain localhost, for an application
 	// that pins its origin to it; empty (or HostEntry) opens <slug>.localhost, so the forward has a cookie jar of its own.
-	Host       string      `json:"host,omitempty"`
+	Host string `json:"host,omitempty"`
+	// Via is how the page is reached: ViaForward is the port-forward, ViaProxy the Kubernetes API's service proxy. Empty
+	// is the port-forward, with the service proxy as the fallback when the cluster refuses the forward.
+	Via        string      `json:"via,omitempty"`
 	URL        string      `json:"url,omitempty"`
 	Argv       []string    `json:"command,omitempty"`
 	User       string      `json:"user,omitempty"`
@@ -174,6 +177,7 @@ type Override struct {
 	LocalPort   int         `json:"localPort,omitempty"`
 	Path        string      `json:"path,omitempty"`
 	Host        string      `json:"host,omitempty"`
+	Via         string      `json:"via,omitempty"`
 	URL         string      `json:"url,omitempty"`
 	Argv        []string    `json:"command,omitempty"`
 	User        string      `json:"user,omitempty"`

@@ -151,3 +151,30 @@ func ListenFree() (net.Listener, error) {
 	}
 	return nil, last
 }
+
+// ListenBoth binds a port on 127.0.0.1 and on ::1, as a browser opening localhost may try either: one listener for each
+// address the machine has. Port 0 asks the system for a port that both addresses can take. A machine with no IPv6
+// loopback gets the IPv4 listener alone. The caller closes every listener it is given.
+func ListenBoth(port int) ([]net.Listener, error) {
+	var last error
+	for i := 0; i < maxTries; i++ {
+		v4, err := Listen(port)
+		if err != nil {
+			return nil, err
+		}
+		got := v4.Addr().(*net.TCPAddr).Port
+		v6, err := bindV6(got)
+		if err == nil {
+			return []net.Listener{v4, v6}, nil
+		}
+		if v6Free(got) {
+			return []net.Listener{v4}, nil // the machine has no ::1
+		}
+		_ = v4.Close()
+		last = fmt.Errorf("loopback port %d is taken on ::1", got)
+		if port != 0 {
+			return nil, last
+		}
+	}
+	return nil, last
+}

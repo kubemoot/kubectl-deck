@@ -104,6 +104,10 @@
       "enum": ["localhost", "entry"],
       "description": "The host name a forward opens on. Absent or entry: <name>.localhost, a host of its own, so the dashboards do not share cookies. localhost: plain localhost, for an application that pins its origin to it."
     },
+    "via": {
+      "enum": ["forward", "proxy"],
+      "description": "How a forward reaches the page. Absent: a port-forward, and the Kubernetes API service proxy when the cluster refuses the forward. forward: the port-forward only. proxy: the API server's service proxy (the pod proxy for a pod target), which needs get services/proxy instead of create pods/portforward and carries only HTTP and HTTPS ports."
+    },
     "argv": {
       "type": "array",
       "minItems": 1,
@@ -127,6 +131,7 @@
         "localPort": { "$ref": "#/$defs/port" },
         "path": { "type": "string", "pattern": "^/[^\\x00-\\x20\\x7f-\\x9f]*$" },
         "host": { "$ref": "#/$defs/host" },
+        "via": { "$ref": "#/$defs/via" },
         "url": { "type": "string", "pattern": "^https?://[^\\x00-\\x20\\x7f-\\x9f]+$" },
         "command": { "$ref": "#/$defs/argv" },
         "user": { "$ref": "#/$defs/label" },
@@ -194,6 +199,7 @@
         "localPort": { "$ref": "#/$defs/port" },
         "path": { "type": "string", "pattern": "^/[^\\x00-\\x20\\x7f-\\x9f]*$" },
         "host": { "$ref": "#/$defs/host" },
+        "via": { "$ref": "#/$defs/via" },
         "url": { "type": "string", "pattern": "^https?://[^\\x00-\\x20\\x7f-\\x9f]+$" },
         "command": { "$ref": "#/$defs/argv" },
         "user": { "$ref": "#/$defs/label" },

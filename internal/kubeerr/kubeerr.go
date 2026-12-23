@@ -56,6 +56,16 @@ func Explain(err error) (Kind, string) {
 	return Other, text
 }
 
+// forbiddenText is how the API server words a refusal of the account, which a tunnel's error keeps as plain text when
+// it could not keep the error itself.
+const forbiddenText = " is forbidden: "
+
+// IsForbidden says whether the cluster refused the account the right to do this: a Forbidden status, or the text of one
+// inside the error of a port-forward, which flattens the status it got.
+func IsForbidden(err error) bool {
+	return err != nil && (apierrors.IsForbidden(err) || strings.Contains(err.Error(), forbiddenText))
+}
+
 // Advice is the sentence that tells the person what to do about the cause, or empty when deck cannot say.
 func Advice(k Kind) string {
 	switch k {

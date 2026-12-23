@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/kubemoot/kubectl-deck/internal/weburl"
@@ -77,3 +78,30 @@ func ProbeWebURL(address string) *url.URL {
 	}
 	return ProbeURL(clean)
 }
+
+// OwnHost says whether a Host header names this machine's loopback on the port: localhost, 127.0.0.1, [::1] or one
+// label under localhost (the name a forward opens on), each with exactly this port. Anything else is a name some other
+// site could point at the loopback address (DNS rebinding), including a lookalike such as x.localhost.example, a name
+// with several labels, an address in the rest of 127.0.0.0/8, and a host with no port or another one.
+func OwnHost(hostport string, port int) bool {
+	host, got, err := net.SplitHostPort(hostport)
+	if err != nil || got != strconv.Itoa(port) {
+		return false
+	}
+	if strings.EqualFold(host, Name) || host == HostV4 || host == HostV6 {
+		return true
+	}
+	label, ok := strings.CutSuffix(strings.ToLower(host), "."+Name)
+	return ok && validLabel(label)
+}
+
+// validLabel says whether s is one DNS label of lower case letters, digits and hyphens, as the label of a forward is.
+func validLabel(s string) bool {
+	const maxLabel = 63
+	if s == "" || len(s) > maxLabel || s[0] == '-' || s[len(s)-1] == '-' {
+		return false
+	}
+	return strings.IndexFunc(s, func(r rune) bool { return !labelRune(r) }) < 0
+}
+
+func labelRune(r rune) bool { return r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' }
