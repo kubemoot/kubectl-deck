@@ -23,7 +23,7 @@ type LiveForward struct {
 }
 
 // Forwards is every forward deck has a record of, sorted into those that are up and a count of the records that are
-// not: a record whose lock nobody holds is stale, and a forward whose port does not answer is starting. Neither is
+// not: a record whose process is gone is stale, and a forward whose port does not answer is starting. Neither is
 // listed as live.
 type Forwards struct {
 	Up       []LiveForward
@@ -31,7 +31,7 @@ type Forwards struct {
 	Starting int
 }
 
-// LiveForwards reads the lock records of every terminal. It changes nothing.
+// LiveForwards reads the lock records of every terminal. It changes nothing and tries no lock (lock.Store.Peek).
 func (s *Session) LiveForwards(ctx context.Context) Forwards {
 	s.mu.Lock()
 	mine := make(map[string]bool, len(s.running))
@@ -41,7 +41,7 @@ func (s *Session) LiveForwards(ctx context.Context) Forwards {
 	s.mu.Unlock()
 	self := os.Getpid()
 	var out Forwards
-	for _, r := range s.Locks.List(ctx) {
+	for _, r := range s.Locks.Peek(ctx) {
 		switch r.State {
 		case lock.Stale:
 			out.Stale++
@@ -91,17 +91,14 @@ func plural(n int, one, many string) string {
 }
 
 // HeldElsewhere says, for the entries of the current cluster, whether a forward this deck did not start is up for one.
-// It reads the lock records once, tries no lock and changes nothing.
+// It goes by LiveForwards, as the list of forwards does, so the two never disagree.
 func (s *Session) HeldElsewhere(ctx context.Context) func(entry.Entry) bool {
-	records := s.Locks.Peek(ctx)
-	s.mu.Lock()
 	stems := map[string]bool{}
-	for _, r := range records {
-		if r.State == lock.Up && s.running[r.Stem] == nil {
-			stems[r.Stem] = true
+	for _, f := range s.LiveForwards(ctx).Up {
+		if !f.Stoppable {
+			stems[f.Stem] = true
 		}
 	}
-	s.mu.Unlock()
 	identity := ""
 	if len(stems) > 0 {
 		identity = s.Current().Identity

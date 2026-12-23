@@ -381,10 +381,11 @@ func (r *run) startTargetWatch() {
 	default:
 		open = podsOf(func(ctx context.Context) (string, error) { return r.res.workloadSelector(ctx, ns, ref) })
 	}
-	safego.Go(func() { r.watchLoop(r.ctx, open) })
+	safego.Go(func() { r.watchLoop(r.ctx, open, r.noteWatch) })
 	if err == nil && ref.Kind == entry.ResService {
-		// A Pending pod is in no slice, and a probe's result shows on the pod first.
-		safego.Go(func() { r.watchLoop(r.ctx, r.servicePods(ref.Name)) })
+		// A Pending pod is in no slice, and a probe's result shows on the pod first. This watch only adds wakes, so it
+		// says nothing when it cannot be opened (Forbidden, say): the slice watch owns the warning.
+		safego.Go(func() { r.watchLoop(r.ctx, r.servicePods(ref.Name), func(error) {}) })
 	}
 }
 
@@ -416,18 +417,18 @@ func (r *run) watchCurrentPod(pod string) {
 	open := func(ctx context.Context) (watch.Interface, error) {
 		return r.c.Kubernetes.CoreV1().Pods(r.spec.Namespace).Watch(ctx, opts)
 	}
-	safego.Go(func() { r.watchLoop(ctx, open) })
+	safego.Go(func() { r.watchLoop(ctx, open, r.noteWatch) })
 }
 
 // watchLoop turns every event of a watch into a wake. A watch that closes or cannot open is opened
 // again after the retry delay.
-func (r *run) watchLoop(ctx context.Context, open func(context.Context) (watch.Interface, error)) {
+func (r *run) watchLoop(ctx context.Context, open func(context.Context) (watch.Interface, error), note func(error)) {
 	for ctx.Err() == nil {
 		w, err := open(ctx)
 		if err != nil {
-			r.noteWatch(err)
+			note(err)
 		} else {
-			r.noteWatch(nil)
+			note(nil)
 			// A change between the last resolve and the watch opening is not in the stream:
 			// resolve once more now that nothing can be missed.
 			r.poke()

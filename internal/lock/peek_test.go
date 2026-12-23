@@ -22,7 +22,7 @@ func TestPeekReportsALiveHolderByItsProcessAndPortAndTriesNoLock(t *testing.T) {
 	}{
 		"alive and answering": {Info{PID: os.Getpid(), LocalPort: port}, Up},
 		"no such process":     {Info{PID: 1 << 30, LocalPort: port}, Stale},
-		"no port yet":         {Info{PID: os.Getpid()}, Stale},
+		"no port yet":         {Info{PID: os.Getpid()}, Starting},
 	} {
 		s := Store{Dir: t.TempDir()}
 		k := Key{Target: name}

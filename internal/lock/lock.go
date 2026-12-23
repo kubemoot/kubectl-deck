@@ -97,6 +97,8 @@ type Store struct {
 	// Protected says the folder is protected by Windows ACLs (a Windows user folder reached from WSL), where POSIX modes
 	// mean nothing; it is used only for launcher pages.
 	Protected bool
+	// Alive says whether a process with the pid exists, for Peek; nil asks the system.
+	Alive func(pid int) bool
 }
 
 // DefaultDir returns $XDG_RUNTIME_DIR/kubectl-deck, or a per-user folder in the temp directory.

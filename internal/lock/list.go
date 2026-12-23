@@ -77,15 +77,25 @@ func (s Store) records(state func(stem string, info Info) RecordState) []Record 
 	return out
 }
 
-// Peek is List without trying any lock, for a view that refreshes by itself: trying a lock holds it for a moment, in
-// which another deck would see the forward as held. A record is Up when its process is alive and its port answers, and
-// Stale otherwise; a record still starting is neither.
+// Peek is List without trying any lock, for the views that show what other terminals hold: trying a lock holds it for
+// a moment, in which another deck would see the forward as held. A record is Stale when its process is gone, Up when
+// the process is alive and the port answers, and Starting otherwise.
+//
+// A process id can be reused: a record left by a deck that is gone, whose id another process now has and whose port
+// answers, reads as Up here. Opening and stopping a forward still go by the lock.
 func (s Store) Peek(ctx context.Context) []Record {
+	exists := s.Alive
+	if exists == nil {
+		exists = alive
+	}
 	return s.records(func(_ string, info Info) RecordState {
-		if info.LocalPort > 0 && alive(info.PID) && loopback.Answering(ctx, info.LocalPort) {
+		switch {
+		case !exists(info.PID):
+			return Stale
+		case info.LocalPort > 0 && loopback.Answering(ctx, info.LocalPort):
 			return Up
 		}
-		return Stale
+		return Starting
 	})
 }
 
