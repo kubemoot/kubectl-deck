@@ -13,16 +13,25 @@ import (
 
 var clock = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 
-func probeOf(p portcheck.Public) Probe {
-	return func(context.Context, string) portcheck.Public { return p }
-}
-
 func page(status int, line string) portcheck.Public {
 	return portcheck.Public{Report: portcheck.Report{Page: true, Open: true, Line: line}, Status: status}
 }
 
-func checker(p portcheck.Public) Checker {
-	return Checker{Probe: probeOf(p), Now: func() time.Time { return clock }}
+// looked is a checker and what the look at the address found; Check takes whether the look was made.
+type looked struct {
+	Checker
+	look portcheck.Public
+}
+
+func checker(p portcheck.Public) looked {
+	return looked{Checker: Checker{Now: func() time.Time { return clock }}, look: p}
+}
+
+func (l looked) Check(ctx context.Context, r Route, made bool) Result {
+	if !made {
+		return l.Checker.Check(ctx, r, nil)
+	}
+	return l.Checker.Check(ctx, r, &l.look)
 }
 
 func testRoute() Route {
@@ -63,11 +72,9 @@ func TestCheckARouteThatDoesNotAnswerAsAPageIsNotWorking(t *testing.T) {
 }
 
 func TestCheckARouteWithNoAddressIsNotLookedAt(t *testing.T) {
-	called := false
-	c := Checker{Probe: func(context.Context, string) portcheck.Public { called = true; return portcheck.Public{} }}
-	res := c.Check(context.Background(), Route{Kind: KindLoadBalancer, Facts: []string{"the LoadBalancer has no address yet"}}, true)
-	if called || res.Checked || len(res.Notes) != 1 || res.State() != StateNoURL {
-		t.Fatalf("called=%v %+v", called, res)
+	res := checker(portcheck.Public{}).Check(context.Background(), Route{Kind: KindLoadBalancer, Facts: []string{"the LoadBalancer has no address yet"}}, true)
+	if res.Checked || len(res.Notes) != 1 || res.State() != StateNoURL {
+		t.Fatalf("%+v", res)
 	}
 }
 
@@ -143,16 +150,15 @@ func TestACertificateWithNoIssuerNameIsStillSaid(t *testing.T) {
 	}
 }
 
-func TestACheckNotAllowedSendsNothingAndKeepsTheFactsFromStatus(t *testing.T) {
-	called := false
-	c := Checker{Probe: func(context.Context, string) portcheck.Public { called = true; return page(http.StatusOK, "HTTP 200") }, Now: func() time.Time { return clock }}
+func TestACheckWithNoLookSendsNothingAndKeepsTheFactsFromStatus(t *testing.T) {
+	c := checker(page(http.StatusOK, "HTTP 200"))
 	c.Finder = finder(t, dynamicOf(certificate(nsMon, "cert", tlsSecret, "False", "Failed")))
 	route, _ := ingressFor(ingress("i", hostGrafana, "/", svcGrafana, tlsSecret), query())
 	route.Facts = []string{"the Service has no ready endpoints (0 of 2 pods ready)"}
 	res := c.Check(context.Background(), route, false)
 	got := strings.Join(res.Notes, "|")
-	if called || res.Checked || res.Working || !res.Skipped || res.State() != StateSkipped {
-		t.Fatalf("called=%v %+v state %q", called, res, res.State())
+	if res.Checked || res.Working || !res.Skipped || res.State() != StateSkipped {
+		t.Fatalf("%+v state %q", res, res.State())
 	}
 	if !strings.Contains(got, "0 of 2 pods ready") || !strings.Contains(got, "cert-manager Certificate cert is not ready") || strings.Contains(got, "certificate from") {
 		t.Fatalf("status facts stay, handshake facts go: %s", got)

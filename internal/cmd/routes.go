@@ -21,7 +21,7 @@ import (
 // is a safety net: each look ends when its answer arrives.
 const routeBudget = 20 * time.Second
 
-// realRouteBook is the book of a pinned cluster: the dynamic client built from its connection and the real look at an address. It
+// realRouteBook is the book of a pinned cluster: the dynamic client built from its connection. It
 // is nil for a pin that has no client, such as a test's.
 func realRouteBook(pin *cluster.Pinned) *routes.Book {
 	if pin == nil || pin.Client == nil {
@@ -33,7 +33,7 @@ func realRouteBook(pin *cluster.Pinned) *routes.Book {
 			dyn = d
 		}
 	}
-	return routes.NewBook(dyn, pin.Client, nil)
+	return routes.NewBook(dyn, pin.Client)
 }
 
 // routesEnabled says whether public routes are looked at: not when the settings turn the link check off.
@@ -47,33 +47,6 @@ func routeQuery(e entry.Entry) (routes.Query, bool) {
 	}
 	return routes.Query{Namespace: e.Namespace, Service: name, Port: e.RemotePort, Path: e.Path}, true
 }
-
-// routeJobs are the entries to find the routes of, keyed by entry name. probes is the link-check rule of the controller
-// (see controller.probes): a route is looked at only when it allows a request to the route's address as a link of the same
-// entry from the cluster, so a route is looked at only with checkLinks "all" (or a loopback address), whatever file the
-// entry came from: the host of a route is named by a cluster object, never by the person.
-func routeJobs(entries []entry.Entry, probes func(entry.Entry) bool) []routes.Job {
-	var jobs []routes.Job
-	for _, e := range entries {
-		if q, ok := routeQuery(e); ok {
-			jobs = append(jobs, routes.Job{Key: e.Name, Query: q, Probe: routeProbe(e, probes)})
-		}
-	}
-	return jobs
-}
-
-// routeProbe asks the link-check rule about the address of a route as a link that came from the cluster: its source is
-// never the person's file, because the person chose the entry and not the host of the route.
-func routeProbe(e entry.Entry, probes func(entry.Entry) bool) func(string) bool {
-	return func(address string) bool {
-		link := e
-		link.Kind, link.URL, link.Source = entry.KindURL, address, entry.SourceService
-		return probes(link)
-	}
-}
-
-// linkRule is the controller's link-check rule for a command that has no controller: it reads the same settings.
-func linkRule(m *session.Menu) func(entry.Entry) bool { return (&controller{m: m}).probes }
 
 // routeRows turns what the book found into rows to show.
 func routeRows(f routes.Found) []menu.RouteRow {
@@ -125,14 +98,13 @@ func viaWords(r routes.Result, key string) string {
 
 // lookAtRoutes finds and checks the routes of the entries in the foreground, for a command that prints once. It gives up
 // when the budget is spent and keeps what it has.
-func lookAtRoutes(ctx context.Context, book *routes.Book, entries []entry.Entry, probes func(entry.Entry) bool) {
-	jobs := routeJobs(entries, probes)
-	if book == nil || len(jobs) == 0 {
+func (a *app) lookAtRoutes(ctx context.Context, m *session.Menu, book *routes.Book, entries []entry.Entry) {
+	if book == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, routeBudget)
 	defer cancel()
-	book.Run(ctx, jobs, nil)
+	(&controller{m: m, public: a.publicInspect}).checkRoutes(ctx, book, entries, nil)
 }
 
 // routeNote is the line open prints when a Service has routes and none answered: where they are and why not.
@@ -165,7 +137,7 @@ func (a *app) preferRoute(ctx context.Context, errOut io.Writer, s *session.Sess
 	if book == nil {
 		return plan
 	}
-	lookAtRoutes(ctx, book, []entry.Entry{plan.e}, linkRule(m))
+	a.lookAtRoutes(ctx, m, book, []entry.Entry{plan.e})
 	link, best, ok := publicLink(plan.e, book)
 	if !ok {
 		found, _ := book.Lookup(plan.e.Name)
@@ -183,7 +155,7 @@ func (a *app) listRoutes(ctx context.Context, s *session.Session, m *session.Men
 		return
 	}
 	book := a.bookOf(s)
-	lookAtRoutes(ctx, book, entries, linkRule(m))
+	a.lookAtRoutes(ctx, m, book, entries)
 	addRoutes(rows, entries, book)
 }
 

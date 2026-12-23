@@ -3,7 +3,10 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -51,14 +54,11 @@ func httpRouteObject(namespace, service, host string) *unstructured.Unstructured
 	}}
 }
 
-// routeBookOf is a book whose cluster has one HTTPRoute for mon/grafana and whose probe answers with the report.
-func routeBookOf(report portcheck.Public) func(*cluster.Pinned) *routes.Book {
-	return func(*cluster.Pinned) *routes.Book {
-		dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(k8sruntime.NewScheme(), listKinds,
-			httpRouteObject("mon", "grafana", "grafana.example.com"))
-		probe := func(context.Context, string) portcheck.Public { return report }
-		return routes.NewBook(dyn, fake.NewSimpleClientset(), probe)
-	}
+// routeBookOf is a book whose cluster has one HTTPRoute for mon/grafana.
+func routeBookOf(*cluster.Pinned) *routes.Book {
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(k8sruntime.NewScheme(), listKinds,
+		httpRouteObject("mon", "grafana", "grafana.example.com"))
+	return routes.NewBook(dyn, fake.NewSimpleClientset())
 }
 
 // checkAll is the settings file with checkLinks "all": routes of the cluster are looked at.
@@ -69,18 +69,43 @@ func checkAll(t *testing.T, h *harness) {
 	}
 }
 
-func answered() portcheck.Public {
-	return portcheck.Public{Report: portcheck.Report{Page: true, Open: true, Line: "HTTP 200 text/html in 3 ms"}, Status: http.StatusOK}
+// viaServer is an inspector whose every connection goes to the address, and that counts the connections when n is set.
+func viaServer(address string, n *atomic.Int32) portcheck.Inspector {
+	return portcheck.Inspector{Dial: func(ctx context.Context, _ string) (net.Conn, error) {
+		if n != nil {
+			n.Add(1)
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", address)
+	}}
 }
 
-func silent() portcheck.Public {
-	return portcheck.Public{Report: portcheck.Report{Line: "could not connect: no such host"}}
+// pageServer is a web server that answers every request with a page.
+func pageServer(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<html></html>"))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.Listener.Addr().String()
+}
+
+// answered is the look at a public address that answers as a web page.
+func answered(t *testing.T) portcheck.Inspector { return viaServer(pageServer(t), nil) }
+
+// counting is answered that also counts the requests sent.
+func counting(t *testing.T, n *atomic.Int32) portcheck.Inspector { return viaServer(pageServer(t), n) }
+
+// silent is the look at an address nothing answers at.
+func silent() portcheck.Inspector {
+	return portcheck.Inspector{Dial: func(context.Context, string) (net.Conn, error) { return nil, errors.New("no such host") }}
 }
 
 func TestOpenTakesAPublicRouteThatAnswersInPlaceOfTheForward(t *testing.T) {
 	h := newHarness(t, tableEntries()...)
 	checkAll(t, h)
-	h.app.routeBook = routeBookOf(answered())
+	h.app.routeBook, h.app.publicInspect = routeBookOf, answered(t)
 	if err := h.run(t, "open", "Grafana"); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +120,7 @@ func TestOpenTakesAPublicRouteThatAnswersInPlaceOfTheForward(t *testing.T) {
 func TestOpenForwardKeepsTheForwardEvenWhenARouteAnswers(t *testing.T) {
 	h := newHarness(t, tableEntries()...)
 	checkAll(t, h)
-	h.app.routeBook = routeBookOf(answered())
+	h.app.routeBook, h.app.publicInspect = routeBookOf, answered(t)
 	if err := openUntilBrowser(t, h, "Grafana", "--forward"); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +132,7 @@ func TestOpenForwardKeepsTheForwardEvenWhenARouteAnswers(t *testing.T) {
 func TestOpenFallsBackToTheForwardAndSaysWhyARouteDidNotAnswer(t *testing.T) {
 	h := newHarness(t, tableEntries()...)
 	checkAll(t, h)
-	h.app.routeBook = routeBookOf(silent())
+	h.app.routeBook, h.app.publicInspect = routeBookOf, silent()
 	if err := openUntilBrowser(t, h, "Grafana"); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +162,7 @@ func TestOpenAServiceByNameUsesItsPublicRoute(t *testing.T) {
 		Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "http", Port: 80}}},
 	}})
 	checkAll(t, h)
-	h.app.routeBook = routeBookOf(answered())
+	h.app.routeBook, h.app.publicInspect = routeBookOf, answered(t)
 	if err := h.run(t, "open", "svc/grafana"); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +174,7 @@ func TestOpenAServiceByNameUsesItsPublicRoute(t *testing.T) {
 func TestListJSONAndWideShowThePublicRoutes(t *testing.T) {
 	h := newHarness(t, tableEntries()...)
 	checkAll(t, h)
-	h.app.routeBook = routeBookOf(answered())
+	h.app.routeBook, h.app.publicInspect = routeBookOf, answered(t)
 	if err := h.run(t, "list", "-o", "json"); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +194,7 @@ func TestListJSONAndWideShowThePublicRoutes(t *testing.T) {
 func TestListWideAddsTheRoutesColumnOnlyWhenARouteExists(t *testing.T) {
 	h := newHarness(t, tableEntries()...)
 	checkAll(t, h)
-	h.app.routeBook = routeBookOf(silent())
+	h.app.routeBook, h.app.publicInspect = routeBookOf, silent()
 	if err := h.run(t, "list", "-o", "wide"); err != nil {
 		t.Fatal(err)
 	}
@@ -224,9 +249,6 @@ func TestRouteQueryOnlyForAForwardToAService(t *testing.T) {
 			t.Errorf("%s: %+v %v", c.name, q, ok)
 		}
 	}
-	if jobs := routeJobs(tableEntries(), func(entry.Entry) bool { return true }); len(jobs) != 1 || jobs[0].Key != "Grafana" {
-		t.Errorf("%+v", jobs)
-	}
 }
 
 func TestRoutesAreLookedAtUnlessTheLinkCheckIsOff(t *testing.T) {
@@ -251,13 +273,13 @@ func grafanaAt(t *testing.T, c *controller) int {
 
 func grafanaRow(t *testing.T, c *controller) menu.Row { return c.Rows()[grafanaAt(t, c)] }
 
-func routeController(t *testing.T, report portcheck.Public) *controller {
+func routeController(t *testing.T, report portcheck.Inspector) *controller {
 	t.Helper()
 	return routeControllerWith(t, report, true)
 }
 
 // routeControllerWith is a menu whose settings let routes of the cluster be looked at (all) or leave the default (own).
-func routeControllerWith(t *testing.T, report portcheck.Public, all bool) *controller {
+func routeControllerWith(t *testing.T, report portcheck.Inspector, all bool) *controller {
 	t.Helper()
 	h := newHarness(t, tableEntries()...)
 	if all {
@@ -265,7 +287,7 @@ func routeControllerWith(t *testing.T, report portcheck.Public, all bool) *contr
 	}
 	c := editController(t, h, func(string) string { return "" })
 	c.host = nil
-	c.bookFor = routeBookOf(report)
+	c.bookFor, c.public = routeBookOf, report
 	c.reach = func(context.Context, string) int { return http.StatusOK } // no request leaves the test
 	return c
 }
@@ -277,11 +299,11 @@ func waitRoutes(t *testing.T, c *controller) {
 	if book == nil {
 		t.Fatal("no book")
 	}
-	book.Run(context.Background(), routeJobs(c.snapshot(), c.probes), nil)
+	c.checkRoutes(context.Background(), book, c.snapshot(), nil)
 }
 
 func TestTheMenuOpensThePublicRouteAndPOpensTheForward(t *testing.T) {
-	c := routeController(t, answered())
+	c := routeController(t, answered(t))
 	waitRoutes(t, c)
 	row := grafanaRow(t, c)
 	if row.Public != publicURL || len(row.Routes) != 1 || row.Routes[0].State != routes.StateWorking {
@@ -298,7 +320,7 @@ func TestTheMenuOpensThePublicRouteAndPOpensTheForward(t *testing.T) {
 }
 
 func TestPOpensTheForwardEvenWhenTheRouteAnswers(t *testing.T) {
-	c := routeController(t, answered())
+	c := routeController(t, answered(t))
 	waitRoutes(t, c)
 	br := c.s.Browser.(*fakeBrowser)
 	if _, err := c.OpenForward(context.Background(), grafanaAt(t, c)); err != nil {
@@ -325,12 +347,12 @@ func TestTheMenuOpensTheForwardWhenNoRouteAnswers(t *testing.T) {
 }
 
 func TestTheMenuLooksAtNoRouteWithoutABookOrWithTheLinkCheckOff(t *testing.T) {
-	c := routeController(t, answered())
+	c := routeController(t, answered(t))
 	c.bookFor = nil
 	if c.currentBook() != nil {
 		t.Fatal("no way to build a book")
 	}
-	c = routeController(t, answered())
+	c = routeController(t, answered(t))
 	c.m.File.Settings.CheckLinks = config.CheckLinksOff
 	if c.currentBook() != nil {
 		t.Fatal("checkLinks off")
@@ -353,7 +375,7 @@ func waitChange(t *testing.T, c *controller) {
 }
 
 func TestStartRoutesTellsTheMenuAsResultsComeAndCheckStartsOver(t *testing.T) {
-	c := routeController(t, answered())
+	c := routeController(t, answered(t))
 	c.startRoutes(context.Background())
 	for grafanaRow(t, c).Public == "" {
 		waitChange(t, c)
@@ -366,7 +388,7 @@ func TestStartRoutesTellsTheMenuAsResultsComeAndCheckStartsOver(t *testing.T) {
 
 func TestSwitchingContextDropsTheOldBook(t *testing.T) {
 	c := switchController(t)
-	c.bookFor = routeBookOf(answered())
+	c.bookFor, c.public = routeBookOf, answered(t)
 	first := c.currentBook()
 	if first == nil {
 		t.Fatal("no book")
@@ -400,21 +422,10 @@ func TestViaWordsAndRouteNoteAreSanitized(t *testing.T) {
 	}
 }
 
-// probeCounter is a book whose probe counts the requests it is asked to send.
-func probeCounter(n *atomic.Int32) func(*cluster.Pinned) *routes.Book {
-	return func(pin *cluster.Pinned) *routes.Book {
-		book := routeBookOf(answered())(pin)
-		return routes.NewBook(book.Dynamic(), fake.NewSimpleClientset(), func(context.Context, string) portcheck.Public {
-			n.Add(1)
-			return answered()
-		})
-	}
-}
-
 func TestWithTheDefaultLinkCheckARouteOfTheClusterIsFoundAndNeverLookedAt(t *testing.T) {
 	var sent atomic.Int32
 	h := newHarness(t, tableEntries()...)
-	h.app.routeBook = probeCounter(&sent)
+	h.app.routeBook, h.app.publicInspect = routeBookOf, counting(t, &sent)
 	if err := openUntilBrowser(t, h, "Grafana"); err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +443,7 @@ func TestWithTheDefaultLinkCheckARouteOfTheClusterIsFoundAndNeverLookedAt(t *tes
 func TestListShowsARouteNotCheckedByDefaultAndSendsNothing(t *testing.T) {
 	var sent atomic.Int32
 	h2 := newHarness(t, tableEntries()...)
-	h2.app.routeBook = probeCounter(&sent)
+	h2.app.routeBook, h2.app.publicInspect = routeBookOf, counting(t, &sent)
 	if err := h2.run(t, "list", "-o", "wide"); err != nil {
 		t.Fatal(err)
 	}
@@ -440,14 +451,14 @@ func TestListShowsARouteNotCheckedByDefaultAndSendsNothing(t *testing.T) {
 		t.Fatalf("%d requests sent\n%s", sent.Load(), h2.out.String())
 	}
 	h3 := newHarness(t, tableEntries()...)
-	h3.app.routeBook = probeCounter(&sent)
+	h3.app.routeBook, h3.app.publicInspect = routeBookOf, counting(t, &sent)
 	if err := h3.run(t, "list", "-o", "json"); err != nil || !strings.Contains(h3.out.String(), "not checked (checkLinks)") || sent.Load() != 0 {
 		t.Fatalf("%v %d\n%s", err, sent.Load(), h3.out.String())
 	}
 }
 
 func TestTheMenuKeepsTheForwardAndShowsTheRouteNotCheckedByDefault(t *testing.T) {
-	c := routeControllerWith(t, answered(), false)
+	c := routeControllerWith(t, answered(t), false)
 	waitRoutes(t, c)
 	row := grafanaRow(t, c)
 	if row.Public != "" || len(row.Routes) != 1 || row.Routes[0].State != routes.StateSkipped || row.Routes[0].Working {
@@ -466,7 +477,7 @@ func TestARouteOfAnEntryFromThePersonsOwnFileIsNeverLookedAtByDefault(t *testing
 	c := editController(t, h, func(string) string { return "" })
 	c.host = nil
 	var sent atomic.Int32
-	c.bookFor = probeCounter(&sent)
+	c.bookFor, c.public = routeBookOf, counting(t, &sent)
 	waitRoutes(t, c)
 	if row := c.Rows()[0]; row.Public != "" || len(row.Routes) != 1 || row.Routes[0].State != routes.StateSkipped || sent.Load() != 0 {
 		t.Fatalf("%d requests sent: %+v", sent.Load(), row)
@@ -489,7 +500,7 @@ func TestARouteNeverChangesAnEntryReachedThroughTheServiceProxy(t *testing.T) {
 }
 
 func TestEnterKeepsTheProxyOfAnEntryAndPOpensTheSameWay(t *testing.T) {
-	c := routeControllerWith(t, answered(), true)
+	c := routeControllerWith(t, answered(t), true)
 	waitRoutes(t, c)
 	e := tableEntries()[0]
 	e.Via = entry.ViaProxy

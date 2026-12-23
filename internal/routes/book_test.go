@@ -2,9 +2,7 @@ package routes
 
 import (
 	"context"
-	"fmt"
 	"net/http"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,35 +10,50 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 )
 
-func bookWith(t *testing.T, probe Probe, services ...string) (*Book, []Job) {
+func bookWith(t *testing.T, services ...string) (*Book, []Job) {
 	t.Helper()
-	var objs []*unstructured.Unstructured
 	var jobs []Job
-	for _, s := range services {
-		objs = append(objs, httpRoute(nsMon, s, hosts(s+".example.com"), "", s))
-		jobs = append(jobs, Job{Key: s, Query: Query{Namespace: nsMon, Service: s}, Probe: func(string) bool { return true }})
-	}
 	dyn := dynamicOf()
-	for _, o := range objs {
-		if _, err := dyn.Resource(sources[0].gvr).Namespace(nsMon).Create(context.Background(), o, metav1.CreateOptions{}); err != nil {
+	for _, s := range services {
+		jobs = append(jobs, Job{Key: s, Query: Query{Namespace: nsMon, Service: s}})
+		if _, err := dyn.Resource(sources[0].gvr).Namespace(nsMon).Create(context.Background(), httpRoute(nsMon, s, hosts(s+".example.com"), "", s), metav1.CreateOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return NewBook(dyn, nil, probe), jobs
+	return NewBook(dyn, nil), jobs
 }
 
-func TestBookRunFindsAndChecksEveryJobAndTellsAsResultsCome(t *testing.T) {
-	probe := func(_ context.Context, address string) portcheck.Public {
-		return page(http.StatusOK, "HTTP 200 for "+address)
+// answerWith is the look at every address: the same answer, and a count of the looks.
+func answerWith(p portcheck.Public, n *atomic.Int32) func(string) *portcheck.Public {
+	return func(string) *portcheck.Public {
+		if n != nil {
+			n.Add(1)
+		}
+		return &p
 	}
-	b, jobs := bookWith(t, probe, "a", "b", "c")
+}
+
+// runAll is what the controller does: find the routes of each job, then look at each and settle it.
+func runAll(ctx context.Context, b *Book, jobs []Job, look func(string) *portcheck.Public, notify func()) {
+	run := b.Begin()
+	for _, j := range jobs {
+		for i, r := range run.Find(ctx, j, notify) {
+			if ctx.Err() != nil {
+				return
+			}
+			run.Settle(ctx, j.Key, i, look(r.URL), notify)
+		}
+	}
+}
+
+func TestBookFindsAndSettlesEveryJobAndTellsAsResultsCome(t *testing.T) {
+	b, jobs := bookWith(t, "a", "b", "c")
 	var notes atomic.Int32
-	b.Run(context.Background(), jobs, func() { notes.Add(1) })
+	runAll(context.Background(), b, jobs, answerWith(page(http.StatusOK, "HTTP 200"), nil), func() { notes.Add(1) })
 	for _, j := range jobs {
 		found, ok := b.Lookup(j.Key)
 		best, has := found.Best()
@@ -49,90 +62,48 @@ func TestBookRunFindsAndChecksEveryJobAndTellsAsResultsCome(t *testing.T) {
 		}
 	}
 	if got := notes.Load(); got != int32(2*len(jobs)) {
-		t.Errorf("one note when the routes are found and one per route checked: %d", got)
+		t.Errorf("one note when the routes are found and one per route settled: %d", got)
 	}
 }
 
-func TestBookShowsTheRoutesBeforeTheyAreChecked(t *testing.T) {
-	release, seen := make(chan struct{}), make(chan struct{})
-	probe := func(context.Context, string) portcheck.Public {
-		close(seen)
-		<-release
-		return page(http.StatusOK, "HTTP 200")
+func TestBookShowsTheRoutesBeforeTheyAreSettled(t *testing.T) {
+	b, jobs := bookWith(t, "a")
+	run := b.Begin()
+	found := run.Find(context.Background(), jobs[0], nil)
+	if len(found) != 1 {
+		t.Fatalf("%v", found)
 	}
-	b, jobs := bookWith(t, probe, "a")
-	done := make(chan struct{})
-	go func() { b.Run(context.Background(), jobs, nil); close(done) }()
-	<-seen
-	found, ok := b.Lookup("a")
-	if !ok || found.Done || len(found.Results) != 1 || found.Results[0].State() != StateChecking {
-		t.Fatalf("while the look is out: %+v", found)
+	if got, ok := b.Lookup("a"); !ok || got.Done || len(got.Results) != 1 || got.Results[0].State() != StateChecking {
+		t.Fatalf("while the look is out: %+v", got)
 	}
-	close(release)
-	<-done
-	if found, _ := b.Lookup("a"); !found.Done || found.Results[0].State() != StateWorking {
-		t.Fatalf("after: %+v", found)
+	p := page(http.StatusOK, "HTTP 200")
+	run.Settle(context.Background(), "a", 0, &p, nil)
+	if got, _ := b.Lookup("a"); !got.Done || got.Results[0].State() != StateWorking {
+		t.Fatalf("after: %+v", got)
 	}
 }
 
-func TestBookLooksAtNoMoreThanMaxChecksEntriesAtOnce(t *testing.T) {
-	var running, peak atomic.Int32
-	release := make(chan struct{})
-	probe := func(context.Context, string) portcheck.Public {
-		n := running.Add(1)
-		for {
-			p := peak.Load()
-			if n <= p || peak.CompareAndSwap(p, n) {
-				break
-			}
-		}
-		<-release
-		running.Add(-1)
-		return page(http.StatusOK, "HTTP 200")
-	}
-	var names []string
-	for i := 0; i < 3*MaxChecks; i++ {
-		names = append(names, fmt.Sprintf("svc%d", i))
-	}
-	b, jobs := bookWith(t, probe, names...)
-	done := make(chan struct{})
-	go func() { b.Run(context.Background(), jobs, nil); close(done) }()
-	for running.Load() < int32(MaxChecks) {
-		runtime.Gosched()
-	}
-	close(release)
-	<-done
-	if peak.Load() != int32(MaxChecks) {
-		t.Fatalf("peak %d, want %d", peak.Load(), MaxChecks)
-	}
-}
-
-func TestBookResetDropsWhatARunStillOutDelivers(t *testing.T) {
-	release, seen := make(chan struct{}), make(chan struct{})
-	probe := func(context.Context, string) portcheck.Public {
-		close(seen)
-		<-release
-		return page(http.StatusOK, "HTTP 200")
-	}
-	b, jobs := bookWith(t, probe, "a")
-	done := make(chan struct{})
-	go func() { b.Run(context.Background(), jobs, nil); close(done) }()
-	<-seen
+func TestBookResetDropsWhatARunStillDelivers(t *testing.T) {
+	b, jobs := bookWith(t, "a")
+	run := b.Begin()
+	run.Find(context.Background(), jobs[0], nil)
 	b.Reset()
-	close(release)
-	<-done
+	p := page(http.StatusOK, "HTTP 200")
+	run.Settle(context.Background(), "a", 0, &p, nil)
 	if _, ok := b.Lookup("a"); ok {
 		t.Fatal("an answer of a run before the reset was kept")
 	}
 }
 
 func TestBookUnderConcurrentRunsLookupsAndResets(t *testing.T) {
-	probe := func(context.Context, string) portcheck.Public { return page(http.StatusOK, "HTTP 200") }
-	b, jobs := bookWith(t, probe, "a", "b", "c", "d")
+	b, jobs := bookWith(t, "a", "b", "c", "d")
 	var wg sync.WaitGroup
 	for i := 0; i < 4; i++ {
 		wg.Add(3)
-		go func() { defer wg.Done(); b.Run(context.Background(), jobs, func() {}) }()
+		go func() {
+			defer wg.Done()
+			runAll(context.Background(), b, jobs, answerWith(page(http.StatusOK, "HTTP 200"), nil), func() {})
+		}()
 		go func() {
 			defer wg.Done()
 			for _, j := range jobs {
@@ -144,45 +115,23 @@ func TestBookUnderConcurrentRunsLookupsAndResets(t *testing.T) {
 	wg.Wait()
 }
 
-func TestBookRunStopsWhenTheContextEnds(t *testing.T) {
-	var calls atomic.Int32
-	probe := func(context.Context, string) portcheck.Public { calls.Add(1); return page(http.StatusOK, "HTTP 200") }
-	b, jobs := bookWith(t, probe, "a", "b")
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	b.Run(ctx, jobs, nil)
-	if calls.Load() != 0 {
-		t.Fatalf("%d looks after the context ended", calls.Load())
+func TestBookSettlesARouteNotLookedAtAsSkippedAndKeepsItsFacts(t *testing.T) {
+	b, jobs := bookWith(t, "a")
+	runAll(context.Background(), b, jobs, func(string) *portcheck.Public { return nil }, nil)
+	found, _ := b.Lookup("a")
+	if _, ok := found.Best(); ok || len(found.Results) != 1 || found.Results[0].State() != StateSkipped || !found.Done {
+		t.Errorf("%+v", found)
 	}
-}
-
-func TestBookNeverLooksAtARouteItsJobDoesNotAllow(t *testing.T) {
-	var calls atomic.Int32
-	probe := func(context.Context, string) portcheck.Public { calls.Add(1); return page(http.StatusOK, "HTTP 200") }
-	b, jobs := bookWith(t, probe, "a", "b")
-	jobs[0].Probe = nil
-	jobs[1].Probe = func(string) bool { return false }
-	b.Run(context.Background(), jobs, nil)
-	for _, j := range jobs {
-		found, _ := b.Lookup(j.Key)
-		if _, ok := found.Best(); ok || len(found.Results) != 1 || found.Results[0].State() != StateSkipped || !found.Done {
-			t.Errorf("%s: %+v", j.Key, found)
-		}
-	}
-	if calls.Load() != 0 {
-		t.Fatalf("%d requests were sent", calls.Load())
-	}
+	run := b.Begin()
+	run.Settle(context.Background(), "a", 5, nil, nil) // a route that is not there changes nothing
 }
 
 func TestBookHandsOutNothingThatCanMoveTheCursorOrRewriteTheScreen(t *testing.T) {
 	const raw = "\x1b[2Jpods\x07 not\nready"
-	probe := func(context.Context, string) portcheck.Public {
-		p := page(http.StatusOK, "HTTP 200")
-		p.Cert = &portcheck.Cert{Issuer: raw, NotAfter: clock.Add(90 * 24 * time.Hour)}
-		return p
-	}
-	b, jobs := bookWith(t, probe, "a")
-	b.Run(context.Background(), jobs, nil)
+	p := page(http.StatusOK, "HTTP 200")
+	p.Cert = &portcheck.Cert{Issuer: raw, NotAfter: clock.Add(90 * 24 * time.Hour)}
+	b, jobs := bookWith(t, "a")
+	runAll(context.Background(), b, jobs, answerWith(p, nil), nil)
 	found, _ := b.Lookup("a")
 	for _, r := range found.Results {
 		for _, s := range append(append([]string{r.Object, r.URL, r.Login}, r.Hosts...), r.Notes...) {
