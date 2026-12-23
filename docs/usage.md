@@ -25,7 +25,7 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `x` | switch the context: a picker of the kubeconfig's contexts with cluster, user and namespace, the current one marked; type to filter, Enter switches, Esc cancels. Clicking the Context line in the header opens it too. Only deck's session changes: the kubeconfig and its current-context are never written |
 | `*` | make the selected entry the favorite of this page, or clear it when it already is; the row shows a star and the detail pane says "favorite on this page" |
 | `J`, `K`, Shift+Up, Shift+Down | move the entry down or up inside its group; the order is saved to the settings file |
-| `g`, `G`, Home, End, PgUp, PgDn | the first row, the last row, a screenful up or down |
+| `g`, `G`, Home, End, PgUp, PgDn | the first row, the last row, a screenful up or down. The pickers and the forwards panel take the same keys (in a picker's filter `g`, `G`, `j` and `k` are text, and PgUp, PgDn, Home and End still move) |
 | `h` | hide the entry, or unhide it when hidden rows are shown; saved to the settings file |
 | `a` | show or hide the hidden entries |
 | `/` | filter the page by name, group or description (fuzzy); Enter keeps the filter, Esc clears it |
@@ -41,8 +41,8 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `y` | copy the selected entry's address (never its credential) |
 | `m` | turn mouse capture off or on, so the terminal can select text |
 | Shift+Left, Shift+Right | move the current page left or right in the tab bar; the order is saved |
-| `?` | list every key, the hotkeys and the repository. The help scrolls when it does not fit: up, down, `j`, `k`, PgUp, PgDn, `g`, `G`, Home, End and the wheel; a dim line shows where you are ("lines 1-30 of 62, ↓ for more"). `?`, Esc or `q` closes it, and other keys do nothing (Ctrl+C still quits). `o` opens the repository in the browser and `v` its releases |
-| `!` | report a bug or request a feature, from anywhere: a small panel asks which (`b` or `f`, Esc cancels), then deck shows what it would fill in (see [Report a bug or request a feature](#report-a-bug-or-request-a-feature)) |
+| `?` | list every key, the hotkeys and the repository, every line wrapped to the width. The help scrolls when it does not fit: up, down, `j`, `k`, PgUp, PgDn, `g`, `G`, Home, End and the wheel; a dim line shows where you are ("lines 1-30 of 62, ↓ for more"). `?`, Esc or `q` closes it, and other keys do nothing (Ctrl+C still quits). `o` opens the repository in the browser and `v` its releases |
+| `!` | report a bug or request a feature, from the menu or the help (not while typing a filter, and not inside a picker or the forwards panel): a small panel asks which (`b` or `f`, Esc cancels), then deck shows what it would fill in (see [Report a bug or request a feature](#report-a-bug-or-request-a-feature)) |
 | Esc | cancel a picker, a panel or a question; in the filter, clear it |
 | `q` | quit, and stop every forward this deck started |
 
@@ -152,6 +152,7 @@ Press `f` to open a panel over the menu listing every forward that is up, in any
 | Key | Action |
 |-----|--------|
 | up, down, `j`, `k`, PgUp, PgDn, the wheel | select a forward; the list scrolls and a dim line shows the position when it does not fit |
+| `g`, `G`, Home, End | the first or the last forward |
 | `s` | stop the selected forward, when this deck started it |
 | Esc, `f`, `q` | close the panel |
 
@@ -291,7 +292,7 @@ A hidden entry leaves the menu, so the screen tells you how to bring it back. Af
 
 ### Report a bug or request a feature
 
-Press `!` from anywhere in the text UI. A small panel asks "Report a bug (b) or request a feature (f)?", and Esc cancels it. deck then shows a question with exactly what it will fill in,
+Press `!` in the menu (the list or the detail pane) or in the help. It does nothing while you type a filter (the menu's or a picker's, where `!` is text), inside a picker or the forwards panel, while a command runs, or while a delete or settings question waits. A small panel asks "Report a bug (b) or request a feature (f)?", and Esc cancels it. deck then shows a question with exactly what it will fill in,
 and opens the form in your browser only when you answer `y`:
 
 ```text
