@@ -67,6 +67,7 @@
 <label>Name of the new group, when you chose New group <input type="text" name="groupNew" id="f-groupNew"></label>
 <label>Local port <input type="number" name="localPort" id="f-localPort"{{if .LocalPort}} value="{{.LocalPort}}"{{end}}></label>
 <label>Path <input type="text" name="path" id="f-path" value="{{.Path}}"></label>
+<label>Opens on <select name="host" id="f-host" aria-describedby="hint-host">{{range .HostChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{if eq .Value "localhost"}}Plain localhost{{else if .Value}}Its own address, name.localhost{{else}}As it is now{{end}}</option>{{end}}</select></label><small class="hint" id="hint-host">Plain localhost is for an application that pins its origin to it</small>
 <label>Hotkey (one letter or digit) <input type="text" name="key" value="{{.Hotkey}}" maxlength="1"></label>
 {{template "showInFields" .ShowIn}}
 {{template "credFields" .Cred}}

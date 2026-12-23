@@ -37,13 +37,13 @@ const pastedMode = "pasted"
 
 // entryView is one entry form: its values, and the errors the last save found beside its fields.
 type entryView struct {
-	Name, Group, Description, Hotkey, Namespace, Target, RemotePort, Path, URL, User string
-	LocalPort                                                                        int
-	Command, CredNamespace, CredName, CredKey, CredVariable, CredCommand             string
-	Hide                                                                             bool
-	Kinds, CredSources, GroupChoices                                                 []option
-	Errors                                                                           map[string]string
-	Other                                                                            []string
+	Name, Group, Description, Hotkey, Namespace, Target, RemotePort, Path, URL, User, Host string
+	LocalPort                                                                              int
+	Command, CredNamespace, CredName, CredKey, CredVariable, CredCommand                   string
+	Hide                                                                                   bool
+	Kinds, CredSources, GroupChoices, HostChoices                                          []option
+	Errors                                                                                 map[string]string
+	Other                                                                                  []string
 	// Kind is the kind the form shows the fields of.
 	Kind string
 	// After is the entry a copy is placed after.
@@ -107,8 +107,9 @@ func newEntryView(e entry.Entry) entryView {
 	v := entryView{
 		Name: e.Name, Group: e.Group, Description: e.Description, Hotkey: e.Hotkey, Namespace: e.Namespace, Target: e.Target,
 		RemotePort: string(e.RemotePort), LocalPort: e.LocalPort, Path: e.Path, URL: e.URL, User: e.User, Hide: e.Hide,
-		Command: strings.Join(e.Argv, "\n"), Context: e.Context,
+		Command: strings.Join(e.Argv, "\n"), Context: e.Context, Host: e.Host,
 	}
+	v.HostChoices = hostOptions(entry.EntryHosts, e.Host)
 	v.Kind = firstNonEmpty(e.Kind, entry.KindForward)
 	v.Kinds = options(kindChoices, e.Kind)
 	source := ""
@@ -121,6 +122,15 @@ func newEntryView(e entry.Entry) entryView {
 	return v
 }
 
+// hostOptions are the hosts a forward may open on. The page words each by its value, so no address is named here.
+func hostOptions(values []string, current string) []option {
+	out := make([]option, len(values))
+	for i, v := range values {
+		out[i] = option{Value: v, Selected: v == current}
+	}
+	return out
+}
+
 func firstNonEmpty(a, b string) string {
 	if a != "" {
 		return a
@@ -129,10 +139,10 @@ func firstNonEmpty(a, b string) string {
 }
 
 type overrideView struct {
-	Name, Rename, Group, Description, Hotkey, Path              string
+	Name, Rename, Group, Description, Hotkey, Path, Host        string
 	LocalPort                                                   int
 	CredNamespace, CredName, CredKey, CredVariable, CredCommand string
-	CredSources, GroupChoices                                   []option
+	CredSources, GroupChoices, HostChoices                      []option
 	ShowIn                                                      showInView
 	Hide, Exists                                                bool
 	Errors                                                      []string
@@ -587,7 +597,8 @@ func (s *Server) discoveredView(v *view, f *config.File, sel selection) {
 	if at >= 0 {
 		o, ok := s.overrideIn(f, names[at])
 		hide := o.Hide != nil && *o.Hide
-		ov := overrideView{Name: names[at], Rename: o.Rename, Group: o.Group, Description: o.Description, Hotkey: o.Hotkey, Path: o.Path, LocalPort: o.LocalPort, Hide: hide, Exists: ok}
+		ov := overrideView{Name: names[at], Rename: o.Rename, Group: o.Group, Description: o.Description, Hotkey: o.Hotkey, Path: o.Path, Host: o.Host, LocalPort: o.LocalPort, Hide: hide, Exists: ok}
+		ov.HostChoices = hostOptions(entry.OverrideHosts, o.Host)
 		ov.ShowIn = s.newShowIn(o.ShowIn)
 		ov.withCredential(o.Credential)
 		s.applyPrefill(&ov, o, ok, sel)
