@@ -191,7 +191,11 @@ kubectl deck open deploy/myapp -n foo --pick
   keeps the usual `no entry called` message and adds that no Service is tried.
 
 The access it needs is read-only: `get` on the Service, workload or Pod, `list` on pods for a workload, `list` on
-EndpointSlices for a Service, `list` on replicasets for a Deployment with `--pod` or `--pick` (to tell its pods from others with the same labels), and `create` on `pods/portforward`. A refusal names the verb and the resource.
+EndpointSlices for a Service, `list` on replicasets for a Deployment with `--pod` or `--pick` (to tell its pods from others with the same labels), and `create` on `pods/portforward`. A refusal names the verb and the resource. Through the proxy it needs `get` on `services/proxy` or `pods/proxy` instead of `create` on `pods/portforward`, and `create` on `selfsubjectaccessreviews` for the automatic fallback.
+
+#### Through the service proxy
+
+`--via proxy` serves the page through the Kubernetes API server's proxy (`get` on `services/proxy`, or on `pods/proxy` for a Pod or a workload) instead of a port-forward, for a cluster that refuses `create` on `pods/portforward`. `--via forward` is the default and never falls back; without `--via`, deck falls back to the proxy only when the forward is refused as Forbidden and the cluster allows `get` on the proxy (checked with a `create` on `selfsubjectaccessreviews`). `--via` overrides an entry's `via`, applies to an entry or a `kind/name` argument, and is an error for a link or a command entry. A port that does not speak HTTP or HTTPS is refused. The probe line ends with `through the service proxy`. See [Usage](usage.md#when-the-cluster-refuses-a-port-forward).
 
 #### Choosing the pod
 

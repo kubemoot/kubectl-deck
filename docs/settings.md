@@ -145,6 +145,7 @@ An entry has a `name` and a `kind`. Names are unique in the file.
 | `localPort` | forward | the local port; omit it to let deck choose a free one |
 | `path` | forward | a path to open, starting with `/` |
 | `host` | forward | `localhost` opens the forward on plain `localhost`, for an application that pins its origin to `http://localhost:<port>`; omit it (or `entry`) to open on `<name>.localhost`, a host of its own, so dashboards keep their own cookies. The settings page offers it as "Opens on" |
+| `via` | forward | `proxy` serves the page through the Kubernetes API server's proxy (`get` on `services/proxy` or `pods/proxy`), for clusters that refuse a port-forward; `forward` always uses a port-forward and never falls back; omit it to port-forward and use the proxy only when the cluster refuses the forward. HTTP and HTTPS ports only. The settings page offers it as "Reaches the page through" |
 | `url` | url | an `http` or `https` address |
 | `command` | command | the program and its arguments as an array, run with no shell and no variable expansion |
 | `user` | all | the user name to show with the credential hint |
@@ -192,6 +193,7 @@ An override changes a discovered entry, matched by the name it was discovered un
 | `showIn` | the contexts the override applies in. An override with `showIn` applies only there and beats one without; the same name may be overridden once for all contexts and once for each set of contexts that do not overlap |
 | `namespace`, `target`, `remotePort`, `localPort`, `path` | the forward's fields, as for an entry |
 | `host` | `localhost` or `entry`: as for an entry, and `entry` turns off a `localhost` the catalog or an annotation chose. Omit it to keep what they chose |
+| `via` | `forward` or `proxy`: as for an entry, and `forward` turns off a `proxy` the catalog or an annotation chose. Omit it to keep what they chose |
 | `url`, `command` | the link's address, or the program of a command entry |
 | `credential` | the credential to use instead of the annotation's; the file is trusted, so this can name any source (see [Security](security.md#the-settings-file-is-trusted)). An annotation's own credential stays in its object's namespace when the override changes the namespace or target |
 

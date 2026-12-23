@@ -107,7 +107,7 @@ Three layers, each later one winning over the ones before. All are optional.
 See [docs/annotations.md](docs/annotations.md) and [docs/settings.md](docs/settings.md).
 
 When you choose an entry, deck starts the port-forward, copies its login to the clipboard, and opens your browser. It
-keeps the forward up when a pod is replaced, and it stops when you do.
+keeps the forward up when a pod is replaced, and it stops when you do. When the cluster refuses port-forwards but allows `get` on `services/proxy`, deck serves the page through the API server proxy instead and says so (see [docs/usage.md](docs/usage.md#when-the-cluster-refuses-a-port-forward)).
 
 Other commands: `kubectl deck list` (an aligned table, `-o wide` for more, `-o name` for scripts), `kubectl deck open grafana`,
 `kubectl deck open svc/myservice -n foo` (any Service, workload or Pod),

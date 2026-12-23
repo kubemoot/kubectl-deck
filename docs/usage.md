@@ -165,6 +165,22 @@ A forward to a Service or a workload goes to one Ready pod. To send it to a part
 
 The same choice from the command line is `kubectl deck open deploy/<name> --pod <pod>` or `--pick` (see [Commands](commands.md#choosing-the-pod)).
 
+### When the cluster refuses a port-forward
+
+A port-forward needs `create` on `pods/portforward`, and locked-down clusters often grant only `get` on `services/proxy`. When starting a forward is refused as Forbidden, deck asks the cluster whether you may `get` the Service's `services/proxy` (a Pod target, or a workload's chosen pod, `pods/proxy`). When you may, deck serves the page through the Kubernetes API server's proxy instead and prints one note that says so and why. Any other failure, and a review that says no, keeps the message you had before.
+
+You can ask for the proxy yourself, for one run with `kubectl deck open svc/grafana -n monitoring --via proxy`, or for an entry with its `via` field (see [Settings](settings.md)). `--via forward`, the default, never falls back. The page opens at the same stable local port and the same lock as a port-forward, on `http://<name>.localhost:<port>`, and another terminal reuses it as it reuses a forward. The detail pane of the text UI shows `via  service proxy`.
+
+How the proxy differs from a port-forward:
+
+- Only HTTP and HTTPS ports. `--via proxy` to any other port is refused with a plain message, and the automatic fallback does not apply.
+- The page is plain `http` on loopback whatever the remote scheme. The API server speaks to the pod.
+- Requests run as you: the proxy sends them with your kubeconfig credentials. The verbs follow the HTTP method, so a page that logs in with a `POST` needs `create` on `services/proxy` too. A `GET` page needs only `get`.
+- The API server removes the `Authorization` header before it reaches the pod, and deck drops `Authorization`, `Impersonate-*` and `X-Remote-*` headers from the browser's requests. A dashboard that logs in with a bearer header does not work through the proxy; the login you copy to the clipboard is used as it is for a port-forward.
+- The API server rewrites root-absolute links in HTML to carry its `/api/v1/namespaces/...` prefix, so that prefix can show in the address bar. deck accepts prefixed paths and rewrites `Location` and cookie `Path` values that carry it, and passes WebSocket upgrades through. It does not rewrite page bodies.
+- A workload goes through one Ready pod's pod proxy, chosen as for a forward; a Service goes through the service proxy.
+- The protocol and response-time check goes through the proxy too, and its line ends with `through the service proxy`.
+
 ## Open any Service, workload or Pod
 
 `kubectl deck open svc/<name>`, `deploy/<name>`, `rs/<name>`, `sts/<name>`, `ds/<name>` or `pod/<name>` opens the web page of a workload that is not an entry, with
