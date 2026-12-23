@@ -32,12 +32,18 @@ When no backend is found, deck says so and opens the browser without copying any
 
 ## Opening the browser
 
-| Platform | Opener |
-|----------|--------|
+`BROWSER`, when set, wins. The table is what opens a dashboard link without it.
+
+| Platform | Opener for a link |
+|----------|-------------------|
 | Linux | `xdg-open` |
 | macOS | `open` |
 | Windows | `rundll32 url.dll,FileProtocolHandler` |
 | WSL | `wslview` when installed, else PowerShell `Start-Process` |
+
+The settings page is opened from a launcher file, and follows another order: `BROWSER`, then the default browser for
+`https`, and only when neither resolves the program registered for `.html` files (on WSL through PowerShell, not
+`wslview`). See [the wrong browser opens](troubleshooting.md#the-wrong-browser-opens).
 
 deck opens only `http` and `https` addresses, with no shell. On WSL the address goes into PowerShell as an encoded
 command inside a single-quoted string, after deck has refused every address that holds a character PowerShell could
@@ -86,8 +92,7 @@ Under WSL, deck reads the Linux side only. A program on Windows can hold the por
 
 ## WSL
 
-Run kubectl and deck inside WSL. The browser and clipboard open on Windows through `wslview` or PowerShell and
-PowerShell. The credential goes to `Set-Clipboard` on standard input, never in an argument, so non-ASCII characters survive and the clear helper's fingerprint matches. The forward listens on WSL's loopback, which Windows reaches through localhost forwarding; if your
+Run kubectl and deck inside WSL. A dashboard link opens on Windows through `wslview` or PowerShell, and the settings page in the Windows default browser for `https`. The clipboard is set through PowerShell. The credential goes to `Set-Clipboard` on standard input, never in an argument, so non-ASCII characters survive and the clear helper's fingerprint matches. The forward listens on WSL's loopback, which Windows reaches through localhost forwarding; if your
 WSL has that turned off, the page does not load on the Windows side.
 
 ## Windows
