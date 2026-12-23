@@ -54,9 +54,9 @@ type app struct {
 	resPort string
 	resPath string
 	// pod and pick are --pod and --pick of open: the pod to forward to, or ask for it.
-	pod  string
-	pick bool
-	getenv        func(string) string
+	pod    string
+	pick   bool
+	getenv func(string) string
 	// newSession builds the session; tests replace it.
 	newSession func(ctx context.Context, errOut io.Writer) (*session.Session, error)
 	// liveSession gives the session that reads the lock records for list --forwards; tests replace it.

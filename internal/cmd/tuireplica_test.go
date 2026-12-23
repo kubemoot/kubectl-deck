@@ -14,7 +14,7 @@ import (
 
 func replicaController(t *testing.T) (*controller, *specForwarder, *harness) {
 	t.Helper()
-	api := entry.Entry{Name: "API", Kind: entry.KindForward, Namespace: nsApps, Target: "app=api", RemotePort: "http", Path: "/"}
+	api := entry.Entry{Name: "API", Kind: entry.KindForward, Namespace: nsApps, Target: deployAPI, RemotePort: "http", Path: "/"}
 	h, fwd := resourceHarness(t, nsApps, replicaFleet(), api)
 	return editController(t, h, func(string) string { return "" }), fwd, h
 }

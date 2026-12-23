@@ -10,6 +10,7 @@ import (
 	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
@@ -49,8 +50,14 @@ func (r Replica) Unforwardable() string {
 // Replicas lists the pods of a Service (the pods behind its EndpointSlices, ready or not), of a Deployment, ReplicaSet,
 // StatefulSet or DaemonSet (the pods its selector finds), or of a label selector, sorted by name. remote is the port the
 // forward would go to; it may be empty when only the list is wanted. A pod target has no replicas.
-func Replicas(ctx context.Context, c kubernetes.Interface, namespace, target string, remote entry.PortRef) ([]Replica, error) {
+//
+// A forward to a workload carries the selector as its target, so of names the workload it was built from (deploy/web) and
+// takes the place of target when set.
+func Replicas(ctx context.Context, c kubernetes.Interface, namespace, target, of string, remote entry.PortRef) ([]Replica, error) {
 	r := resolver{client: c}
+	if of != "" {
+		target = of
+	}
 	ref, err := entry.ParseRef(target)
 	var out []Replica
 	switch {
@@ -61,10 +68,7 @@ func Replicas(ctx context.Context, c kubernetes.Interface, namespace, target str
 	case ref.Kind == entry.ResPod:
 		return nil, errUnforwardable{"pod/" + ref.Name + " names one pod; it has no replicas to choose from"}
 	default:
-		var sel string
-		if sel, err = r.workloadSelector(ctx, namespace, ref); err == nil {
-			out, err = r.bySelector(ctx, namespace, sel, remote)
-		}
+		out, err = r.ofWorkload(ctx, namespace, ref, remote)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, err
@@ -82,6 +86,61 @@ func (r resolver) bySelector(ctx context.Context, namespace, selector string, re
 		out = append(out, rep)
 	}
 	return out, nil
+}
+
+// ofWorkload lists the pods the workload owns. A pod belongs to it through its controller owner references, not through
+// labels alone: a bare pod, or a pod of another workload, that carries the same labels is not its replica. A
+// ReplicaSet, StatefulSet or DaemonSet owns its pods directly; a Deployment owns them through its ReplicaSets.
+func (r resolver) ofWorkload(ctx context.Context, namespace string, ref entry.Ref, remote entry.PortRef) ([]Replica, error) {
+	w, err := r.workloadOf(ctx, namespace, ref)
+	if err != nil {
+		return nil, err
+	}
+	pods, err := r.client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: w.Selector})
+	if err != nil {
+		return nil, classify(err, "the pods matching "+w.Selector)
+	}
+	owners := map[types.UID]bool{w.UID: true}
+	if ref.Kind == entry.ResDeployment {
+		if owners, err = r.replicaSetsOf(ctx, namespace, w.UID); err != nil {
+			return nil, err
+		}
+	}
+	var out []Replica
+	for i := range pods.Items {
+		p := &pods.Items[i]
+		if uid := controllerUID(p.OwnerReferences); uid != "" && owners[uid] {
+			rep := replicaOf(p)
+			rep.Port, rep.PortOK = containerPort(p, remote)
+			out = append(out, rep)
+		}
+	}
+	return out, nil
+}
+
+// replicaSetsOf is the set of ReplicaSets whose controller is the Deployment.
+func (r resolver) replicaSetsOf(ctx context.Context, namespace string, deployment types.UID) (map[types.UID]bool, error) {
+	sets, err := r.client.AppsV1().ReplicaSets(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, classify(err, "the ReplicaSets of the Deployment")
+	}
+	out := map[types.UID]bool{}
+	for i := range sets.Items {
+		if controllerUID(sets.Items[i].OwnerReferences) == deployment {
+			out[sets.Items[i].UID] = true
+		}
+	}
+	return out, nil
+}
+
+// controllerUID is the UID of the owner that controls the object, or "" when none does.
+func controllerUID(refs []metav1.OwnerReference) types.UID {
+	for _, o := range refs {
+		if o.Controller != nil && *o.Controller {
+			return o.UID
+		}
+	}
+	return ""
 }
 
 func (r resolver) ofService(ctx context.Context, namespace, name string, remote entry.PortRef) ([]Replica, error) {

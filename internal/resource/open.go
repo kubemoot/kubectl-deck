@@ -114,9 +114,10 @@ func buildPlan(ctx context.Context, client kubernetes.Interface, req Request) (P
 	}
 	plan := Plan{Note: source.note, Entry: entry.Entry{
 		Name: req.Ref.String(), Kind: entry.KindForward, Namespace: req.Namespace, Target: source.target, Path: path, Cluster: req.Identity,
+		Pod: req.Pod,
 	}}
-	if req.Pod != "" {
-		plan.Entry.Pod = req.Pod
+	if req.chooses() && req.Ref.Kind != Service {
+		plan.Entry.Of = req.Ref.String()
 	}
 	port, err := ChoosePort(source.ports, req.Port, describe(req))
 	var many ManyPortsError
@@ -139,7 +140,7 @@ func buildPlan(ctx context.Context, client kubernetes.Interface, req Request) (P
 // Service or workload, and be Running. A pod that is not Ready is allowed; the returned warning says so ("" when it is
 // Ready). The port is checked when the entry names one.
 func CheckPod(ctx context.Context, client kubernetes.Interface, e entry.Entry, pod string) (warning string, err error) {
-	reps, err := forward.Replicas(ctx, client, e.Namespace, e.Target, e.RemotePort)
+	reps, err := forward.Replicas(ctx, client, e.Namespace, e.Target, e.Of, e.RemotePort)
 	if err != nil {
 		return "", err
 	}
@@ -165,11 +166,15 @@ func CheckPod(ctx context.Context, client kubernetes.Interface, e entry.Entry, p
 
 // notAPodOf is the refusal for a pod that does not belong to the target, naming the pods that do.
 func notAPodOf(pod string, e entry.Entry, names []string) error {
+	of := e.Target
+	if e.Of != "" {
+		of = e.Of
+	}
 	have := "it has no pods"
 	if len(names) > 0 {
 		have = "its pods are " + sanitize.Line(strings.Join(names, ", "))
 	}
-	return fmt.Errorf("pod %s is not a pod of %s in namespace %s (%s)", sanitize.Line(pod), sanitize.Line(e.Target), sanitize.Line(e.Namespace), have)
+	return fmt.Errorf("pod %s is not a pod of %s in namespace %s (%s)", sanitize.Line(pod), sanitize.Line(of), sanitize.Line(e.Namespace), have)
 }
 
 // source is what reading the object gave: the forward target and the ports to choose from.
