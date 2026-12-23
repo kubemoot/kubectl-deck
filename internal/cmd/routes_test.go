@@ -99,7 +99,7 @@ func TestOpenForwardKeepsTheForwardEvenWhenARouteAnswers(t *testing.T) {
 	if err := openUntilBrowser(t, h, "Grafana", "--forward"); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.br.opened) != 1 || !strings.HasPrefix(h.br.opened[0], "http://localhost:") {
+	if len(h.br.opened) != 1 || !strings.HasPrefix(h.br.opened[0], "http://grafana.localhost:") {
 		t.Fatalf("opened %v", h.br.opened)
 	}
 }
@@ -111,7 +111,7 @@ func TestOpenFallsBackToTheForwardAndSaysWhyARouteDidNotAnswer(t *testing.T) {
 	if err := openUntilBrowser(t, h, "Grafana"); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.br.opened) != 1 || !strings.HasPrefix(h.br.opened[0], "http://localhost:") {
+	if len(h.br.opened) != 1 || !strings.HasPrefix(h.br.opened[0], "http://grafana.localhost:") {
 		t.Fatalf("opened %v", h.br.opened)
 	}
 	if got := h.errOut.String(); !strings.Contains(got, "public route "+publicURL+" did not answer as a web page (no answer)") {
@@ -304,7 +304,7 @@ func TestPOpensTheForwardEvenWhenTheRouteAnswers(t *testing.T) {
 	if _, err := c.OpenForward(context.Background(), grafanaAt(t, c)); err != nil {
 		t.Fatal(err)
 	}
-	if got := br.opened[len(br.opened)-1]; !strings.HasPrefix(got, "http://localhost:") || c.s.RunningForwards() != 1 {
+	if got := br.opened[len(br.opened)-1]; !strings.HasPrefix(got, "http://grafana.localhost:") || c.s.RunningForwards() != 1 {
 		t.Fatalf("opened %v, forwards %d", br.opened, c.s.RunningForwards())
 	}
 }
@@ -418,7 +418,7 @@ func TestWithTheDefaultLinkCheckARouteOfTheClusterIsFoundAndNeverLookedAt(t *tes
 	if err := openUntilBrowser(t, h, "Grafana"); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.br.opened) != 1 || !strings.HasPrefix(h.br.opened[0], "http://localhost:") {
+	if len(h.br.opened) != 1 || !strings.HasPrefix(h.br.opened[0], "http://grafana.localhost:") {
 		t.Fatalf("the forward opens: %v", h.br.opened)
 	}
 	if got := h.errOut.String(); !strings.Contains(got, "public route "+publicURL+" found, not checked") {
@@ -470,5 +470,33 @@ func TestARouteOfAnEntryFromThePersonsOwnFileIsNeverLookedAtByDefault(t *testing
 	waitRoutes(t, c)
 	if row := c.Rows()[0]; row.Public != "" || len(row.Routes) != 1 || row.Routes[0].State != routes.StateSkipped || sent.Load() != 0 {
 		t.Fatalf("%d requests sent: %+v", sent.Load(), row)
+	}
+}
+
+func TestARouteNeverChangesAnEntryReachedThroughTheServiceProxy(t *testing.T) {
+	e := tableEntries()[0]
+	e.Via = entry.ViaProxy
+	plan := openPlan{e: e}
+	viaFlag := newApp()
+	viaFlag.via = entry.ViaProxy
+	if got := viaFlag.preferRoute(context.Background(), &strings.Builder{}, nil, nil, openPlan{e: tableEntries()[0]}); got.e.Kind != entry.KindForward {
+		t.Fatalf("--via proxy keeps the entry: %+v", got.e)
+	}
+	own := newApp()
+	if got := own.preferRoute(context.Background(), &strings.Builder{}, nil, nil, plan); got.e.Kind != entry.KindForward || got.e.Via != entry.ViaProxy {
+		t.Fatalf("the entry's own via proxy is kept: %+v", got.e)
+	}
+}
+
+func TestEnterKeepsTheProxyOfAnEntryAndPOpensTheSameWay(t *testing.T) {
+	c := routeControllerWith(t, answered(), true)
+	waitRoutes(t, c)
+	e := tableEntries()[0]
+	e.Via = entry.ViaProxy
+	if got, via := c.routeOrForward(e, false); got.Kind != entry.KindForward || via != "" {
+		t.Fatalf("%+v %q", got, via)
+	}
+	if got, via := c.routeOrForward(tableEntries()[0], false); got.Kind != entry.KindURL || via == "" {
+		t.Fatalf("an entry with no via takes the route: %+v %q", got, via)
 	}
 }

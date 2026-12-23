@@ -152,12 +152,13 @@ func routeNote(w io.Writer, f routes.Found) {
 	}
 }
 
-// preferRoute swaps the forward of a Service for its first public route that answers as a web page. --forward, a --port or
+// preferRoute swaps the forward of a Service for its first public route that answers as a web page. An entry that is
+// reached through the service proxy (its own via, or --via proxy) keeps its way: a route found never changes it. --forward, a --port or
 // a --path (they name a port of the Service and a path on it), a link check that is off and an entry that is no forward to a
 // Service leave the plan as it is. When routes exist and none answers, the line says where they are and why not.
 func (a *app) preferRoute(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, plan openPlan) openPlan {
 	_, ok := routeQuery(plan.e)
-	if !ok || a.forward || a.resPort != "" || a.resPath != "" || !routesEnabled(m.File) {
+	if !ok || a.forward || a.resPort != "" || a.resPath != "" || a.via == entry.ViaProxy || plan.e.Via == entry.ViaProxy || !routesEnabled(m.File) {
 		return plan
 	}
 	book := a.bookOf(s)

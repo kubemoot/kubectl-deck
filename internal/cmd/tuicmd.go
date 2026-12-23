@@ -250,7 +250,7 @@ func (c *controller) open(ctx context.Context, i int, forward bool) (tui.Result,
 // routeOrForward is the entry as a link to its first public route that answers, and the words that say so; or the entry
 // as it is when none answers or the forward was asked for.
 func (c *controller) routeOrForward(e entry.Entry, forward bool) (entry.Entry, string) {
-	if forward {
+	if forward || e.Via == entry.ViaProxy {
 		return e, ""
 	}
 	if link, best, ok := publicLink(e, c.currentBook()); ok {
