@@ -2,7 +2,6 @@ package pagecheck
 
 import (
 	"context"
-	"net"
 	"net/http"
 )
 
@@ -30,20 +29,4 @@ func (c Checker) Note(ctx context.Context, a string) string {
 		return "not found"
 	}
 	return ""
-}
-
-func Ping(a string) error {
-	c, err := net.Dial("tcp", a)
-	if err != nil {
-		return err
-	}
-	return c.Close()
-}
-
-type Cache struct{}
-
-func (c *Cache) Get(k string) string { return k }
-
-func Lookup(c *Cache, k string) string {
-	return c.Get(k)
 }
