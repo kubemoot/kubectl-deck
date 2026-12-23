@@ -162,6 +162,10 @@ and closes the connection when it has the status line and headers; a server that
 off at the cap, and one that drips bytes is cut off at the 2 second bound. What deck prints is one line with control
 characters removed, cut short, and never raw binary: a binary reply is described by its size.
 
+### Why a pod is not ready
+
+The detail pane of the text UI and the line `open` prints when no pod is ready read the cluster's record of the pods behind a forward: `get` and `list` on pods (and on the workload and, for a Deployment, its ReplicaSets, as the forward itself does), `list` on EndpointSlices for a Service, and, optionally, `list` on events in the namespace for the kubelet's `Unhealthy` messages. Without `list events` deck says `probe events need list events` in one plain line and shows the rest. deck never calls a probe endpoint of an application, and it never runs an `exec` probe or shows the command of one. Every string from the cluster, a pod's reason and message and an event's message included, is cleaned of terminal control sequences before it is drawn or printed.
+
 ## The service proxy listener
 
 When the cluster refuses a port-forward, or you ask for `--via proxy`, deck opens one more listener: an HTTP server on `127.0.0.1` and `::1` only (the same loopback helper that opens every other listener), on the entry's stable local port and under the same lock as a forward. It reverse-proxies to `/api/v1/namespaces/<namespace>/services/<scheme>:<name>:<port>/proxy/` (or `pods/<name>:<port>/proxy/`) with the transport of your kubeconfig, so every request runs as you and your RBAC decides.

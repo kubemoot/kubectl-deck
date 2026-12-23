@@ -183,6 +183,7 @@ kubectl deck open deploy/myapp -n foo --pick
   (see [several ports](#several-ports)).
 - **Path.** `--path`, default `/`. It starts with `/` and holds no control character. The scheme is the same rule entries use:
   `https` for ports 443 and 8443 and for a port whose name contains `https`, `http` otherwise.
+- **No ready pod.** When the object has no ready pod, or the forward cannot start and none is ready, deck prints one more line from the cluster's own record before the error: `0 of 3 pods ready: Readiness probe failed: HTTP probe failed with statuscode: 503 (event 2m ago)`. With no `Unhealthy` event it gives the first pod's own reason, and with no pod at all `0 of 0 pods ready: the Service has no endpoints` (a Service lists only the pods its EndpointSlices name, so a pod that is still Pending is not counted) or `no pod belongs to it` for a workload. It needs no right beyond the open's own, except `list` events for the event; without it the line gives the pod's reason. See [Why a pod is not ready](usage.md#why-a-pod-is-not-ready).
 - **Pod and workloads.** A Pod must be Running and Ready. A Deployment, ReplicaSet, StatefulSet or DaemonSet needs a Ready pod,
   found through its selector (one reader and one resolver for all four), and the forward follows the workload to a new pod when one
   is replaced. A DaemonSet has a pod on each node: deck picks one (the first Ready pod by name), says which, and notes that
