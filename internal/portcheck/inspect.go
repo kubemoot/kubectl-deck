@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -61,6 +62,8 @@ type Inspector struct {
 	Dial func(ctx context.Context, address string) (net.Conn, error)
 	// GreetWait is how long to wait for a greeting; zero is the default. Tests shorten it.
 	GreetWait time.Duration
+	// Roots are the roots a public certificate must chain to; nil uses the roots this machine trusts. Tests set it.
+	Roots *x509.CertPool
 }
 
 func (i Inspector) now() time.Time {
