@@ -97,13 +97,14 @@ func (i Inspector) Inspect(ctx context.Context, address, declared string) Report
 	if u == nil {
 		return Report{Open: true, Address: address}
 	}
-	rep := i.inspect(ctx, u, declared)
-	// A report that gives an address to open names the host the browser gets (<label>.localhost). A report that gives only
+	// The report's address to open names the host the browser gets (<label>.localhost). A report that gives only
 	// host:port, for a port that is not HTTP, keeps localhost, which a client such as psql resolves.
-	if given := hostPort(address); given != "" && given != u.Host && strings.Contains(rep.Address, "://") {
-		rep.Address = strings.Replace(rep.Address, u.Host, given, 1)
+	shown := *u
+	shown.Scheme = schemeHTTP
+	if given := hostPort(address); given != "" {
+		shown.Host = given
 	}
-	return rep
+	return i.inspect(ctx, u, &shown, declared)
 }
 
 // hostPort is the host and port of an address that parsed once already, or "".
@@ -114,8 +115,9 @@ func hostPort(address string) string {
 	return ""
 }
 
-// inspect looks at the port the address names; u is on plain localhost, the host the check dials and sends.
-func (i Inspector) inspect(ctx context.Context, u *url.URL, declared string) Report {
+// inspect looks at the port the address names; u is on plain localhost, the host the check dials and sends, and shown is
+// the same address on the host the browser gets, which the report gives back.
+func (i Inspector) inspect(ctx context.Context, u, shown *url.URL, declared string) Report {
 	plain := *u
 	plain.Scheme = schemeHTTP
 	ctx, cancel := context.WithTimeout(ctx, InspectTimeout)
@@ -128,7 +130,7 @@ func (i Inspector) inspect(ctx context.Context, u *url.URL, declared string) Rep
 	if greeting, took := i.greeting(ctx, conn); len(greeting) > 0 {
 		return Report{Address: plain.Host, Line: bannerLine(greeting, took, declared)}
 	}
-	return i.judge(ctx, &plain, i.headThenGet(ctx, conn, &plain, false), declared)
+	return i.judge(ctx, &plain, shown, i.headThenGet(ctx, conn, &plain, false), declared)
 }
 
 // connect opens a connection to the address, and with secure completes a TLS handshake. The certificate of a forwarded
@@ -214,17 +216,17 @@ func (i Inspector) exchange(ctx context.Context, conn net.Conn, method string, u
 func ms(d time.Duration) string { return fmt.Sprintf("%d ms", d.Milliseconds()) }
 
 // judge turns one outcome into the report, trying TLS once when the answer looks like a TLS port.
-func (i Inspector) judge(ctx context.Context, u *url.URL, out outcome, declared string) Report {
+func (i Inspector) judge(ctx context.Context, u, shown *url.URL, out outcome, declared string) Report {
 	if out.resp != nil && out.resp.StatusCode != http.StatusBadRequest {
-		return httpReport(out, u.String(), declared)
+		return httpReport(out, shown.String(), declared)
 	}
 	if mayBeTLS(out) {
-		if r, ok := i.overTLS(ctx, u, declared); ok {
+		if r, ok := i.overTLS(ctx, u, shown, declared); ok {
 			return r
 		}
 	}
 	if out.resp != nil {
-		return httpReport(out, u.String(), declared)
+		return httpReport(out, shown.String(), declared)
 	}
 	return replyReport(out, u.Host, declared)
 }
@@ -251,7 +253,7 @@ func isTimeout(err error) bool {
 }
 
 // overTLS completes a handshake with the port and describes the page behind it. ok is false when the port does not speak TLS.
-func (i Inspector) overTLS(ctx context.Context, u *url.URL, declared string) (Report, bool) {
+func (i Inspector) overTLS(ctx context.Context, u, shown *url.URL, declared string) (Report, bool) {
 	secure := *u
 	secure.Scheme = schemeHTTPS
 	conn, err := i.connect(ctx, &secure, true)
@@ -263,7 +265,9 @@ func (i Inspector) overTLS(ctx context.Context, u *url.URL, declared string) (Re
 	if out.resp == nil {
 		return Report{Address: u.Host, Line: "speaks TLS, but did not answer HTTP over it" + declaredNote(declared)}, true
 	}
-	return httpReport(out, secure.String(), declared), true
+	secureShown := *shown
+	secureShown.Scheme = schemeHTTPS
+	return httpReport(out, secureShown.String(), declared), true
 }
 
 // namedPrefix marks a declared value that is only the name of the port, with no protocol in it.

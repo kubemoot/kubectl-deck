@@ -364,7 +364,10 @@ The [security page](security.md#the-settings-page) holds the threat model and wh
   instead, and browsers resolve every `*.localhost` name to the loopback addresses ([browser support](platforms.md#browsers-and-the-localhost-names)).
   The forward still listens on loopback only, and deck's own checks of the page connect to loopback and send the host
   `localhost`.
-  Two entries whose names make the same host name add their namespace (`grafana-monitoring`), and then a short hash.
+  Two entries whose names make the same host name add their namespace (`grafana-monitoring`), and then a short hash of
+  what tells them apart. A hidden entry counts, so hiding one never renames another. When a new entry takes the name of
+  an existing one, both gain the namespace, and the existing one's address changes, which gives it a new cookie jar:
+  its sign-in is asked for again once.
   The scheme is `https` for remote ports 443 and 8443 or a port name that contains `https`.
   An application that pins its origin to `http://localhost:<port>` (the Kubemoot dashboard does) refuses a
   sign-in from any other host as a cross-origin request, so such an entry opens on plain `localhost`: set

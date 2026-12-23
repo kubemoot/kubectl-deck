@@ -106,7 +106,7 @@ func TestEveryRouteRefusesARequestWithoutAValidCookie(t *testing.T) {
 func TestARequestWithAnotherHostIsRefusedEvenWithASession(t *testing.T) {
 	r := newRig(t)
 	c, _ := r.signedIn()
-	for _, host := range []string{"evil.example", "evil.example:" + portOf(r), "localhost", "localhost:1", "localhost:" + portOf(r), "[::1]:" + portOf(r), "localhost.evil.example:" + portOf(r)} {
+	for _, host := range []string{"evil.example", "evil.example:" + portOf(r), "localhost", "localhost:1", "localhost:" + portOf(r), "[::1]:" + portOf(r), "localhost.evil.example:" + portOf(r), "x.localhost:" + portOf(r), "dashboard.localhost:" + portOf(r)} {
 		req, _ := http.NewRequest("GET", r.base+"/", nil)
 		req.Host = host
 		req.AddCookie(c)
