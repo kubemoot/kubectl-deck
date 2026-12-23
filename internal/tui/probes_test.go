@@ -236,3 +236,19 @@ func TestSwitchingContextForgetsWhatWasRead(t *testing.T) {
 		t.Fatal("another context has other pods")
 	}
 }
+
+func TestANarrowScreenHasNoPaneAndReadsNothingUntilItIsWideEnough(t *testing.T) {
+	m, c, ticks := probeModel(t)
+	*ticks = nil
+	m = sized(m, splitMinWidth-1, 40)
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	m, _ = deliver(m, tea.KeyPressMsg{Code: 'k', Text: "k"})
+	if len(*ticks) != 0 || c.readCount() != 0 {
+		t.Fatalf("a narrow screen reads nothing: %d ticks", len(*ticks))
+	}
+	m = sized(m, splitMinWidth, 40)
+	if len(*ticks) == 0 {
+		t.Fatal("widening the screen starts the debounce of the selected forward")
+	}
+	_ = m
+}
