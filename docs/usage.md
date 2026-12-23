@@ -53,7 +53,7 @@ On a terminal 100 columns wide or more, the list is on the left and a detail pan
 vertical divider and no borders. The pane shows the selected entry's kind and target, its local and remote port, the
 address it opens, the login (the user, and where the credential is read from, for example "admin, password from
 sonarqube/sonarqube-admin"; the secret itself is never shown), where it came from (`catalog`, `annotation` with the object it sits on, such as "annotation on HTTPRoute grafana", `settings` or `override`),
-its state and its last result. For a forward to a Service or a workload it also shows why its pods are or are not ready
+its state and its last result. The public routes to the entry's Service are lines of the pane too. For a forward to a Service or a workload the pane ends with why its pods are or are not ready, under the routes
 (see [Why a pod is not ready](#why-a-pod-is-not-ready)). Under 100 columns the pane is gone and the details are the two dim lines under the list.
 
 Each row starts with a dot for its state:
