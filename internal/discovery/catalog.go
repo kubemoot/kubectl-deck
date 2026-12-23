@@ -208,7 +208,7 @@ var catalog = []app{
 		ports: []string{portHTTP}, path: rootPath,
 		sources: "chaos-mesh chart"},
 	{name: "Kubemoot Dashboard", category: catPlatform, description: "Crews and moots",
-		match: []rule{{labels: labels(labelName, "kubemoot-dashboard")}},
+		match: []rule{{labels: labels(labelName, "dashboard", labelPartOf, "kubemoot")}},
 		ports: []string{portHTTP}, path: "/dashboard", host: entry.HostLocalhost, // pins its origin to http://localhost:<port>
 		sources: "the kubemoot chart"},
 	// Networking
