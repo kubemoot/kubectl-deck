@@ -148,6 +148,7 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 	}
 	plan, err := a.openTarget(ctx, cmd, s, m, name)
 	if err != nil {
+		explainNotReadyObject(ctx, cmd.ErrOrStderr(), s, err)
 		return err
 	}
 	plan = a.preferRoute(ctx, cmd.ErrOrStderr(), s, m, plan)
@@ -157,6 +158,7 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 	e := plan.e
 	res, err := s.OpenGated(ctx, e, plan.gate)
 	if err != nil {
+		explainNotReady(ctx, cmd.ErrOrStderr(), s, e)
 		return err
 	}
 	errOut := cmd.ErrOrStderr()

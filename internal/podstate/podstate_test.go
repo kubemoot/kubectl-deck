@@ -269,7 +269,7 @@ func TestAPodTargetIsItsOwnSinglePod(t *testing.T) {
 
 func TestAServiceWithNoPodsSaysNoPodIsBehindIt(t *testing.T) {
 	st := readSvc(t, fake.NewSimpleClientset(webService()))
-	if st.Summary() != "no pod is behind it" || st.PodsTotal != 0 {
+	if st.Summary() != "0 of 0 pods ready: no pod is behind it" || st.PodsTotal != 0 {
 		t.Fatalf("%q", st.Summary())
 	}
 	if got := st.Lines(); got[len(got)-1] != "probe failures: none recorded" {

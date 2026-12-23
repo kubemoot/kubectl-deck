@@ -74,11 +74,10 @@ func (s State) eventLine() string {
 // HTTP probe failed with statuscode: 503 (event 2m ago)". The cause is the kubelet's latest probe failure, else the first
 // pod's own reason; with no pods it says so.
 func (s State) Summary() string {
-	if s.PodsTotal == 0 {
-		return "no pod is behind it"
-	}
 	head := fmt.Sprintf("%d of %d pods ready", s.PodsReady, s.PodsTotal)
 	switch {
+	case s.PodsTotal == 0:
+		return head + ": no pod is behind it"
 	case s.Event != nil:
 		return fmt.Sprintf("%s: %s (event %s)", head, s.Event.Message, ago(s.Event.Age))
 	case len(s.Pods) > 0 && !s.Pods[0].Ready:
