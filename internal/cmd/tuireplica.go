@@ -21,17 +21,15 @@ func (c *controller) Replicas(ctx context.Context, i int) ([]tui.ReplicaChoice, 
 	if err := c.s.CanUsePod(ctx, e); err != nil {
 		return nil, err
 	}
-	reps, err := forward.Replicas(ctx, c.s.Current().Client, e.Namespace, e.Target, e.RemotePort)
+	reps, err := forward.Replicas(ctx, c.s.Current().Client, e.Namespace, e.Target, e.Of, e.RemotePort)
 	if err != nil {
 		return nil, err
 	}
 	now, here := time.Now(), c.s.ForwardPod(e)
 	out := make([]tui.ReplicaChoice, len(reps))
 	for k, r := range reps {
-		out[k] = tui.ReplicaChoice{
-			Name: sanitize.Line(r.Name), Node: sanitize.Line(r.Node), IP: sanitize.Line(r.IP), Age: ageText(now.Sub(r.Created)),
-			Ready: r.Ready, Restarts: r.Restarts, Note: replicaNote(r), Current: r.Name == here,
-		}
+		c := cellsOf(r, now)
+		out[k] = tui.ReplicaChoice{Name: c.Name, Node: c.Node, IP: c.IP, Age: c.Age, Ready: r.Ready, Restarts: r.Restarts, Note: c.Note, Current: r.Name == here}
 	}
 	return out, nil
 }

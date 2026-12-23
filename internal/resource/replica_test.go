@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -25,14 +26,27 @@ func pending(p *corev1.Pod) *corev1.Pod {
 	return notReady(p)
 }
 
+func owned(p *corev1.Pod) *corev1.Pod {
+	yes := true
+	p.OwnerReferences = []metav1.OwnerReference{{Kind: "ReplicaSet", Name: "rs", UID: "rs-uid", Controller: &yes}}
+	return p
+}
+
 func appPods() []*corev1.Pod {
 	labels := map[string]string{appLabel: appName}
 	port := corev1.ContainerPort{Name: "http", ContainerPort: 8080}
-	return []*corev1.Pod{readyPod(podOne, labels, port), notReady(readyPod(podTwo, labels, port)), pending(readyPod("myapp-3", labels, port)), readyPod("stranger", map[string]string{appLabel: "x"}, port)}
+	return []*corev1.Pod{owned(readyPod(podOne, labels, port)), owned(notReady(readyPod(podTwo, labels, port))), owned(pending(readyPod("myapp-3", labels, port))),
+		readyPod("stranger", map[string]string{appLabel: "x"}, port), readyPod("bare", labels, port)}
 }
 
+// fleetClient is the Deployment with its ReplicaSet and pods, a pod of another app, and a bare pod with the same labels.
 func fleetClient() *fake.Clientset {
-	cs := fake.NewSimpleClientset(deployment(corev1.ContainerPort{Name: "http", ContainerPort: 8080}))
+	yes := true
+	dep := deployment(corev1.ContainerPort{Name: "http", ContainerPort: 8080})
+	dep.UID = "dep-uid"
+	rs := &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "rs", Namespace: nsFoo, UID: "rs-uid",
+		OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", UID: dep.UID, Controller: &yes}}}}
+	cs := fake.NewSimpleClientset(dep, rs)
 	for _, p := range appPods() {
 		_, _ = cs.CoreV1().Pods(nsFoo).Create(context.Background(), p, metav1.CreateOptions{})
 	}
@@ -55,7 +69,7 @@ func TestBuildWithAPodPinsTheEntryAndWarnsForAPodThatIsNotReady(t *testing.T) {
 }
 
 func TestBuildWithAPodRefusesAPodThatIsPendingOrNotOfTheObject(t *testing.T) {
-	cases := map[string]string{"myapp-3": "phase Pending", "stranger": "its pods are myapp-1, myapp-2, myapp-3", "ghost": "is not a pod of"}
+	cases := map[string]string{"myapp-3": "phase Pending", "stranger": "its pods are myapp-1, myapp-2, myapp-3", "bare": "is not a pod of deploy/myapp", "ghost": "is not a pod of"}
 	for pod, want := range cases {
 		req := request(Deployment, appName)
 		req.Pod = pod

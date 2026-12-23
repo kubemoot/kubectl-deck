@@ -11,6 +11,7 @@ import (
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
@@ -40,10 +41,6 @@ type resolver struct {
 // resolve finds the Ready pod and port for the spec. prefer is the pod the forward uses now: it is
 // kept while it stays Ready, so a second Ready pod joining does not move the forward.
 func (r resolver) resolve(ctx context.Context, spec Spec, prefer string) (pick, error) {
-	if spec.Pod != "" {
-		pk, _, err := r.pinned(ctx, spec)
-		return pk, err
-	}
 	ref, err := entry.ParseRef(spec.Target)
 	switch {
 	case err != nil:
@@ -68,14 +65,20 @@ func (r resolver) workload(ctx context.Context, spec Spec, ref entry.Ref, prefer
 
 // workloadSelector reads the workload and returns the label selector of its pods.
 func (r resolver) workloadSelector(ctx context.Context, namespace string, ref entry.Ref) (string, error) {
+	w, err := r.workloadOf(ctx, namespace, ref)
+	return w.Selector, err
+}
+
+// workloadOf reads the workload, with a failure worded as a forward state.
+func (r resolver) workloadOf(ctx context.Context, namespace string, ref entry.Ref) (Workload, error) {
 	w, err := ReadWorkload(ctx, r.client, namespace, ref)
 	if err == nil {
-		return w.Selector, nil
+		return w, nil
 	}
 	if IsNoSelector(err) {
-		return "", errUnforwardable{fmt.Sprintf("%s %s: %s", ref.Kind, ref.Name, err)}
+		return Workload{}, errUnforwardable{fmt.Sprintf("%s %s: %s", ref.Kind, ref.Name, err)}
 	}
-	return "", classify(err, string(ref.Kind)+" "+ref.Name)
+	return Workload{}, classify(err, string(ref.Kind)+" "+ref.Name)
 }
 
 // Workload is what a workload says about its pods: the label selector that finds them, and the containers of its pod
@@ -83,6 +86,8 @@ func (r resolver) workloadSelector(ctx context.Context, namespace string, ref en
 type Workload struct {
 	Selector   string
 	Containers []corev1.Container
+	// UID is the workload's own, which the controller owner references of its pods lead back to.
+	UID types.UID
 }
 
 // noSelectorError says a workload selects no pods deck can follow.
@@ -94,6 +99,7 @@ func (noSelectorError) Error() string { return "it has no usable pod selector" }
 type workloadParts struct {
 	selector *metav1.LabelSelector
 	template corev1.PodTemplateSpec
+	uid      types.UID
 }
 
 // workloadReader reads one workload by name and gives its selector and pod template.
@@ -137,14 +143,14 @@ func partsOf[T podSpecOwner](obj T, err error) (workloadParts, error) {
 	}
 	switch o := any(obj).(type) {
 	case *appsv1.Deployment:
-		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+		return workloadParts{o.Spec.Selector, o.Spec.Template, o.UID}, nil
 	case *appsv1.ReplicaSet:
-		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+		return workloadParts{o.Spec.Selector, o.Spec.Template, o.UID}, nil
 	case *appsv1.StatefulSet:
-		return workloadParts{o.Spec.Selector, o.Spec.Template}, nil
+		return workloadParts{o.Spec.Selector, o.Spec.Template, o.UID}, nil
 	default:
 		d := any(obj).(*appsv1.DaemonSet)
-		return workloadParts{d.Spec.Selector, d.Spec.Template}, nil
+		return workloadParts{d.Spec.Selector, d.Spec.Template, d.UID}, nil
 	}
 }
 
@@ -166,7 +172,7 @@ func ReadWorkload(ctx context.Context, c kubernetes.Interface, namespace string,
 	if err != nil || sel.Empty() {
 		return Workload{}, noSelectorError{}
 	}
-	return Workload{Selector: sel.String(), Containers: parts.template.Spec.Containers}, nil
+	return Workload{Selector: sel.String(), Containers: parts.template.Spec.Containers, UID: parts.uid}, nil
 }
 
 // IsNoSelector says whether the error is a workload that selects no pods.
@@ -260,7 +266,7 @@ func sliceTargetPort(s discoveryv1.EndpointSlice, portName string) (int, bool) {
 // stops running, the forward is Lost with the reason, and goes on when the pod comes back. A pod that is not Ready is
 // forwarded to.
 func (r resolver) pinned(ctx context.Context, spec Spec) (pk pick, notReady bool, err error) {
-	reps, err := Replicas(ctx, r.client, spec.Namespace, spec.Target, spec.RemotePort)
+	reps, err := Replicas(ctx, r.client, spec.Namespace, spec.Target, spec.Of, spec.RemotePort)
 	if err != nil {
 		var bad errUnforwardable
 		if errors.As(err, &bad) {

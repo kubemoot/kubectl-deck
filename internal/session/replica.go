@@ -40,12 +40,15 @@ func (s *Session) UsePod(ctx context.Context, e entry.Entry, pod string) error {
 		return err
 	}
 	port := st.handle.Status().LocalPort
+	// The new forward goes on the same local port, so the old one must release it first: the two cannot overlap, and
+	// the page is unreachable for the moment it takes the new forward to come up.
 	st.handle.Stop()
 	err = s.restart(ctx, c, e, key, st, pod, port)
 	if err == nil {
 		return nil
 	}
-	if back := s.restart(ctx, c, e, key, st, st.pod, port); back != nil {
+	// Restoring must finish even when the caller's context is the reason the move failed.
+	if back := s.restart(context.WithoutCancel(ctx), c, e, key, st, st.pod, port); back != nil {
 		return fmt.Errorf("%w; the forward could not be restored either: %s", err, back)
 	}
 	return err
@@ -73,7 +76,7 @@ func (s *Session) heldHere(ctx context.Context, e entry.Entry) (*started, error)
 // lock the old forward held stays held.
 func (s *Session) restart(ctx context.Context, c Connection, e entry.Entry, key lock.Key, old *started, pod string, port int) error {
 	h, err := c.Forwarder.Start(context.WithoutCancel(ctx), forward.Spec{
-		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Pod: pod,
+		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Pod: pod, Of: e.Of,
 	})
 	if err != nil {
 		return err

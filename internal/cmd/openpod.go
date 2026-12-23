@@ -44,7 +44,7 @@ func (a *app) applyReplica(ctx context.Context, cmd *cobra.Command, s *session.S
 		return errors.New("--pod and --pick apply to a forward to a Service or workload; this entry is not one")
 	}
 	if plan.e.Pod != "" {
-		return nil // the kind/name form checked --pod and printed its warning
+		return nil // resource.Build already checked this pod and printed its warning; only entries of the menu are checked here
 	}
 	client := s.Current().Client
 	pod := a.pod
@@ -77,7 +77,7 @@ func (p *openPlan) setPod(pod string) {
 // terminal on standard input it prints the list and refuses, so a script never waits for an answer.
 func (a *app) pickPod(ctx context.Context, cmd *cobra.Command, s *session.Session, plan *openPlan) (string, error) {
 	e := plan.e
-	reps, err := forward.Replicas(ctx, s.Current().Client, e.Namespace, e.Target, e.RemotePort)
+	reps, err := forward.Replicas(ctx, s.Current().Client, e.Namespace, e.Target, e.Of, e.RemotePort)
 	if err != nil {
 		return "", err
 	}
@@ -91,27 +91,39 @@ func (a *app) pickPod(ctx context.Context, cmd *cobra.Command, s *session.Sessio
 	return readReplica(cmd.InOrStdin(), cmd.ErrOrStderr(), reps)
 }
 
+// replicaCells is one pod as the --pick table and the R overlay show it: every cell is clean text, empty values are a dash.
+type replicaCells struct {
+	Name, Ready, Node, Restarts, Age, IP string
+	// Note says what to know before choosing a pod that is not Ready or cannot be forwarded to; empty when nothing.
+	Note string
+}
+
+// cellsOf is the one formatter of a replica row.
+func cellsOf(r forward.Replica, now time.Time) replicaCells {
+	ready := "no"
+	if r.Ready {
+		ready = "yes"
+	}
+	return replicaCells{
+		Name: sanitize.Line(r.Name), Ready: ready, Node: dash(sanitize.Line(r.Node)), Restarts: strconv.Itoa(r.Restarts),
+		Age: ageText(now.Sub(r.Created)), IP: dash(sanitize.Line(r.IP)), Note: replicaNote(r),
+	}
+}
+
 // writeReplicas prints the pods as a numbered table: name, ready, node, restarts, age and IP, with a note on the pods
 // that are not Ready or cannot be forwarded to.
 func writeReplicas(w io.Writer, reps []forward.Replica, now time.Time) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "#\tNAME\tREADY\tNODE\tRESTARTS\tAGE\tIP")
 	for i, r := range reps {
-		line := fmt.Sprintf("%d\t%s\t%s\t%s\t%d\t%s\t%s", i+1, sanitize.Line(r.Name), readyWord(r),
-			dash(sanitize.Line(r.Node)), r.Restarts, ageText(now.Sub(r.Created)), dash(sanitize.Line(r.IP)))
-		if note := replicaNote(r); note != "" {
-			line += "\t" + note
+		c := cellsOf(r, now)
+		line := strings.Join([]string{strconv.Itoa(i + 1), c.Name, c.Ready, c.Node, c.Restarts, c.Age, c.IP}, "\t")
+		if c.Note != "" {
+			line += "\t" + c.Note
 		}
 		_, _ = fmt.Fprintln(tw, line)
 	}
 	_ = tw.Flush()
-}
-
-func readyWord(r forward.Replica) string {
-	if r.Ready {
-		return "yes"
-	}
-	return "no"
 }
 
 // replicaNote says what a person needs to know before choosing a pod that is not Ready.
@@ -121,8 +133,7 @@ func replicaNote(r forward.Replica) string {
 		return "being deleted; cannot be forwarded to"
 	case !r.Forwardable():
 		return "phase " + sanitize.Line(r.Phase) + "; cannot be forwarded to"
-	}
-	if !r.Ready {
+	case !r.Ready:
 		return "not Ready; can be forwarded to"
 	}
 	return ""
@@ -148,11 +159,19 @@ func ageText(d time.Duration) string {
 	return strconv.Itoa(int(d.Hours()/24)) + "d"
 }
 
-// readReplica asks for the number of a pod and returns its name. A pod that cannot be forwarded to is refused with the
-// reason; one that is not Ready is accepted.
+// maxAnswer bounds what is read from standard input for a pod number: a number from a table of a few dozen pods is a few
+// bytes, and a longer line is not an answer.
+const maxAnswer = 64
+
+// readReplica asks for the number of a pod and returns its name. It reads at most maxAnswer bytes. It checks only the
+// number; whether the pod can be forwarded to is checked afterwards, by resource.CheckPod, which refuses a pod that is
+// not Running and warns for one that is not Ready.
 func readReplica(in io.Reader, prompt io.Writer, reps []forward.Replica) (string, error) {
 	_, _ = fmt.Fprintf(prompt, "Pod number (1-%d): ", len(reps))
-	line, err := bufio.NewReader(in).ReadString('\n')
+	line, err := bufio.NewReader(io.LimitReader(in, maxAnswer)).ReadString('\n')
+	if err != nil && len(line) >= maxAnswer {
+		return "", fmt.Errorf("the answer is longer than %d bytes; type the number of a pod from 1 to %d", maxAnswer, len(reps))
+	}
 	if err != nil && strings.TrimSpace(line) == "" {
 		return "", errors.New("no pod was chosen")
 	}

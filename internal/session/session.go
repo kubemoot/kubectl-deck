@@ -422,7 +422,7 @@ func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry,
 		return 0, "", err
 	}
 	h, err := c.Forwarder.Start(context.WithoutCancel(ctx), forward.Spec{
-		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Pod: e.Pod,
+		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Pod: e.Pod, Of: e.Of,
 	})
 	if err != nil {
 		held.Release()

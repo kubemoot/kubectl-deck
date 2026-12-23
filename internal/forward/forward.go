@@ -51,6 +51,9 @@ type Spec struct {
 	// Pod pins the forward to this pod of the target for the run: the forward goes to it whether or not it is Ready, and
 	// is never moved to another pod. Empty follows the target to a Ready pod.
 	Pod string
+	// Of names the workload (deploy/web) the target selector was built from, so the pinned pod must belong to it by its
+	// owners and not by labels alone. Empty when the target is the Service, or a selector that stands for itself.
+	Of string
 }
 
 // Handle is a running forward.

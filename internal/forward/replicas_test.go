@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
@@ -37,9 +39,34 @@ func fleet() *fake.Clientset {
 	svc := service(httpPort())
 	svc.Spec.Selector = labelsOf()
 	other := readyPod("other", true, map[string]string{"app": "other"})
-	return fake.NewSimpleClientset(svc, deploymentOf(appKV, labelsOf()),
+	dep := deploymentOf(appKV, labelsOf())
+	dep.UID = depUID
+	bare := phased(podBare, corev1.PodRunning, true)
+	foreign := owned(phased(podForeign, corev1.PodRunning, true), "rs-2")
+	return fake.NewSimpleClientset(svc, dep, replicaSet("rs-1", depUID), replicaSet("rs-2", "other-dep-uid"),
 		slice("s1", "http", 8080, endpoint{podA, yes(), nil}, endpoint{podB, no(), nil}, endpoint{podC, no(), nil}),
-		phased(podA, corev1.PodRunning, true), phased(podB, corev1.PodRunning, false), phased(podC, corev1.PodPending, false), other)
+		owned(phased(podA, corev1.PodRunning, true), "rs-1"), owned(phased(podB, corev1.PodRunning, false), "rs-1"),
+		owned(phased(podC, corev1.PodPending, false), "rs-1"), other, bare, foreign)
+}
+
+const (
+	depUID     = types.UID("dep-uid")
+	podBare    = "bare"
+	podForeign = "foreign"
+)
+
+func isController() *bool { b := true; return &b }
+
+// replicaSet is a ReplicaSet controlled by the Deployment with the UID.
+func replicaSet(name string, deployment types.UID) *appsv1.ReplicaSet {
+	return &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: types.UID(name + "-uid"),
+		OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", UID: deployment, Controller: isController()}}}}
+}
+
+// owned makes the ReplicaSet the controller of the pod.
+func owned(p *corev1.Pod, rs string) *corev1.Pod {
+	p.OwnerReferences = []metav1.OwnerReference{{Kind: "ReplicaSet", Name: rs, UID: types.UID(rs + "-uid"), Controller: isController()}}
+	return p
 }
 
 func names(reps []Replica) string {
@@ -51,7 +78,7 @@ func names(reps []Replica) string {
 }
 
 func TestReplicasOfAServiceListReadyAndNotReadyPodsBehindItWithTheirDetails(t *testing.T) {
-	reps, err := Replicas(context.Background(), fleet(), ns, "svc/"+svcName, "http")
+	reps, err := Replicas(context.Background(), fleet(), ns, "svc/"+svcName, "", "http")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +103,7 @@ func checkReadyReplica(t *testing.T, a Replica) {
 }
 
 func TestReplicasOfAServiceWithAnUnknownPortStillListsThePods(t *testing.T) {
-	reps, err := Replicas(context.Background(), fleet(), ns, "svc/"+svcName, "")
+	reps, err := Replicas(context.Background(), fleet(), ns, "svc/"+svcName, "", "")
 	if err != nil || len(reps) != 3 {
 		t.Fatalf("%v %v", reps, err)
 	}
@@ -86,13 +113,40 @@ func TestReplicasOfAServiceWithAnUnknownPortStillListsThePods(t *testing.T) {
 }
 
 func TestReplicasOfAWorkloadAndOfASelectorFindPodsThroughTheSelector(t *testing.T) {
-	for _, target := range []string{"deploy/" + appKV, "app=" + appKV} {
-		reps, err := Replicas(context.Background(), fleet(), ns, target, "web")
-		if err != nil || names(reps) != "pod-a,pod-b,pod-c" {
+	for target, want := range map[string]string{"deploy/" + appKV: "pod-a,pod-b,pod-c", "app=" + appKV: "bare,foreign,pod-a,pod-b,pod-c"} {
+		reps, err := Replicas(context.Background(), fleet(), ns, target, "", "web")
+		if err != nil || names(reps) != want {
 			t.Fatalf("%s: %v %v", target, names(reps), err)
 		}
-		if reps[0].Port != 3000 || !reps[0].PortOK {
-			t.Fatalf("%s: the named container port resolves per pod: %+v", target, reps[0])
+		if got := reps[len(reps)-1]; got.Port != 3000 || !got.PortOK {
+			t.Fatalf("%s: the named container port resolves per pod: %+v", target, got)
+		}
+	}
+}
+
+func TestAPodBelongsToAWorkloadOnlyThroughItsControllerChainNotItsLabels(t *testing.T) {
+	cs := fleet()
+	for _, pod := range []string{podBare, podForeign} {
+		h := start(t, cs, newFakeBackend(), pinnedSpec("deploy/"+appKV, pod, "web"))
+		s := waitFor(t, h, pod, func(s Status) bool { return s.State == Lost })
+		if !strings.Contains(s.Reason, "is not a pod of") {
+			t.Errorf("%s: %+v", pod, s)
+		}
+	}
+}
+
+func TestAReplicaSetStatefulSetAndDaemonSetOwnTheirPodsDirectly(t *testing.T) {
+	sel := &metav1.LabelSelector{MatchLabels: labelsOf()}
+	rs := &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "r", UID: "r-uid"}, Spec: appsv1.ReplicaSetSpec{Selector: sel}}
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "s", UID: "s-uid"}, Spec: appsv1.StatefulSetSpec{Selector: sel}}
+	ds := &appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "d", UID: "d-uid"}, Spec: appsv1.DaemonSetSpec{Selector: sel}}
+	for target, uid := range map[string]string{"rs/r": "r", "sts/s": "s", "ds/d": "d"} {
+		mine := phased(podA, corev1.PodRunning, true)
+		mine.OwnerReferences = []metav1.OwnerReference{{UID: types.UID(uid + "-uid"), Controller: isController()}}
+		cs := fake.NewSimpleClientset(rs, sts, ds, mine, phased(podBare, corev1.PodRunning, true))
+		reps, err := Replicas(context.Background(), cs, ns, target, "", "web")
+		if err != nil || names(reps) != podA {
+			t.Errorf("%s: %v %v", target, names(reps), err)
 		}
 	}
 }
@@ -101,7 +155,7 @@ func TestReplicasRefuseAPodTargetAndAMissingObject(t *testing.T) {
 	cs := fleet()
 	cases := map[string]string{"pod/pod-a": "no replicas", "deploy/ghost": "was not found", "svc/ghost": "was not found"}
 	for target, want := range cases {
-		if _, err := Replicas(context.Background(), cs, ns, target, "web"); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := Replicas(context.Background(), cs, ns, target, "", "web"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", target, err)
 		}
 	}
@@ -111,7 +165,7 @@ func TestReplicaOfADeletingPodIsNotForwardable(t *testing.T) {
 	p := phased(podA, corev1.PodRunning, true)
 	now := metav1.NewTime(time.Now())
 	p.DeletionTimestamp = &now
-	reps, err := Replicas(context.Background(), fake.NewSimpleClientset(p), ns, "app="+appKV, "web")
+	reps, err := Replicas(context.Background(), fake.NewSimpleClientset(p), ns, "app="+appKV, "", "web")
 	if err != nil || len(reps) != 1 || reps[0].Forwardable() || !strings.Contains(reps[0].Unforwardable(), "deleted") {
 		t.Fatalf("%+v %v", reps, err)
 	}
@@ -175,7 +229,7 @@ func TestAPinnedForwardDropsTheNotReadyWarningWhenThePodBecomesReady(t *testing.
 	cs := fleet()
 	h := start(t, cs, newFakeBackend(), pinnedSpec("deploy/"+appKV, podB, "web"))
 	waitFor(t, h, "up with warning", func(s Status) bool { return s.State == Up && strings.Contains(s.Reason, "not Ready") })
-	if _, err := cs.CoreV1().Pods(ns).Update(context.Background(), phased(podB, corev1.PodRunning, true), metav1.UpdateOptions{}); err != nil {
+	if _, err := cs.CoreV1().Pods(ns).Update(context.Background(), owned(phased(podB, corev1.PodRunning, true), "rs-1"), metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, h, "up with no warning", func(s Status) bool { return s.State == Up && s.Pod == podB && s.Reason == "" })
@@ -188,10 +242,10 @@ func TestAPinnedForwardWithAPortThePodLacksIsLost(t *testing.T) {
 	}
 }
 
-func TestResolveWithAPodSpecReturnsThePinnedPickAndNoReadyFallback(t *testing.T) {
+func TestPinnedAnswersWithTheChosenPodAndWhetherItIsNotReady(t *testing.T) {
 	r := resolver{client: fleet()}
-	pk, err := r.resolve(context.Background(), pinnedSpec("deploy/"+appKV, podB, "web"), podA)
-	if err != nil || pk.Pod != podB || pk.Port != 3000 {
-		t.Fatalf("%+v %v", pk, err)
+	pk, notReady, err := r.pinned(context.Background(), pinnedSpec("deploy/"+appKV, podB, "web"))
+	if err != nil || pk.Pod != podB || pk.Port != 3000 || !notReady {
+		t.Fatalf("%+v %v %v", pk, notReady, err)
 	}
 }

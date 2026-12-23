@@ -3,10 +3,12 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,6 +25,7 @@ const (
 	podReady1 = "api-1"
 	podLoose2 = "api-2"
 	podWait3  = "api-3"
+	podBare   = "api-bare"
 )
 
 // apiPod is a pod of the api Deployment in a phase, ready or not.
@@ -40,7 +43,19 @@ func apiPod(name string, phase corev1.PodPhase, ready bool) *corev1.Pod {
 func replicaFleet() []runtime.Object {
 	stranger := apiPod("web-1", corev1.PodRunning, true)
 	stranger.Labels = map[string]string{"app": "web"}
-	return []runtime.Object{apiDeployment(), apiPod(podReady1, corev1.PodRunning, true), apiPod(podLoose2, corev1.PodRunning, false), apiPod(podWait3, corev1.PodPending, false), stranger}
+	dep := apiDeployment()
+	dep.UID = "api-uid"
+	rs := &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: "api-rs", Namespace: nsApps, UID: "api-rs-uid",
+		OwnerReferences: []metav1.OwnerReference{{Kind: "Deployment", UID: dep.UID, Controller: ptr(true)}}}}
+	bare := apiPod(podBare, corev1.PodRunning, true) // the labels match, nothing owns it
+	return []runtime.Object{dep, rs, ownedByRS(apiPod(podReady1, corev1.PodRunning, true)), ownedByRS(apiPod(podLoose2, corev1.PodRunning, false)),
+		ownedByRS(apiPod(podWait3, corev1.PodPending, false)), stranger, bare}
+}
+
+// ownedByRS makes the ReplicaSet of the api Deployment the controller of the pod.
+func ownedByRS(p *corev1.Pod) *corev1.Pod {
+	p.OwnerReferences = []metav1.OwnerReference{{Kind: "ReplicaSet", Name: "api-rs", UID: "api-rs-uid", Controller: ptr(true)}}
+	return p
 }
 
 // openWithInput runs open with the text on standard input and ends the command once the browser has the address, as
@@ -74,7 +89,8 @@ func TestOpenWithPodForwardsToThatPodAndWarnsWhenItIsNotReady(t *testing.T) {
 func TestOpenWithPodRefusesAPodThatIsNotRunningOrNotOfTheWorkload(t *testing.T) {
 	cases := []struct{ pod, want string }{
 		{podWait3, "pod api-3 is not running (phase Pending), so it cannot be forwarded to"},
-		{"web-1", "pod web-1 is not a pod of app=api in namespace apps (its pods are api-1, api-2, api-3)"},
+		{"web-1", "pod web-1 is not a pod of deploy/api in namespace apps (its pods are api-1, api-2, api-3)"},
+		{podBare, "pod api-bare is not a pod of deploy/api"},
 		{"ghost", "is not a pod of"},
 	}
 	for _, c := range cases {
@@ -243,5 +259,48 @@ func TestWriteReplicasMarksPodsAndCleansTheirText(t *testing.T) {
 	out := buf.String()
 	if strings.Contains(out, "\x1b") || !strings.Contains(out, "being deleted; cannot be forwarded to") || !strings.Contains(out, "1  ") {
 		t.Fatalf("%q", out)
+	}
+}
+
+func TestReadReplicaBoundsWhatItReadsAndNamesTheProblem(t *testing.T) {
+	reps := []forward.Replica{{Name: "a"}, {Name: "b"}}
+	cases := []struct{ name, input, want, fail string }{
+		{"a number", "2\n", "b", ""},
+		{"no newline at the end of input", "1", "a", ""},
+		{"an empty line", "\n", "", `"" is not a number from 1 to 2`},
+		{"no input at all", "", "", "no pod was chosen"},
+		{"an over-long line", strings.Repeat("1", 5000) + "\n", "", "longer than 64 bytes"},
+		{"an over-long line with no newline", strings.Repeat("1", 200), "", "longer than 64 bytes"},
+		{"out of range", "3\n", "", "is not a number from 1 to 2"},
+	}
+	for _, c := range cases {
+		in := &countingReader{r: strings.NewReader(c.input)}
+		got, err := readReplica(in, io.Discard, reps)
+		if c.fail != "" && (err == nil || !strings.Contains(err.Error(), c.fail)) || c.fail == "" && (err != nil || got != c.want) {
+			t.Errorf("%s: %q %v", c.name, got, err)
+		}
+		if in.n > maxAnswer {
+			t.Errorf("%s: read %d bytes, more than %d", c.name, in.n, maxAnswer)
+		}
+	}
+}
+
+// countingReader counts the bytes taken from it.
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
+}
+
+func TestTheTableAndTheOverlayShareOneRowFormatter(t *testing.T) {
+	now := time.Now()
+	c := cellsOf(forward.Replica{Name: "p", Phase: "Running", Created: now}, now)
+	if c.Node != "-" || c.IP != "-" || c.Ready != "no" || c.Restarts != "0" || c.Note != "not Ready; can be forwarded to" {
+		t.Fatalf("%+v", c)
 	}
 }

@@ -149,6 +149,8 @@ type Entry struct {
 	// Pod is the pod of the target this run forwards to, chosen by the person (open --pod or --pick). It is never saved,
 	// and it is not part of the forward's lock or its stable local port.
 	Pod string `json:"-"`
+	// Of is the workload (deploy/web) an ad hoc forward's selector target was built from; set only with Pod.
+	Of string `json:"-"`
 }
 
 // Override changes a discovered entry, found by its discovered name.
