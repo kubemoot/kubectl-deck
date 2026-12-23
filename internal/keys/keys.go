@@ -30,6 +30,7 @@ const (
 	Delete     = "d"
 	Forwards   = "f"
 	Replica    = "R"
+	Details    = "space"
 	Report     = "!"
 )
 
@@ -69,6 +70,7 @@ var Table = []Group{
 	}},
 	{"Act", []Def{
 		{Enter, "Open", "open the selected entry; a public route to its Service that answers opens in place of the port-forward", Enter, true, ""},
+		{Details, "Details", "the selected entry's details in a panel: readiness, pods, probes, restarts, endpoints and routes; it scrolls, and space, esc or q closes it", Details, false, ""},
 		{PortFwd, "Port-forward", "open the selected entry through its port-forward even when a public route to its Service answers; Enter opens the route", PortFwd, false, PortFwd},
 		{Credential, "Credential", "set the credential of the selected entry, in the settings page", Credential, false, Credential},
 		{"^↵ o", "Favorite", "open the page's favorite entry, whatever is selected; Ctrl+Enter and Shift+Enter work where the terminal tells them from Enter, and o always works", Favorite, true, Favorite},

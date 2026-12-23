@@ -182,6 +182,8 @@ func (m Model) activePanel() (panelSpec, bool) {
 		return m.pickerPanel(), true
 	case m.forwards != nil:
 		return m.forwardsPanel(), true
+	case m.details != nil:
+		return m.detailsPanel(), true
 	}
 	return panelSpec{}, false
 }
@@ -430,6 +432,10 @@ func (m Model) detail() []string {
 		return nil
 	}
 	r := m.rows[i]
+	var out []string
+	if status := m.statusOfRow(r); status != "" {
+		out = append(out, m.th.dim.Render(status))
+	}
 	var lines []string
 	if r.Description != "" {
 		lines = append(lines, r.Description)
@@ -440,7 +446,7 @@ func (m Model) detail() []string {
 	if m.isFavoriteRow(r) {
 		lines = append(lines, m.starGlyph()+" favorite on this page")
 	}
-	out := []string{m.th.dim.Render(strings.Join(lines, "\n"))}
+	out = append(out, m.th.dim.Render(strings.Join(lines, "\n")))
 	for _, extra := range []string{r.Reason, r.Disabled, r.Refused} {
 		if extra != "" {
 			out = append(out, m.th.warn.Render(extra))

@@ -7,6 +7,9 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/keys"
 )
 
+// scrollWord labels the keys that scroll a panel.
+const scrollWord = "Scroll"
+
 // The labels the key lines look up in the key table, which lives in the keys package.
 const (
 	labelSelect = keys.LabelSelect
@@ -87,7 +90,7 @@ func (p *picker) keyPairs() []keyPair {
 	enter := firstNonEmpty(p.enter, "Choose")
 	selectKeys := tableKeys(labelSelect)
 	cancel := keyPair{named(tableKeys("Cancel")), "Cancel"}
-	scroll := keyPair{panelScrollKeys, "Scroll"}
+	scroll := keyPair{panelScrollKeys, scrollWord}
 	if p.filtering {
 		selectKeys = strings.Fields(selectKeys)[0]
 		scroll.keys = filterScrollKeys

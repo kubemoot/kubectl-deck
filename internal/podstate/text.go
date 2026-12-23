@@ -28,6 +28,16 @@ func (s State) Lines() []string {
 	return append(out, s.eventLine())
 }
 
+// Headline is the readiness of the pods in one line: "ready" when any pod is, else the Summary.
+func (s State) Headline() string {
+	if s.PodsReady > 0 {
+		return headlineReady
+	}
+	return s.Summary()
+}
+
+const headlineReady = "ready"
+
 func (s State) countLine() string {
 	if s.Service {
 		e := s.Endpoints

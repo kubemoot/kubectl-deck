@@ -21,21 +21,21 @@ var errNotAForward = errors.New("the entry is not a forward")
 //
 // The row at the index must still be the one the text UI meant: a reorder between its debounce and this read answers
 // tui.ErrRowMoved, so the pane never shows another entry's pods.
-func (c *controller) Probes(ctx context.Context, i int, want menu.Row) ([]string, error) {
+func (c *controller) Probes(ctx context.Context, i int, want menu.Row) (tui.PodReport, error) {
 	e, err := c.at(i)
 	if err != nil {
-		return nil, err
+		return tui.PodReport{}, err
 	}
 	if rows := c.Rows(); i >= len(rows) || tui.ProbeKey(rows[i]) != tui.ProbeKey(want) {
-		return nil, tui.ErrRowMoved
+		return tui.PodReport{}, tui.ErrRowMoved
 	}
 	if e.Kind != entry.KindForward {
-		return nil, errNotAForward
+		return tui.PodReport{}, errNotAForward
 	}
 	st, err := podstate.Read(ctx, c.s.Current().Client, session.PodSource(e), time.Now())
 	if err != nil {
 		_, words := kubeerr.Explain(err)
-		return nil, errors.New(words)
+		return tui.PodReport{}, errors.New(words)
 	}
-	return st.Lines(), nil
+	return tui.PodReport{Headline: st.Headline(), Lines: st.Lines()}, nil
 }

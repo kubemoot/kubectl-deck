@@ -19,6 +19,7 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 |-----|--------|
 | up, down, `j`, `k` | move |
 | Enter | open the entry; a public route to its Service that was checked and answers as a web page ([discovery](discovery.md#public-routes-to-a-service), needs `checkLinks` `"all"` for a route from the cluster) opens in place of the port-forward |
+| Space | open a panel with the selected entry's details, at any width (see [Layout](#layout)) |
 | `p` | open the selected entry through its port-forward even when a public route answers; a link has no forward, and deck says so |
 | Ctrl+Enter, Shift+Enter, `o` | open the page's favorite entry, whatever is selected. Ctrl+Enter and Shift+Enter work where the terminal tells them from Enter (a terminal with the kitty keyboard protocol); `o` works in every terminal. A terminal without that protocol that sends Ctrl+Enter as Ctrl+J still works |
 | `M` | move the selected entry to another group: a picker of the groups, type to filter, Enter chooses, Esc cancels; a name no group has makes a new group |
@@ -56,7 +57,9 @@ vertical divider and no borders. The pane shows the selected entry's kind and ta
 address it opens, the login (the user, and where the credential is read from, for example "admin, password from
 sonarqube/sonarqube-admin"; the secret itself is never shown), where it came from (`catalog`, `annotation` with the object it sits on, such as "annotation on HTTPRoute grafana", `settings` or `override`),
 its state and its last result. The public routes to the entry's Service are lines of the pane too. For a forward to a Service or a workload the pane ends with why its pods are or are not ready, under the routes
-(see [Why a pod is not ready](#why-a-pod-is-not-ready)). Under 100 columns the pane is gone and the details are the two dim lines under the list.
+(see [Why a pod is not ready](#why-a-pod-is-not-ready)). Under 100 columns the pane is gone: under the list, a forward has one status line, its readiness ("ready" when any pod is, else why not) and how many public routes it has, cut to the width, above the two dim lines of its description and address.
+
+At any width, Space opens a panel over the menu with everything the pane shows for the selected entry: the target and ports, the login, the routes, and the readiness, pods, probes, restarts and endpoints. It scrolls like the forwards panel (up, down, `j`, `k`, PgUp, PgDn, `g`, `G`, Home, End and the wheel), and Space, Esc or `q` closes it.
 
 Each row starts with a dot for its state:
 
@@ -161,7 +164,7 @@ Press `f` to open a panel over the menu listing every forward that is up, in any
 
 ### Why a pod is not ready
 
-"The page will not load" is often "no pod is ready". When a forward to a Service or a workload stays selected for a moment, the detail pane reads the cluster's record of its pods and shows it under the usual lines. Moving through the list reads nothing; a read is cancelled when the selection moves on. What was read is kept for its row, and the pane refreshes itself: while the entry stays selected, it reads again once what it shows is 15 seconds old, and `r` reads at once. Nothing is read for a link or a command entry, and nothing on a screen under 100 columns.
+"The page will not load" is often "no pod is ready". When a forward to a Service or a workload stays selected for a moment, the detail pane reads the cluster's record of its pods and shows it under the usual lines. Moving through the list reads nothing; a read is cancelled when the selection moves on. What was read is kept for its row, and the pane refreshes itself: while the entry stays selected, it reads again once what it shows is 15 seconds old, and `r` reads at once. Nothing is read for a link or a command entry. Under 100 columns the same read feeds the status line under the list and the Space panel.
 
 ```text
 endpoints: 1 of 2 ready (1 serving, 0 terminating)

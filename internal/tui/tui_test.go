@@ -239,6 +239,8 @@ func rows() []menu.Row {
 
 func key(s string) tea.KeyPressMsg {
 	switch s {
+	case "space":
+		return tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 	case "up", "down", "enter":
 		code := map[string]rune{"up": tea.KeyUp, "down": tea.KeyDown, "enter": tea.KeyEnter}[s]
 		return tea.KeyPressMsg{Code: code}
