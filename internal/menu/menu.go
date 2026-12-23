@@ -11,6 +11,7 @@ import (
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/loopback"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
@@ -173,19 +174,28 @@ func targetOf(e entry.Entry) string {
 	return sanitize.Clean(e.Namespace + "/" + e.Target)
 }
 
-// opens is the address the entry opens: a link's own, or a forward's loopback address with its path.
+// opens is the address the entry opens: a link's own, or a forward's address with its path (<slug>.localhost, or plain
+// localhost for an entry that pins its origin to it).
 func opens(e entry.Entry, localPort int) string {
 	switch e.Kind {
 	case entry.KindURL:
 		return e.URL
 	case entry.KindForward:
 		if localPort > 0 {
-			return fmt.Sprintf("localhost:%d%s", localPort, e.Path)
+			return loopback.ForwardHost(e.HostLabel(), localPort) + e.Path
 		}
-		return "localhost" + e.Path + " (port chosen when opened)"
+		return hostName(e) + e.Path + " (port chosen when opened)"
 	default:
 		return ""
 	}
+}
+
+// hostName is the host of a forward's address without its port.
+func hostName(e entry.Entry) string {
+	if label := e.HostLabel(); label != "" {
+		return label + "." + loopback.Name
+	}
+	return loopback.Name
 }
 
 // addressOf is the full address of the entry: a link's own, a running forward's loopback address with its scheme, and
@@ -195,7 +205,7 @@ func addressOf(e entry.Entry, localPort int) string {
 	case e.Kind == entry.KindURL:
 		return e.URL
 	case e.Kind == entry.KindForward && localPort > 0:
-		return fmt.Sprintf("%s://localhost:%d%s", e.RemotePort.Scheme(), localPort, e.Path)
+		return e.RemotePort.Scheme() + "://" + loopback.ForwardHost(e.HostLabel(), localPort) + e.Path
 	}
 	return ""
 }

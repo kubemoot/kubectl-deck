@@ -52,9 +52,10 @@ func newClient(timeout time.Duration, insecure bool) *http.Client {
 	}
 }
 
-// loopbackHTTP reports whether the address is an http address on localhost or a loopback IP.
+// loopbackHTTP reports whether the address is an http address on localhost, a loopback IP, or <label>.localhost, the
+// host a forward is opened on.
 func loopbackHTTP(address string) bool {
-	u := loopbackURL(address)
+	u := probeURL(address)
 	return u != nil && u.Scheme == "http"
 }
 
@@ -68,6 +69,17 @@ func loopbackURL(address string) *url.URL {
 	return loopback.HostURL(clean)
 }
 
+// probeURL is the address the page check requests: a loopback address as it is, and the address of a forward in the
+// browser (<label>.localhost) on plain localhost, which the check dials as it always did; the label is for the browser's
+// cookie jar and the proxy settings of the environment do not know it.
+func probeURL(address string) *url.URL {
+	clean, err := weburl.Validate(address)
+	if err != nil {
+		return nil
+	}
+	return loopback.ProbeURL(clean)
+}
+
 // Loopback reports whether the address is an http or https address on localhost or a loopback IP. The address is
 // parsed; a prefix test would accept "http://localhost@evil.example".
 func Loopback(address string) bool { return loopbackURL(address) != nil }
@@ -79,7 +91,7 @@ func (c Checker) Status(ctx context.Context, address string) int {
 	if !loopbackHTTP(address) {
 		return 0
 	}
-	return probe(ctx, c.client(), address, true)
+	return probe(ctx, c.client(), probeURL(address).String(), true)
 }
 
 // probe sends one HEAD to the address and returns the status, or 0 when nothing answered. With getOnRefusal it sends

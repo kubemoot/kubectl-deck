@@ -104,21 +104,24 @@ type Credential struct {
 
 // Entry is one row of the menu.
 type Entry struct {
-	Name        string      `json:"name"`
-	Kind        string      `json:"kind,omitempty"`
-	Group       string      `json:"group,omitempty"`
-	Description string      `json:"description,omitempty"`
-	Context     string      `json:"context,omitempty"`
-	Hide        bool        `json:"hide,omitempty"`
-	Namespace   string      `json:"namespace,omitempty"`
-	Target      string      `json:"target,omitempty"`
-	RemotePort  PortRef     `json:"remotePort,omitempty"`
-	LocalPort   int         `json:"localPort,omitempty"`
-	Path        string      `json:"path,omitempty"`
-	URL         string      `json:"url,omitempty"`
-	Argv        []string    `json:"command,omitempty"`
-	User        string      `json:"user,omitempty"`
-	Credential  *Credential `json:"credential,omitempty"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind,omitempty"`
+	Group       string  `json:"group,omitempty"`
+	Description string  `json:"description,omitempty"`
+	Context     string  `json:"context,omitempty"`
+	Hide        bool    `json:"hide,omitempty"`
+	Namespace   string  `json:"namespace,omitempty"`
+	Target      string  `json:"target,omitempty"`
+	RemotePort  PortRef `json:"remotePort,omitempty"`
+	LocalPort   int     `json:"localPort,omitempty"`
+	Path        string  `json:"path,omitempty"`
+	// Host is the host name the browser is given for a forward: HostLocalhost opens plain localhost, for an application
+	// that pins its origin to it; empty (or HostEntry) opens <slug>.localhost, so the forward has a cookie jar of its own.
+	Host       string      `json:"host,omitempty"`
+	URL        string      `json:"url,omitempty"`
+	Argv       []string    `json:"command,omitempty"`
+	User       string      `json:"user,omitempty"`
+	Credential *Credential `json:"credential,omitempty"`
 	// Hotkey is one letter or digit that opens the entry from the text UI.
 	Hotkey string `json:"key,omitempty"`
 	// ShowIn lists the kubeconfig contexts the entry shows in; empty means every context. It is where the entry is
@@ -126,6 +129,8 @@ type Entry struct {
 	ShowIn []string `json:"showIn,omitempty"`
 
 	// Runtime fields, never written to the file.
+	// Slug is the DNS label of the forward's address, unique among the entries listed together; AssignSlugs sets it.
+	Slug   string `json:"-"`
 	Source string `json:"-"`
 	// Refused is why a part of a discovered entry was not accepted (a credential outside the
 	// object's namespace, a link that is not http or https). The menu shows it.
@@ -168,6 +173,7 @@ type Override struct {
 	RemotePort  PortRef     `json:"remotePort,omitempty"`
 	LocalPort   int         `json:"localPort,omitempty"`
 	Path        string      `json:"path,omitempty"`
+	Host        string      `json:"host,omitempty"`
 	URL         string      `json:"url,omitempty"`
 	Argv        []string    `json:"command,omitempty"`
 	User        string      `json:"user,omitempty"`

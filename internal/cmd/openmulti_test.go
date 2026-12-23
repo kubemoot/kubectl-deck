@@ -105,7 +105,7 @@ func TestSeveralPortsOpenTheOnlyOneThatServesAWebPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := h.errOut.String()
-	if !strings.Contains(out, "chose port 1001 (beta): "+chosenWord) || len(h.br.opened) != 1 || !strings.HasPrefix(h.br.opened[0], "http://localhost:") {
+	if !strings.Contains(out, "chose port 1001 (beta): "+chosenWord) || len(h.br.opened) != 1 || !strings.HasPrefix(h.br.opened[0], "http://svc-web.localhost:") {
 		t.Fatalf("%q %v", out, h.br.opened)
 	}
 	if fwd.starts != 3 {

@@ -117,7 +117,7 @@ func TestOpenForwardStartsTheForwardOpensTheBrowserAndKeepsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.URL != "http://localhost:3000/login" || !got.Held || got.Hint != "password copied" {
+	if got.URL != "http://grafana.localhost:3000/login" || !got.Held || got.Hint != "password copied" {
 		t.Fatalf("%+v", got)
 	}
 	if len(r.br.opened) != 1 || r.br.opened[0] != got.URL {
@@ -194,7 +194,7 @@ func TestAStaleLockDoesNotBlockANewForward(t *testing.T) {
 	}
 	stale.Release() // the deck that held it is gone
 	r.up(3002)
-	if got, err := r.s.Open(context.Background(), fwdEntry()); err != nil || got.URL != "http://localhost:3002/login" {
+	if got, err := r.s.Open(context.Background(), fwdEntry()); err != nil || got.URL != "http://grafana.localhost:3002/login" {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
@@ -388,7 +388,7 @@ func TestForwardURLAndScheme(t *testing.T) {
 		{"https", "", "https://localhost:1234"}, {"web-https", "/a", "https://localhost:1234/a"}, {"8080", "", "http://localhost:1234"},
 	}
 	for _, c := range cases {
-		if got := forwardURL(entry.Entry{RemotePort: c.port, Path: c.path}, 1234); got != c.want {
+		if got := forwardURL(entry.Entry{RemotePort: c.port, Path: c.path, Host: entry.HostLocalhost}, 1234); got != c.want {
 			t.Errorf("%s: %s", c.port, got)
 		}
 	}
@@ -463,7 +463,7 @@ func TestAForwardedPageIsCheckedOnceAfterTheBrowserOpens(t *testing.T) {
 	if err != nil || got.PageNote != pg.note {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if len(pg.calls) != 1 || pg.calls[0] != "http://localhost:3010/login" {
+	if len(pg.calls) != 1 || pg.calls[0] != "http://grafana.localhost:3010/login" {
 		t.Fatalf("calls %v: one request, to the opened address", pg.calls)
 	}
 	if len(r.br.opened) != 1 {
@@ -722,7 +722,7 @@ func TestBrowserFailureOnAForwardKeepsTheForwardAndGivesTheAddress(t *testing.T)
 	if err != nil {
 		t.Fatalf("the forward deck started stays up: %v", err)
 	}
-	if !got.Held || !got.NotOpened || got.URL != "" || got.Address != "http://localhost:3020/login" || !strings.Contains(got.Warning, "the browser did not open: no opener") {
+	if !got.Held || !got.NotOpened || got.URL != "" || got.Address != "http://grafana.localhost:3020/login" || !strings.Contains(got.Warning, "the browser did not open: no opener") {
 		t.Fatalf("%+v", got)
 	}
 }
