@@ -2,11 +2,29 @@ package session
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 )
+
+// movingHandle is a forward that is up and can move to another pod while the session watches it.
+type movingHandle struct {
+	*fakeHandle
+	pod *atomic.Value
+}
+
+func (h movingHandle) Status() forward.Status {
+	name, _ := h.pod.Load().(string)
+	return forward.Status{State: forward.Up, LocalPort: 3000, Pod: name}
+}
+
+type movingForwarder struct{ h movingHandle }
+
+func (f movingForwarder) Start(context.Context, forward.Spec) (forward.Handle, error) {
+	return f.h, nil
+}
 
 func recordOf(t *testing.T, r *rig) lock.Record {
 	t.Helper()
@@ -19,8 +37,9 @@ func recordOf(t *testing.T, r *rig) lock.Record {
 
 func TestTheRecordHasTheTargetAsWrittenAndFollowsThePod(t *testing.T) {
 	r := newRig(t)
-	r.fw.handle.status = forward.Status{State: forward.Up, LocalPort: 3000, Pod: "g-1"}
-	r.fw.handle.updates <- r.fw.handle.status
+	h := movingHandle{fakeHandle: r.fw.handle, pod: &atomic.Value{}}
+	h.pod.Store("g-1")
+	r.s.Forwarder = movingForwarder{h: h}
 	e := fwdEntry()
 	e.Target, e.As = "app=g", "deploy/g"
 	got, err := r.s.Open(context.Background(), e)
@@ -30,9 +49,8 @@ func TestTheRecordHasTheTargetAsWrittenAndFollowsThePod(t *testing.T) {
 	if rec := recordOf(t, r); rec.As != "deploy/g" || rec.Pod != "g-1" || rec.Target != "app=g" {
 		t.Fatalf("%+v", rec)
 	}
-	r.fw.handle.status.Pod = "g-2"
-	r.fw.handle.updates <- r.fw.handle.status
-	<-r.s.Changes()
+	h.pod.Store("g-2")
+	h.updates <- h.Status()
 	for recordOf(t, r).Pod != "g-2" {
 		<-r.s.Changes()
 	}
