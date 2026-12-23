@@ -28,6 +28,7 @@ const (
 	listNone         = "-" // an empty cell: a blank would shift the words of the cells after it in a pipe
 	listPadding      = 3
 	listTabWidth     = 8
+	maxRouteWidth    = 48 // the widest address the ROUTES column shows; -o json has it in full
 	glyphUp          = "●"
 	glyphIdle        = "○"
 	glyphLost        = "◍"
@@ -123,13 +124,26 @@ func routesCell(r menu.Row) string {
 	case len(r.Routes) == 0:
 		return listNone
 	case r.Public == "" && allSkipped(r.Routes):
-		return fmt.Sprintf("found, not checked (%d)", len(r.Routes))
+		return uncheckedCell(r.Routes)
 	case r.Public == "":
 		return fmt.Sprintf("none answered (%d)", len(r.Routes))
 	case len(r.Routes) > 1:
 		return fmt.Sprintf("%s (+%d)", cell(r.Public), len(r.Routes)-1)
 	}
 	return cell(r.Public)
+}
+
+// uncheckedCell names the first address of the routes nothing was sent to, and how many more there are.
+func uncheckedCell(rows []menu.RouteRow) string {
+	i := slices.IndexFunc(rows, func(r menu.RouteRow) bool { return r.URL != "" })
+	if i < 0 {
+		return fmt.Sprintf("found, not checked (%d)", len(rows))
+	}
+	text := "found, not checked: " + ansi.Truncate(cell(rows[i].URL), maxRouteWidth, "…")
+	if len(rows) > 1 {
+		text += fmt.Sprintf(" (+%d)", len(rows)-1)
+	}
+	return text
 }
 
 // showInCell is where the entry is listed: the contexts it names, or "All" when it names none.

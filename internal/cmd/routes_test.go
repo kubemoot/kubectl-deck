@@ -447,7 +447,7 @@ func TestListShowsARouteNotCheckedByDefaultAndSendsNothing(t *testing.T) {
 	if err := h2.run(t, "list", "-o", "wide"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(h2.out.String(), "found, not checked (1)") || sent.Load() != 0 {
+	if !strings.Contains(h2.out.String(), "found, not checked: https://") || sent.Load() != 0 {
 		t.Fatalf("%d requests sent\n%s", sent.Load(), h2.out.String())
 	}
 	h3 := newHarness(t, tableEntries()...)
