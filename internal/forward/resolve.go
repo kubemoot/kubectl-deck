@@ -40,6 +40,10 @@ type resolver struct {
 // resolve finds the Ready pod and port for the spec. prefer is the pod the forward uses now: it is
 // kept while it stays Ready, so a second Ready pod joining does not move the forward.
 func (r resolver) resolve(ctx context.Context, spec Spec, prefer string) (pick, error) {
+	if spec.Pod != "" {
+		pk, _, err := r.pinned(ctx, spec)
+		return pk, err
+	}
 	ref, err := entry.ParseRef(spec.Target)
 	switch {
 	case err != nil:
@@ -222,16 +226,21 @@ func readyEndpoints(slices []discoveryv1.EndpointSlice, portName, namespace stri
 // another namespace is skipped: an EndpointSlice can be written by anyone who can write it, and deck forwards only to
 // pods in the namespace the person chose.
 func usable(ep discoveryv1.Endpoint, namespace string) bool {
-	if ep.TargetRef == nil || ep.TargetRef.Kind != "Pod" {
-		return false
-	}
-	if ep.TargetRef.Namespace != "" && ep.TargetRef.Namespace != namespace {
+	if !member(ep, namespace) {
 		return false
 	}
 	if ep.Conditions.Ready != nil && !*ep.Conditions.Ready {
 		return false
 	}
 	return ep.Conditions.Terminating == nil || !*ep.Conditions.Terminating
+}
+
+// member says whether an endpoint names a Pod of the namespace, ready or not.
+func member(ep discoveryv1.Endpoint, namespace string) bool {
+	if ep.TargetRef == nil || ep.TargetRef.Kind != "Pod" {
+		return false
+	}
+	return ep.TargetRef.Namespace == "" || ep.TargetRef.Namespace == namespace
 }
 
 func sliceTargetPort(s discoveryv1.EndpointSlice, portName string) (int, bool) {
@@ -245,6 +254,33 @@ func sliceTargetPort(s discoveryv1.EndpointSlice, portName string) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// pinned finds the pod the person chose among the pods of the target. It is never replaced: when the pod is gone or
+// stops running, the forward is Lost with the reason, and goes on when the pod comes back. A pod that is not Ready is
+// forwarded to.
+func (r resolver) pinned(ctx context.Context, spec Spec) (pk pick, notReady bool, err error) {
+	reps, err := Replicas(ctx, r.client, spec.Namespace, spec.Target, spec.RemotePort)
+	if err != nil {
+		var bad errUnforwardable
+		if errors.As(err, &bad) {
+			return pick{}, false, err
+		}
+		return pick{}, false, fmt.Errorf("reading the pods of %s: %w", spec.Target, err)
+	}
+	for _, rep := range reps {
+		if rep.Name != spec.Pod {
+			continue
+		}
+		if why := rep.Unforwardable(); why != "" {
+			return pick{}, false, errUnforwardable{why + "; deck does not move to another pod"}
+		}
+		if !rep.PortOK {
+			return pick{}, false, errUnforwardable{fmt.Sprintf("pod %s has no port %q", rep.Name, spec.RemotePort)}
+		}
+		return pick{Pod: rep.Name, Port: rep.Port}, !rep.Ready, nil
+	}
+	return pick{}, false, errUnforwardable{fmt.Sprintf("pod %s is not a pod of %s; deck does not move to another pod", spec.Pod, spec.Target)}
 }
 
 func (r resolver) pod(ctx context.Context, spec Spec, name string) (pick, error) {

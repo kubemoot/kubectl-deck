@@ -146,6 +146,9 @@ type Entry struct {
 	Base string `json:"-"`
 	// Cluster is the identity of the cluster a discovered entry came from.
 	Cluster string `json:"-"`
+	// Pod is the pod of the target this run forwards to, chosen by the person (open --pod or --pick). It is never saved,
+	// and it is not part of the forward's lock or its stable local port.
+	Pod string `json:"-"`
 }
 
 // Override changes a discovered entry, found by its discovered name.

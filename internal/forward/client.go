@@ -92,6 +92,8 @@ type run struct {
 	gen       int
 	podWatch  context.CancelFunc
 	watchWarn string
+	// notReady is true while the chosen pod is Running but not Ready: the forward is Up with that as its reason.
+	notReady bool
 }
 
 func (r *run) Status() Status {
@@ -121,6 +123,8 @@ func (r *run) set(state State, reason string) {
 	r.mu.Lock()
 	if state == Up && r.watchWarn != "" {
 		reason = r.watchWarn
+	} else if state == Up && r.notReady {
+		reason = "pod " + r.current + " is not Ready; forwarding to it as chosen"
 	}
 	s := Status{State: state, Reason: reason, LocalPort: r.local, Pod: r.current}
 	changed := s != r.status
@@ -169,13 +173,13 @@ func (r *run) reconcile() {
 	r.mu.Lock()
 	prefer := r.current
 	r.mu.Unlock()
-	pk, err := r.res.resolve(r.ctx, r.spec, prefer)
+	pk, notReady, err := r.resolveNow(prefer)
 	var bad errUnforwardable
 	switch {
 	case r.ctx.Err() != nil:
 		return
 	case err == nil:
-		r.ensureForward(pk)
+		r.ensureForward(pk, notReady)
 	case errors.Is(err, errNoReadyPod):
 		r.stopForward()
 		r.set(Reconnecting, "waiting for a Ready pod")
@@ -188,9 +192,20 @@ func (r *run) reconcile() {
 	}
 }
 
-func (r *run) ensureForward(pk pick) {
+// resolveNow finds the pod to forward to: the one the person chose, or a Ready one of the target. notReady says the
+// chosen pod is Running but not Ready.
+func (r *run) resolveNow(prefer string) (pk pick, notReady bool, err error) {
+	if r.spec.Pod != "" {
+		return r.res.pinned(r.ctx, r.spec)
+	}
+	pk, err = r.res.resolve(r.ctx, r.spec, prefer)
+	return pk, false, err
+}
+
+func (r *run) ensureForward(pk pick, notReady bool) {
 	r.mu.Lock()
 	same := r.fwdCancel != nil && r.current == pk.Pod && r.currentPrt == pk.Port
+	r.notReady = notReady
 	refused := r.refused != nil && *r.refused == pk
 	r.mu.Unlock()
 	if refused {
