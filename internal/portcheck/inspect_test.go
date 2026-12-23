@@ -146,7 +146,7 @@ func TestInspectHintsAtTheNotFoundPath(t *testing.T) {
 		w.Header().Set(contentTyp, "text/html")
 		w.WriteHeader(http.StatusNotFound)
 	})
-	if r := inspect(t, addr, ""); !r.Open || !strings.Contains(r.Line, "HTTP 404 text/html "+took42+" (check the path)") {
+	if r := inspect(t, addr, ""); !r.Open || r.Line != "HTTP 404 at / "+took42+": the page may be at another path (--path); opening it anyway" {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -283,7 +283,7 @@ func TestInspectNotFoundOnANonPageIsOneClause(t *testing.T) {
 		w.Header().Set(contentTyp, "text/plain")
 		w.WriteHeader(http.StatusNotFound)
 	})
-	want := "HTTP 404 text/plain in 42 ms: not a web page; check the path"
+	want := "HTTP 404 at / in 42 ms: the page may be at another path (--path); opening it anyway"
 	if r := inspect(t, addr, ""); !r.Open || r.Page || r.Line != want {
 		t.Fatalf("%+v", r)
 	}
