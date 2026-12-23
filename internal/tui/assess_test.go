@@ -55,11 +55,11 @@ func TestTheStatusLineShowsWhatAnOpenWaitsFor(t *testing.T) {
 func TestAForwardUpInAnotherTerminalHasItsOwnDotAndWords(t *testing.T) {
 	m := Model{}
 	got := m.forwardDot(menu.StatusElsewhere)
-	if got.glyph != dotElsewhere || got.words != "up in another terminal" {
+	if got.glyph != dotElsewhere || got.words != "up elsewhere: in another terminal" {
 		t.Fatalf("%+v", got)
 	}
 	for _, l := range legend {
-		if l.glyph == dotElsewhere && l.words == menu.StatusElsewhere {
+		if l.glyph == dotElsewhere && strings.HasPrefix(l.words, menu.StatusElsewhere) {
 			return
 		}
 	}

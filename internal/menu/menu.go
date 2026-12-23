@@ -129,7 +129,7 @@ func cleanNames(in []string) []string {
 }
 
 // StatusElsewhere is the state of a forward that is up, started by a deck in another terminal.
-const StatusElsewhere = "up in another terminal"
+const StatusElsewhere = "up elsewhere"
 
 // NoForward says why the forward of a link entry is not there: a plain address has no Service behind it.
 func NoForward(name string) string {
