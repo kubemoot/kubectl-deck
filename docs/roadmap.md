@@ -30,4 +30,4 @@ What comes after 0.1.0, with no dates. An item moves when someone needs it.
 
 - Anything that keeps secrets in the settings file.
 - A component that runs in the cluster.
-- Pod port-forwards and other general cluster browsing. k9s, Headlamp and kubectl cover those, and deck stays a launcher for web dashboards.
+- General cluster browsing. deck forwards to a Service, workload or Pod you name with `kubectl deck open` and opens its web page; listing and inspecting cluster resources stays with k9s, Headlamp and kubectl, and deck stays a launcher for web dashboards.
