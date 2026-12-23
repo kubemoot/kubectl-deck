@@ -450,6 +450,7 @@ func (m Model) detailFields(r menu.Row) []field {
 	return []field{
 		{"kind", strings.TrimSpace(r.Kind + " " + r.Target), ""},
 		{"ports", portsText(r), ""},
+		{"pod", r.Pod, ""},
 		{"busy", r.PortNote, ""},
 		{"opens", r.Opens, r.Address},
 		{"login", r.Login, ""},

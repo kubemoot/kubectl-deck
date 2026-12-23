@@ -354,6 +354,8 @@ func (m Model) refreshed(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.changed()
 	case forwardsMsg:
 		return m.gotForwards(msg), nil
+	case replicaMsg:
+		return msg.apply(m)
 	case commandDoneMsg:
 		m.busy = false
 		m.message = doneText(msg.err)
@@ -535,6 +537,8 @@ func (m Model) dispatchAct(k string) (tea.Model, tea.Cmd) {
 		return m.openSettings()
 	case keyForwards:
 		return m.openForwards()
+	case keyReplica:
+		return m.chooseReplica()
 	case keyContext:
 		return m.chooseContext()
 	case keyDuplicate:
