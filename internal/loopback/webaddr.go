@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -69,6 +70,12 @@ func IsSubdomain(host string) bool {
 	return len(lower) > len(Name)+1 && strings.HasSuffix(lower, "."+Name)
 }
 
+// isForwardHost says the host is one label under localhost, the form a forward's own address takes.
+func isForwardHost(host string) bool {
+	label, ok := strings.CutSuffix(host, "."+Name)
+	return ok && validLabel(label)
+}
+
 // ProbeWebURL is WebURL for a check: the address of a forward as the browser gets it (<label>.localhost) is accepted
 // and returned on plain localhost. It sends nothing.
 func ProbeWebURL(address string) *url.URL {
@@ -79,20 +86,40 @@ func ProbeWebURL(address string) *url.URL {
 	return ProbeURL(clean)
 }
 
-// OwnHost says whether a Host header names this machine's loopback on the port: localhost, 127.0.0.1, [::1] or one
-// label under localhost (the name a forward opens on), each with exactly this port. Anything else is a name some other
-// site could point at the loopback address (DNS rebinding), including a lookalike such as x.localhost.example, a name
-// with several labels, an address in the rest of 127.0.0.0/8, and a host with no port or another one.
-func OwnHost(hostport string, port int) bool {
+// HostOnPort is the host of a Host header that carries exactly this port, lower cased with the brackets of an IPv6
+// address removed; the second result is false for a header with no port, another port or a malformed one. It is the one
+// primitive every Host allowlist is built on.
+func HostOnPort(hostport string, port int) (string, bool) {
 	host, got, err := net.SplitHostPort(hostport)
-	if err != nil || got != strconv.Itoa(port) {
-		return false
+	if err != nil || got != strconv.Itoa(port) || strings.HasPrefix(hostport, "[") != strings.Contains(host, ":") {
+		return "", false
 	}
-	if strings.EqualFold(host, Name) || host == HostV4 || host == HostV6 {
-		return true
+	return strings.ToLower(host), true
+}
+
+// HostIn says whether a Host header names one of the hosts on exactly this port. Anything else is a name some other site
+// could point at the loopback address (DNS rebinding).
+func HostIn(hostport string, port int, hosts ...string) bool {
+	host, ok := HostOnPort(hostport, port)
+	return ok && slices.Contains(hosts, host)
+}
+
+// OwnHost says whether a Host header is one of the names of one forward on the port: localhost, 127.0.0.1, [::1] and,
+// when the label is not empty, <label>.localhost, each with exactly this port. The name of another forward, any other
+// name under localhost and every lookalike such as x.localhost.example is refused.
+func OwnHost(hostport string, port int, label string) bool {
+	hosts := []string{Name, HostV4, HostV6}
+	if label != "" {
+		hosts = append(hosts, strings.ToLower(label)+"."+Name)
 	}
-	label, ok := strings.CutSuffix(strings.ToLower(host), "."+Name)
-	return ok && validLabel(label)
+	return HostIn(hostport, port, hosts...)
+}
+
+// AnyOwnHost says whether a Host is a loopback name of this machine for the port under any forward's label: what a
+// redirect that stays on this listener may name.
+func AnyOwnHost(hostport string, port int) bool {
+	host, ok := HostOnPort(hostport, port)
+	return ok && (host == Name || host == HostV4 || host == HostV6 || isForwardHost(host))
 }
 
 // validLabel says whether s is one DNS label of lower case letters, digits and hyphens, as the label of a forward is.

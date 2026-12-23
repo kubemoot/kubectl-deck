@@ -169,7 +169,7 @@ The same choice from the command line is `kubectl deck open deploy/<name> --pod 
 
 A port-forward needs `create` on `pods/portforward`, and locked-down clusters often grant only `get` on `services/proxy`. When starting a forward is refused as Forbidden, deck asks the cluster whether you may `get` the Service's `services/proxy` (a Pod target, or a workload's chosen pod, `pods/proxy`). When you may, deck serves the page through the Kubernetes API server's proxy instead and prints one note that says so and why. Any other failure, and a review that says no, keeps the message you had before.
 
-You can ask for the proxy yourself, for one run with `kubectl deck open svc/grafana -n monitoring --via proxy`, or for an entry with its `via` field (see [Settings](settings.md)). `--via forward`, the default, never falls back. The page opens at the same stable local port and the same lock as a port-forward, on `http://<name>.localhost:<port>`, and another terminal reuses it as it reuses a forward. The detail pane of the text UI shows `via  service proxy`.
+You can ask for the proxy yourself, for one run with `kubectl deck open svc/grafana -n monitoring --via proxy`, or for an entry with its `via` field (see [Settings](settings.md)). `--via forward` and `via: forward` never fall back: a refused forward is an error. A forward refused as Forbidden now fails at once, with or without the fallback; it used to wait about 2 minutes for the forward to recover before it gave up. The page opens at the same stable local port and the same lock as a port-forward, on `http://<name>.localhost:<port>`, and another terminal reuses it as it reuses a forward. The detail pane of the text UI shows `via  service proxy`.
 
 How the proxy differs from a port-forward:
 

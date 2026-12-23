@@ -47,7 +47,7 @@ func (c *Client) Start(ctx context.Context, spec forward.Spec) (forward.Handle, 
 	if spec.LocalPort != 0 && !loopback.Available(spec.LocalPort) {
 		return nil, portInUse(spec.LocalPort)
 	}
-	rt, err := rest.TransportFor(c.Config)
+	rt, err := transportFor(c.Config)
 	if err != nil {
 		return nil, fmt.Errorf("connecting for the service proxy: %w", err)
 	}
@@ -62,7 +62,16 @@ func (c *Client) Start(ctx context.Context, spec forward.Spec) (forward.Handle, 
 	if err := c.lookAt(ctx, rt, base, up, spec); err != nil {
 		return nil, err
 	}
-	return serve(rt, base, up, spec.LocalPort)
+	return serve(rt, base, up, spec)
+}
+
+// transportFor is the kubeconfig's transport, held to HTTP/1.1: a WebSocket upgrade does not exist in HTTP/2, so a
+// transport that negotiated h2 with a TLS API server would break the pages that use one. The copy leaves the user's
+// kubeconfig as it is.
+func transportFor(c *rest.Config) (http.RoundTripper, error) {
+	cfg := rest.CopyConfig(c)
+	cfg.NextProtos = []string{"http/1.1"}
+	return rest.TransportFor(cfg)
 }
 
 // lookAt asks the proxy once whether the port answers HTTP.
@@ -79,8 +88,8 @@ func portInUse(port int) error {
 }
 
 // serve opens the loopback listeners and the server behind them.
-func serve(rt http.RoundTripper, base *url.URL, up *upstream, port int) (forward.Handle, error) {
-	listeners, err := loopback.ListenBoth(port)
+func serve(rt http.RoundTripper, base *url.URL, up *upstream, spec forward.Spec) (forward.Handle, error) {
+	listeners, err := loopback.ListenBoth(spec.LocalPort)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", forward.ErrPortInUse, err.Error())
 	}
@@ -88,7 +97,7 @@ func serve(rt http.RoundTripper, base *url.URL, up *upstream, port int) (forward
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &handle{up: up, port: got, cancel: cancel, updates: make(chan forward.Status, 1), done: make(chan struct{})}
 	h.srv = &http.Server{
-		Handler:           newServer(got, up, base, rt, h.enter),
+		Handler:           newServer(got, spec.Label, up, base, rt, h.enter),
 		ReadHeaderTimeout: readHeaderTimeout,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}

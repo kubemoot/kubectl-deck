@@ -61,12 +61,14 @@ func TestAPathThatAlreadyCarriesThePrefixIsNotPrefixedTwice(t *testing.T) {
 
 func TestOnlyTheMachinesOwnLoopbackNamesOnThePortAreServed(t *testing.T) {
 	api := newFakeAPI(t, nil)
-	h := startProxy(t, api, svcSpec())
+	spec := svcSpec()
+	spec.Label = "grafana"
+	h := startProxy(t, api, spec)
 	port := strconv.Itoa(h.Status().LocalPort)
 	other := strconv.Itoa(h.Status().LocalPort + 1)
-	refused := []string{
+	refused := []string{"other.localhost:" + port, "Grafana-2.localhost:" + port, "x.localhost:" + port, "grafana.localhost:" + other,
 		"evil.example:" + port, "evil.localhost.attacker.com:" + port, "localhost.attacker.com:" + port,
-		"x.localhost:" + other, "localhost:" + other, "localhost", "x.localhost", "127.0.0.2:" + port,
+		"localhost:" + other, "localhost", "x.localhost", "127.0.0.2:" + port,
 		"a.b.localhost:" + port, "[::ffff:127.0.0.1]:" + port, "0.0.0.0:" + port,
 	}
 	for _, host := range refused {
@@ -77,7 +79,7 @@ func TestOnlyTheMachinesOwnLoopbackNamesOnThePortAreServed(t *testing.T) {
 	if n := len(api.all()); n != 0 {
 		t.Fatalf("a refused request reached the API server: %d", n)
 	}
-	for _, host := range []string{"localhost:" + port, "127.0.0.1:" + port, "[::1]:" + port, "x.localhost:" + port, "Grafana-2.localhost:" + port} {
+	for _, host := range []string{"localhost:" + port, "127.0.0.1:" + port, "[::1]:" + port, "grafana.localhost:" + port, "GRAFANA.localhost:" + port} {
 		if resp, _ := get(t, h, host, "/", nil); resp.StatusCode != http.StatusOK {
 			t.Errorf("Host %q: status %d, want 200", host, resp.StatusCode)
 		}
@@ -240,5 +242,26 @@ func TestStripCredentialsRemovesEveryIdentityHeader(t *testing.T) {
 	stripCredentials(h)
 	if len(h) != 2 || h.Get("Cookie") == "" || h.Get("Accept") == "" {
 		t.Fatalf("%v", h)
+	}
+}
+
+func TestTheGrafanaLoginRedirectStaysOnTheHostTheBrowserUsedAndCookiesStayHostOnly(t *testing.T) {
+	api := newFakeAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		// the application names the loopback host it was told, with the port it saw
+		w.Header().Set("Location", "http://localhost:"+strings.Split(r.Header.Get("X-Test-Port"), ",")[0]+"/login")
+		w.Header().Add("Set-Cookie", "grafana_session=abc; Domain=localhost; Path="+svcPrefix+"/; HttpOnly")
+		w.WriteHeader(http.StatusFound)
+	})
+	spec := svcSpec()
+	spec.Label = "svc-grafana"
+	h := startProxy(t, api, spec)
+	port := strconv.Itoa(h.Status().LocalPort)
+	host := "svc-grafana.localhost:" + port
+	resp, _ := get(t, h, host, "/", http.Header{"X-Test-Port": {port}})
+	if got := resp.Header.Get("Location"); got != "http://"+host+"/login" {
+		t.Fatalf("Location %q", got)
+	}
+	if got := resp.Header.Values("Set-Cookie"); len(got) != 1 || got[0] != "grafana_session=abc; Path=/; HttpOnly" {
+		t.Fatalf("cookies %q", got)
 	}
 }

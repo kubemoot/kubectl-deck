@@ -53,6 +53,9 @@ type Spec struct {
 	RemotePort entry.PortRef
 	// LocalPort is the loopback port to listen on; 0 chooses a free one.
 	LocalPort int
+	// Label is the label of the host the page opens on (<label>.localhost); the service proxy answers only to the names
+	// of this forward. Empty when the page opens on plain localhost.
+	Label string
 	// Pod pins the forward to this pod of the target for the run: the forward goes to it whether or not it is Ready, and
 	// is never moved to another pod. Empty follows the target to a Ready pod.
 	Pod string

@@ -14,6 +14,9 @@ import (
 // response.
 type prefixKey struct{}
 
+// hostKey carries the Host the browser used, to write a redirect back on the same host.
+type hostKey struct{}
+
 // Words the browser is given when deck refuses or cannot serve a request. They name no address, user or token.
 const (
 	refusedHost  = "deck: this address is not one of this machine's own loopback names for this port\n"
@@ -26,7 +29,9 @@ const (
 // server is the handler of the local listener: it checks the Host, then reverse-proxies to the API server as the user.
 type server struct {
 	port int
-	up   *upstream
+	// label is the host label of the forward this server answers for.
+	label string
+	up    *upstream
 	// base is the API server's address; its path, when it has one (a cluster behind a gateway), comes before every
 	// proxied path.
 	base *url.URL
@@ -35,8 +40,8 @@ type server struct {
 	enter func() (leave func(), ok bool)
 }
 
-func newServer(port int, up *upstream, base *url.URL, rt http.RoundTripper, enter func() (func(), bool)) *server {
-	s := &server{port: port, up: up, base: base, enter: enter}
+func newServer(port int, label string, up *upstream, base *url.URL, rt http.RoundTripper, enter func() (func(), bool)) *server {
+	s := &server{port: port, label: label, up: up, base: base, enter: enter}
 	s.rp = &httputil.ReverseProxy{
 		Rewrite:        s.rewrite,
 		Transport:      rt,
@@ -56,7 +61,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer leave()
 	defer guardPanic(w)
-	if !loopback.OwnHost(r.Host, s.port) {
+	if !loopback.OwnHost(r.Host, s.port, s.label) {
 		http.Error(w, refusedHost, http.StatusForbidden)
 		return
 	}
@@ -70,7 +75,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	full := strings.TrimSuffix(s.base.Path, "/") + prefix
-	s.rp.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), prefixKey{}, full)))
+	ctx := context.WithValue(context.WithValue(r.Context(), prefixKey{}, full), hostKey{}, r.Host)
+	s.rp.ServeHTTP(w, r.WithContext(ctx))
 }
 
 // guardPanic turns a panic into a plain 500 without printing its value, which could hold text from a credential path.
@@ -142,8 +148,10 @@ func stripCredentials(h http.Header) {
 // carries the API prefix is written without it. The body is left as it came.
 func (s *server) modify(resp *http.Response) error {
 	prefix, _ := resp.Request.Context().Value(prefixKey{}).(string)
-	rewriteLocation(resp.Header, prefix, s.base.Host)
+	host, _ := resp.Request.Context().Value(hostKey{}).(string)
+	rewriteLocation(resp.Header, locationRule{prefix: prefix, apiHost: s.base.Host, host: host, port: s.port})
 	rewriteCookiePaths(resp.Header, prefix)
+	dropCookieDomains(resp.Header)
 	if resp.StatusCode >= http.StatusBadGateway && resp.StatusCode <= http.StatusGatewayTimeout {
 		s.up.failed()
 	}

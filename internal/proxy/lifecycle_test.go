@@ -3,10 +3,12 @@ package proxy
 import (
 	"bufio"
 	"context"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -90,6 +92,36 @@ func TestAWebSocketUpgradePassesThroughInBothDirections(t *testing.T) {
 	}
 	_ = conn.Close()
 	<-ended
+}
+
+func TestAWebSocketUpgradeWorksAgainstATLSAPIServerThatSpeaksHTTP2(t *testing.T) {
+	ended := make(chan struct{}, 1)
+	srv := httptest.NewUnstartedServer(echoSocket(t, ended))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	api := &fakeAPI{srv: srv}
+	cfg := &rest.Config{Host: srv.URL, TLSClientConfig: rest.TLSClientConfig{CAData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})}}
+	h := startProxyWith(t, cfg, api, svcSpec())
+	conn, br := openSocket(t, h)
+	if _, err := io.WriteString(conn, "ping\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := br.ReadString('\n'); err != nil || got != "echo:ping\n" {
+		t.Fatalf("%q %v", got, err)
+	}
+	_ = conn.Close()
+	<-ended
+}
+
+func TestTheKubeconfigIsLeftAsItWasWhenTheTransportIsHeldToHTTP11(t *testing.T) {
+	cfg := &rest.Config{Host: "https://api.example"}
+	if _, err := transportFor(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.NextProtos) != 0 {
+		t.Fatalf("the caller's config was changed: %v", cfg.NextProtos)
+	}
 }
 
 func TestStopClosesAnOpenWebSocketAndEverythingThePortHeld(t *testing.T) {

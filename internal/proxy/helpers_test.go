@@ -81,14 +81,20 @@ func (f *fakeAPI) only(t *testing.T) seen {
 }
 
 func svcSpec() forward.Spec {
-	return forward.Spec{Namespace: testNS, Target: "svc/grafana", RemotePort: testPort}
+	return forward.Spec{Namespace: testNS, Target: "svc/grafana", RemotePort: testPort, Label: "grafana"}
 }
 
 // startProxy starts a proxy to the fake API server and stops it when the test ends. The first request, the look at the
 // port, is forgotten.
 func startProxy(t *testing.T, api *fakeAPI, spec forward.Spec, objs ...runtime.Object) forward.Handle {
 	t.Helper()
-	c := &Client{Kubernetes: fake.NewSimpleClientset(objs...), Config: &rest.Config{Host: api.srv.URL}}
+	return startProxyWith(t, &rest.Config{Host: api.srv.URL}, api, spec, objs...)
+}
+
+// startProxyWith is startProxy for a kubeconfig of the test's own.
+func startProxyWith(t *testing.T, cfg *rest.Config, api *fakeAPI, spec forward.Spec, objs ...runtime.Object) forward.Handle {
+	t.Helper()
+	c := &Client{Kubernetes: fake.NewSimpleClientset(objs...), Config: cfg}
 	h, err := c.Start(context.Background(), spec)
 	if err != nil {
 		t.Fatal(err)

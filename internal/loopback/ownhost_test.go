@@ -18,10 +18,14 @@ func TestOwnHostAcceptsOnlyLoopbackNamesOnThePort(t *testing.T) {
 		{"127.0.0.1:" + p, true},
 		{"[::1]:" + p, true},
 		{"grafana.localhost:" + p, true},
-		{"Grafana-2.LocalHost:" + p, true},
+		{"GRAFANA.LocalHost:" + p, true},
+		// another forward's name, and any other name under localhost
+		{"other.localhost:" + p, false},
+		{"Grafana-2.LocalHost:" + p, false},
+		{"x.localhost:" + p, false},
 		// another port
 		{"localhost:" + strconv.Itoa(port+1), false},
-		{"x.localhost:1", false},
+		{"grafana.localhost:1", false},
 		{"127.0.0.1:" + strconv.Itoa(port-1), false},
 		// no port at all, or a malformed one
 		{"localhost", false},
@@ -51,21 +55,21 @@ func TestOwnHostAcceptsOnlyLoopbackNamesOnThePort(t *testing.T) {
 		{"localhost@evil.example:" + p, false},
 	}
 	for _, c := range cases {
-		if got := OwnHost(c.host, port); got != c.want {
-			t.Errorf("OwnHost(%q) = %v, want %v", c.host, got, c.want)
+		if got := OwnHost(c.host, port, "grafana"); got != c.want {
+			t.Errorf("OwnHost(%q, grafana) = %v, want %v", c.host, got, c.want)
 		}
 	}
 }
 
-func TestOwnHostRefusesALabelLongerThanADNSLabel(t *testing.T) {
+func TestAnyOwnHostRefusesALabelLongerThanADNSLabel(t *testing.T) {
 	long := make([]byte, 64)
 	for i := range long {
 		long[i] = 'a'
 	}
-	if OwnHost(string(long)+".localhost:80", 80) {
+	if AnyOwnHost(string(long)+".localhost:80", 80) {
 		t.Error("a 64 character label is not a DNS label")
 	}
-	if !OwnHost(string(long[:63])+".localhost:80", 80) {
+	if !AnyOwnHost(string(long[:63])+".localhost:80", 80) {
 		t.Error("a 63 character label is one")
 	}
 }
@@ -123,5 +127,48 @@ func TestListenBothFreesThePortWhenClosed(t *testing.T) {
 func closeAll(ls []net.Listener) {
 	for _, l := range ls {
 		_ = l.Close()
+	}
+}
+
+func TestAForwardWithNoLabelIsServedOnlyOnTheThreeLoopbackNames(t *testing.T) {
+	for host, want := range map[string]bool{"localhost:80": true, "127.0.0.1:80": true, "[::1]:80": true, "x.localhost:80": false} {
+		if got := OwnHost(host, 80, ""); got != want {
+			t.Errorf("%q: %v, want %v", host, got, want)
+		}
+	}
+}
+
+func TestHostInIsTheOnePrimitiveTheGuardsShare(t *testing.T) {
+	cases := []struct {
+		host string
+		want bool
+	}{
+		{"127.0.0.1:8080", true},
+		{"127.0.0.1:08080", false},
+		{"127.0.0.1:8081", false},
+		{"127.0.0.1", false},
+		{"localhost:8080", false},
+		{"[127.0.0.1]:8080", false},
+		{"127.0.0.1.evil.example:8080", false},
+		{"", false},
+	}
+	for _, c := range cases {
+		if got := HostIn(c.host, 8080, HostV4); got != c.want {
+			t.Errorf("HostIn(%q) = %v, want %v", c.host, got, c.want)
+		}
+	}
+	if !HostIn("[::1]:8080", 8080, HostV6) || HostIn("::1:8080", 8080, HostV6) {
+		t.Error("an IPv6 host comes in brackets and only in brackets")
+	}
+}
+
+func TestAnyOwnHostNamesEveryLoopbackNameOfThePortUnderAnyLabel(t *testing.T) {
+	for host, want := range map[string]bool{
+		"localhost:80": true, "127.0.0.1:80": true, "[::1]:80": true, "a.localhost:80": true, "b-2.localhost:80": true,
+		"localhost:81": false, "a.b.localhost:80": false, "evil.example:80": false, "a.localhost.example:80": false, "localhost": false,
+	} {
+		if got := AnyOwnHost(host, 80); got != want {
+			t.Errorf("%q: %v, want %v", host, got, want)
+		}
 	}
 }

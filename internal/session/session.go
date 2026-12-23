@@ -442,7 +442,7 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 		return launch{}, err
 	}
 	h, err := fw.Start(context.WithoutCancel(ctx), forward.Spec{
-		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Pod: e.Pod, Of: e.Of,
+		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Label: e.HostLabel(), Pod: e.Pod, Of: e.Of,
 	})
 	if err != nil {
 		held.Release()
