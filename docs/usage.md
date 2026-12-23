@@ -30,6 +30,7 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `/` | filter the page by name, group or description (fuzzy); Enter keeps the filter, Esc clears it |
 | a hotkey | the letter or digit an entry's `key` names opens that entry |
 | `f` | open the list of every forward that is up, in any terminal (see [Live forwards](#live-forwards)) |
+| `R` | choose the pod the selected forward goes to (see [Choosing the pod of a forward](#choosing-the-pod-of-a-forward)) |
 | `r` | check the links again |
 | `c` | set the login of the selected entry, in the settings page |
 | `s` | open the [settings page](#the-settings-page) in your browser; the menu keeps running |
@@ -73,7 +74,7 @@ it never blocks the menu. There is no polling.
 ### Hotkeys
 
 Give an entry or an override a `key` (one letter or digit) and pressing it opens that entry from anywhere in the menu.
-A key must be unique and may not be one the menu reserves, `f` (the live forwards) among them (the list is in [the settings reference](settings.md#entries)); the
+A key must be unique and may not be one the menu reserves, `f` (the live forwards) and `R` (the pod chooser) among them (the list is in [the settings reference](settings.md#entries)); the
 settings file is refused otherwise, with a message that names the key and what the menu does with it. `?` lists the hotkeys.
 
 ### The screen
@@ -151,6 +152,18 @@ Press `f` to open an overlay of every forward that is up, in any terminal: the e
 | Esc, `f`, `q` | close the overlay |
 
 A deck stops only the forwards it started. For a forward another terminal holds, `s` says who holds it and that it has to be stopped in that terminal. The same list, without the overlay, is `kubectl deck list --forwards` (see [Commands](commands.md#live-forwards)). On the help screen `f` still means request a feature.
+
+### Choosing the pod of a forward
+
+A forward to a Service or a workload goes to one Ready pod. To send it to a particular replica, for example the one that misbehaves, select the forward, which must be up in this terminal, and press `R`. An overlay lists the pods behind that Service or workload, ready or not, with each pod's node, restarts, age and IP, and marks the pod the forward uses now. Up and down move, type `/` to filter, Enter restarts this terminal's forward to the chosen pod on the same local port, and Esc cancels.
+
+- The detail pane shows the pod a running forward uses, on the `pod` line.
+- A pod that is not Ready is listed and marked, and can be chosen: deck forwards to it and the detail pane says it is not Ready. A pod that is not Running cannot be forwarded to, and deck says so.
+- The choice lasts for this run. The local port and the forward's lock stay as they are, and nothing is saved to the settings file. When the chosen pod is deleted, the forward reports that it is gone and does not move to another pod; choose again with `R`.
+- A forward another terminal holds is not changed: `R` says that another terminal holds it. Choose the pod in that terminal, or stop the forward there first.
+- A forward to a `pod/<name>` target has no replicas, so `R` says so.
+
+The same choice from the command line is `kubectl deck open deploy/<name> --pod <pod>` or `--pick` (see [Commands](commands.md#choosing-the-pod)).
 
 ## Open any Service, workload or Pod
 

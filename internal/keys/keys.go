@@ -28,6 +28,7 @@ const (
 	Hidden     = "a"
 	Delete     = "d"
 	Forwards   = "f"
+	Replica    = "R"
 )
 
 // Labels the key lines look up.
@@ -71,6 +72,7 @@ var Table = []Group{
 		{MarkFav, "Set favorite", "make the selected entry the favorite of this page, or clear it when it already is; the page keeps one", MarkFav, false, MarkFav},
 		{Context, "Context", "switch to another kubeconfig context for this run: the pages and entries follow it, the forwards of the old one keep running, and the kubeconfig is not changed", Context, false, Context},
 		{Forwards, "Forwards", "list every forward that is up in any terminal; s stops one this terminal holds, esc closes it", Forwards, false, Forwards},
+		{Replica, "Pod", "choose the pod the selected forward goes to, from the pods of its Service or workload; this run only, on the same local port, and a forward another terminal holds is not changed", Replica, false, Replica},
 		{Settings, "Settings", "open the settings page in your browser", Settings, true, Settings},
 		{Refresh, "Check", "check the links again", Refresh, false, Refresh},
 		{Duplicate, "Duplicate", "copy the selected entry into a new one in the settings page, named \"<name> copy\", with no hotkey", Duplicate, false, Duplicate},
