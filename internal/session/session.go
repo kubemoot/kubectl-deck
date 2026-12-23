@@ -50,8 +50,11 @@ type Session struct {
 	Store     config.Store
 	Discover  func(ctx context.Context, req discovery.Request) discovery.Result
 	Forwarder forward.Forwarder
-	Locks     lock.Store
-	Auth      func(e entry.Entry) auth.Authenticator
+	// Proxy serves a page through the Kubernetes API's service proxy, for an entry that asks for it (via proxy) and as
+	// the fallback when the cluster refuses the port-forward; nil means this session has none.
+	Proxy forward.Forwarder
+	Locks lock.Store
+	Auth  func(e entry.Entry) auth.Authenticator
 	// PortFree says whether a local port can be bound now; nil uses the real check. Tests replace it.
 	PortFree func(port int) bool
 	Browser  Opener
@@ -92,6 +95,7 @@ type Connection struct {
 	Pin       *cluster.Pinned
 	Discover  func(ctx context.Context, req discovery.Request) discovery.Result
 	Forwarder forward.Forwarder
+	Proxy     forward.Forwarder
 	Auth      func(e entry.Entry) auth.Authenticator
 }
 
@@ -99,7 +103,7 @@ type Connection struct {
 func (s *Session) conn() Connection {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Connection{Pin: s.Pin, Discover: s.Discover, Forwarder: s.Forwarder, Auth: s.Auth}
+	return Connection{Pin: s.Pin, Discover: s.Discover, Forwarder: s.Forwarder, Proxy: s.Proxy, Auth: s.Auth}
 }
 
 // Current is the cluster the session is pinned to now.
@@ -146,7 +150,7 @@ func (s *Session) Commit(c *Connection) {
 	if c.Pin == s.Pin {
 		return
 	}
-	s.Pin, s.Discover, s.Forwarder, s.Auth = c.Pin, c.Discover, c.Forwarder, c.Auth
+	s.Pin, s.Discover, s.Forwarder, s.Proxy, s.Auth = c.Pin, c.Discover, c.Forwarder, c.Proxy, c.Auth
 	s.switched = true
 	s.Namespaces = nil // -n named a namespace of the context deck started in
 }
@@ -284,6 +288,9 @@ type Opened struct {
 	NotOpened bool
 	// Address is the address of the forward when NotOpened.
 	Address string
+	// ViaNote says in a plain sentence that the page is served through the service proxy and why, when it is by
+	// fallback (the cluster refused the port-forward) or another terminal's forward was used in place of the way asked.
+	ViaNote string
 }
 
 // dropNoLogin forgets the "no login" line: it is noise when nothing was opened to sign in to.
@@ -333,7 +340,8 @@ func (s *Session) OpenGated(ctx context.Context, e entry.Entry, gate Gate) (Open
 func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, gate Gate) (Opened, error) {
 	key := forwardKey(c.Pin.Identity, e)
 	if st := s.runningFor(key); st != nil {
-		return s.openLink(ctx, c, e, forwardURL(e, st.handle.Status().LocalPort), Opened{Held: true}, gate)
+		now := st.handle.Status()
+		return s.openLink(ctx, c, e, forwardURLVia(e, now.LocalPort, now.Via), Opened{Held: true}, gate)
 	}
 	state, info := s.Locks.Inspect(ctx, key)
 	switch state {
@@ -343,22 +351,22 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 		return Opened{}, errors.New("another deck holds this forward but its port does not answer; it may be starting, try again")
 	}
 	start, want, busy := s.localPortFor(e)
-	port, warn, err := s.startForward(ctx, c, e, key, start)
+	l, err := s.startForward(ctx, c, e, key, start)
 	if err != nil && e.LocalPort == 0 && start != 0 && strings.Contains(err.Error(), forward.ErrPortInUse.Error()) {
 		// the port was free when checked and taken before the bind (another forward of this command, say): take any free one
-		port, warn, err = s.startForward(ctx, c, e, key, 0)
+		l, err = s.startForward(ctx, c, e, key, 0)
 		busy = true
 	}
 	if err != nil {
 		return Opened{}, err
 	}
-	out := Opened{Held: true}
+	out := Opened{Held: true, ViaNote: l.note}
 	if busy {
-		out.PortNote = s.explainBusy(ctx, want, port)
+		out.PortNote = s.explainBusy(ctx, want, l.port)
 		s.setNote(key, out.PortNote)
 	}
-	res, err := s.openLink(ctx, c, e, forwardURL(e, port), out, gate)
-	res.Warning = joinWarning(res.Warning, warn)
+	res, err := s.openLink(ctx, c, e, forwardURLVia(e, l.port, l.via), out, gate)
+	res.Warning = joinWarning(res.Warning, l.warn)
 	return res, err
 }
 
@@ -368,7 +376,7 @@ func (s *Session) reuseForward(ctx context.Context, c Connection, e entry.Entry,
 	if e.Pod != "" {
 		return Opened{}, ErrPodElsewhere
 	}
-	return s.openLink(ctx, c, e, forwardURL(e, info.LocalPort), Opened{Reused: true}, gate)
+	return s.openLink(ctx, c, e, forwardURLVia(e, info.LocalPort, info.Via), Opened{Reused: true, ViaNote: reuseNote(e, info)}, gate)
 }
 
 // joinWarning puts a second warning after the first.
@@ -413,25 +421,37 @@ func (s *Session) runningFor(key lock.Key) *started {
 	return s.running[key.Name()]
 }
 
-// startForward takes the lock, starts the forward and waits until it is up or lost. The warning says the record other
-// terminals read could not be updated: the forward works, but they cannot see it.
-func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry, key lock.Key, port int) (int, string, error) {
+// launch is what starting a forward gave: the port it listens on, the way it reaches the cluster, and what to tell the
+// person.
+type launch struct {
+	port int
+	// via is entry.ViaProxy for a page served through the service proxy, and empty for a port-forward.
+	via string
+	// warn says the record other terminals read could not be updated: the forward works, but they cannot see it.
+	warn string
+	// note says why the page is served through the proxy when the entry did not ask for it.
+	note string
+}
+
+// startOne takes the lock, starts the forward with the forwarder and waits until it is up or lost.
+func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key lock.Key, port int, fw forward.Forwarder, via string) (launch, error) {
 	info := s.record(c, e)
+	info.Via = via
 	held, err := s.Locks.Acquire(key, info)
 	if err != nil {
-		return 0, "", err
+		return launch{}, err
 	}
-	h, err := c.Forwarder.Start(context.WithoutCancel(ctx), forward.Spec{
+	h, err := fw.Start(context.WithoutCancel(ctx), forward.Spec{
 		Namespace: e.Namespace, Target: e.Target, RemotePort: e.RemotePort, LocalPort: port, Pod: e.Pod, Of: e.Of,
 	})
 	if err != nil {
 		held.Release()
-		return 0, "", err
+		return launch{}, err
 	}
 	up, err := awaitUp(ctx, h)
 	if err != nil {
 		stopStarted(&started{handle: h, held: held})
-		return 0, "", err
+		return launch{}, err
 	}
 	info.LocalPort, info.Started = up, time.Now()
 	warn := ""
@@ -445,7 +465,7 @@ func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry,
 	s.running[key.Name()] = &started{handle: h, held: held, cluster: key.Cluster, pod: e.Pod}
 	s.mu.Unlock()
 	safego.Go(func() { s.pump(h) })
-	return up, warn, nil
+	return launch{port: up, via: via, warn: warn}, nil
 }
 
 // stopStarted stops a forward this deck started and releases its lock.
@@ -476,11 +496,12 @@ func awaitUp(ctx context.Context, h forward.Handle) (int, error) {
 	for {
 		select {
 		case st := <-h.Updates():
-			switch st.State {
-			case forward.Up:
+			switch {
+			case st.State == forward.Up:
 				return st.LocalPort, nil
-			case forward.Lost:
-				return 0, fmt.Errorf("cannot forward: %s", st.Reason)
+			case st.State == forward.Lost || st.Denied:
+				// A refusal of the account does not clear by waiting: the session may try the service proxy.
+				return 0, &deniedError{reason: st.Reason, denied: st.Denied}
 			}
 		case <-ctx.Done():
 			return 0, fmt.Errorf("the forward did not come up: %w", ctx.Err())
@@ -552,8 +573,12 @@ func applyGate(ctx context.Context, gate Gate, link string, out *Opened) (string
 // forwardURL is the address of a forwarded entry on the loopback port: <slug>.localhost, so the forward has a cookie
 // jar of its own, or plain localhost for an entry whose application pins its origin to it. The forward itself listens
 // on the loopback addresses either way.
-func forwardURL(e entry.Entry, port int) string {
-	u := url.URL{Scheme: e.RemotePort.Scheme(), Host: loopback.ForwardHost(e.HostLabel(), port)}
+func forwardURL(e entry.Entry, port int) string { return forwardURLVia(e, port, e.Via) }
+
+// forwardURLVia is forwardURL for a forward that reaches the cluster the named way: a page served through the service
+// proxy is plain HTTP on the loopback port whatever the application's own scheme is.
+func forwardURLVia(e entry.Entry, port int, via string) string {
+	u := url.URL{Scheme: entry.SchemeVia(via, e.RemotePort), Host: loopback.ForwardHost(e.HostLabel(), port)}
 	if e.Path != "" {
 		u.Path = e.Path
 	}

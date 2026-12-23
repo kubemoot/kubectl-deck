@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -44,14 +45,29 @@ func printTable(w io.Writer, rows []listRow, wide, headers, glyphs bool) error {
 	if wide {
 		cols = listWideColumns
 	}
+	// The VIA column appears only when an entry says how its page is reached, so a list of entries that say nothing is
+	// laid out as it always was.
+	via := wide && anyVia(rows)
+	if via {
+		cols = append(slices.Clone(cols), "VIA")
+	}
 	var table [][]string
 	if headers {
 		table = append(table, cols)
 	}
 	for _, r := range rows {
-		table = append(table, listCells(r, wide, glyphs))
+		cells := listCells(r, wide, glyphs)
+		if via {
+			cells = append(cells, cell(r.Via))
+		}
+		table = append(table, cells)
 	}
 	return alignTable(w, table)
+}
+
+// anyVia says whether a row names the way its page is reached.
+func anyVia(rows []listRow) bool {
+	return slices.ContainsFunc(rows, func(r listRow) bool { return r.Via != "" })
 }
 
 func listCells(r listRow, wide, glyphs bool) []string {

@@ -451,6 +451,7 @@ func (m Model) detailFields(r menu.Row) []field {
 		{"kind", strings.TrimSpace(r.Kind + " " + r.Target), ""},
 		{"ports", portsText(r), ""},
 		{"pod", r.Pod, ""},
+		{"via", viaWords(r.Via), ""},
 		{"busy", r.PortNote, ""},
 		{"opens", r.Opens, r.Address},
 		{"login", r.Login, ""},
@@ -459,6 +460,18 @@ func (m Model) detailFields(r menu.Row) []field {
 		{"last", joinNonEmpty(r.Reason, r.Disabled, r.Refused), ""},
 		{"check", checkText(r.Check), ""},
 	}
+}
+
+// viaWords names the way a page is reached, for the detail pane: only an entry that sets one, or a forward that fell back
+// to the proxy, has one.
+func viaWords(via string) string {
+	switch via {
+	case "proxy":
+		return "service proxy"
+	case "forward":
+		return "port-forward"
+	}
+	return ""
 }
 
 func portsText(r menu.Row) string {

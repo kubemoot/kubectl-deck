@@ -248,9 +248,15 @@ func noLoginText(e entry.Entry) string {
 
 // describeOpen is the status line for an opened entry; it holds no credential.
 func describeOpen(r session.Opened) string {
-	switch {
-	case r.URL == "":
+	if r.URL == "" {
 		return ""
+	}
+	return joinSemi(describeOpened(r), r.ViaNote)
+}
+
+// describeOpened is the status line for an opened address, before the note about how the page is reached.
+func describeOpened(r session.Opened) string {
+	switch {
 	case r.PageNote != "":
 		return joinSemi(joinSemi(r.PageNote+" ("+r.URL+")", r.PortNote), r.Hint)
 	case r.Reused:

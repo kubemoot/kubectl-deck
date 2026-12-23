@@ -68,6 +68,7 @@
 <label>Local port <input type="number" name="localPort" id="f-localPort"{{if .LocalPort}} value="{{.LocalPort}}"{{end}}></label>
 <label>Path <input type="text" name="path" id="f-path" value="{{.Path}}"></label>
 <label>Opens on <select name="host" id="f-host" aria-describedby="hint-host">{{range .HostChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{if .Value}}{{template "hostLabel" .Value}}{{else}}As it is now{{end}}</option>{{end}}</select></label><small class="hint" id="hint-host">Plain localhost is for an application that pins its origin to it</small>
+<label>Reaches the page through <select name="via" id="f-via" aria-describedby="hint-via">{{range .ViaChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{if .Value}}{{template "viaLabel" .Value}}{{else}}As it is now{{end}}</option>{{end}}</select></label><small class="hint" id="hint-via">The service proxy needs get on services/proxy instead of create on pods/portforward, and carries only HTTP and HTTPS ports</small>
 <label>Hotkey (one letter or digit) <input type="text" name="key" value="{{.Hotkey}}" maxlength="1"></label>
 {{template "showInFields" .ShowIn}}
 {{template "credFields" .Cred}}

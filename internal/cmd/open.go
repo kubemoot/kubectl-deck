@@ -39,6 +39,12 @@ with what it answered and asks for --port. A Pod or workload that declares no po
 the forwarded port before it opens the browser, prints what it is and how fast it answered, and does not open a port
 that is not a web page (a database, gRPC): it keeps the forward and prints where it answers.
 
+--via proxy serves the page through the Kubernetes API server's service proxy (the pod proxy for a pod, and for a
+workload through one Ready pod) instead of a port-forward. It needs get on services/proxy (pods/proxy) and not create on
+pods/portforward, so it works where the cluster grants only that; it carries only HTTP and HTTPS ports. Without --via deck
+forwards, and when the cluster refuses the forward as Forbidden it uses the proxy if a SelfSubjectAccessReview says the
+account may, and says so. --via forward never falls back.
+
 --pod <name> forwards to that pod of the Service or workload (a pod that is not Ready is allowed, with a warning; one
 that is not Running or not of the object is refused). --pick lists the pods (name, ready, node, restarts, age, IP) and
 asks for a number when standard input is a terminal; otherwise it prints the list and exits with an error asking for
@@ -62,6 +68,7 @@ context's namespace, else default; --page limits the name to that page's entries
   kubectl deck open pod/mypod --port http --path /admin
   kubectl deck open deploy/myapp -n foo --pod myapp-6d9f7c-x2k4p
   kubectl deck open deploy/myapp -n foo --pick
+  kubectl deck open svc/grafana -n monitoring --via proxy
   kubectl deck open -n bar foo`,
 		Args: openArgs,
 		ValidArgsFunction: func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
@@ -69,6 +76,9 @@ context's namespace, else default; --page limits the name to that page's entries
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.checkPodFlags(); err != nil {
+				return err
+			}
+			if err := a.checkVia(); err != nil {
 				return err
 			}
 			if a.favorite {
@@ -82,6 +92,7 @@ context's namespace, else default; --page limits the name to that page's entries
 	cmd.Flags().StringVar(&a.resPort, "port", "", "the port to forward to, a number or a name (kind/name or a Service name; a listed Service opens as its entry and ignores it, an entry name refuses it)")
 	cmd.Flags().StringVar(&a.pod, "pod", "", "forward to this pod of the Service or workload (it must belong to it and be Running; one that is not Ready is allowed, with a warning)")
 	cmd.Flags().BoolVar(&a.pick, "pick", false, "list the pods of the Service or workload and choose one by number (needs a terminal; otherwise the list is printed and --pod is asked for)")
+	cmd.Flags().StringVar(&a.via, "via", "", viaUsage)
 	cmd.Flags().StringVar(&a.resPath, "path", "", "the path to open, starting with / (default /); same scope as --port")
 	return cmd
 }
@@ -174,7 +185,10 @@ func (a *app) openTarget(ctx context.Context, cmd *cobra.Command, s *session.Ses
 	if err != nil {
 		return openPlan{}, err
 	}
-	return plan, a.applyReplica(ctx, cmd, s, &plan)
+	if err := a.applyReplica(ctx, cmd, s, &plan); err != nil {
+		return plan, err
+	}
+	return plan, a.applyVia(&plan)
 }
 
 // targetPlan is the plan for the entry or resource the argument names, before a chosen pod is applied.
@@ -205,6 +219,9 @@ func (a *app) probeGate(declared string, e entry.Entry) session.Gate {
 	}
 	return func(ctx context.Context, link string) session.Verdict {
 		r := a.inspect(ctx, link, declared)
+		if a.via == entry.ViaProxy {
+			r = throughProxy(r)
+		}
 		return session.Verdict{Open: r.Open, Link: r.Address, Report: r.Line}
 	}
 }
@@ -233,6 +250,9 @@ func reportOpen(w interface{ Write([]byte) (int, error) }, res session.Opened) {
 	}
 	if res.PortNote != "" {
 		_, _ = fmt.Fprintln(w, res.PortNote)
+	}
+	if res.ViaNote != "" {
+		_, _ = fmt.Fprintln(w, "note: "+res.ViaNote)
 	}
 	if res.PageNote != "" {
 		_, _ = fmt.Fprintln(w, res.PageNote)

@@ -40,6 +40,9 @@ type Row struct {
 	RemotePort string `json:"remotePort,omitempty"`
 	// LocalPort is the port of a running forward.
 	LocalPort int `json:"localPort,omitempty"`
+	// Via is how the page is reached when the entry sets it, or when a running forward fell back to it: "forward" or
+	// "proxy".
+	Via string `json:"via,omitempty"`
 	// Pod is the pod a running forward goes to; it is not part of the command output.
 	Pod string `json:"-"`
 	// PortNote says why a running forward is not on its usual local port, and what holds that port; it is not part of the
@@ -91,12 +94,20 @@ func NewRow(e entry.Entry, st forward.Status) Row {
 	r.LocalPort = st.LocalPort
 	r.PortNote = sanitize.Line(st.Note)
 	r.Pod = sanitize.Line(st.Pod)
-	r.Address = sanitize.Line(addressOf(e, st.LocalPort))
+	r.Via = sanitize.Line(firstOf(st.Via, e.Via))
+	r.Address = sanitize.Line(addressOf(e, st.LocalPort, st.Via))
 	if st.State != "" {
 		r.Status = sanitize.Line(string(st.State))
 		r.Reason = sanitize.Line(st.Reason)
 	}
 	return r
+}
+
+func firstOf(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 // cleanNames makes the names safe to print.
@@ -200,12 +211,12 @@ func hostName(e entry.Entry) string {
 
 // addressOf is the full address of the entry: a link's own, a running forward's loopback address with its scheme, and
 // "" when there is none yet.
-func addressOf(e entry.Entry, localPort int) string {
+func addressOf(e entry.Entry, localPort int, via string) string {
 	switch {
 	case e.Kind == entry.KindURL:
 		return e.URL
 	case e.Kind == entry.KindForward && localPort > 0:
-		return e.RemotePort.Scheme() + "://" + loopback.ForwardHost(e.HostLabel(), localPort) + e.Path
+		return entry.SchemeVia(firstOf(via, e.Via), e.RemotePort) + "://" + loopback.ForwardHost(e.HostLabel(), localPort) + e.Path
 	}
 	return ""
 }
