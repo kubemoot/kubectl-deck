@@ -75,19 +75,11 @@ type State struct {
 	EventsDenied, EventsFailed bool
 }
 
-// Read gathers the state of the pods behind the source. The pod set comes from forward.Replicas, so the pods are the
-// ones a forward would choose among. now dates the ages.
+// Read gathers the state of the pods behind the source. The pod set comes from forward, so the pods are the ones a forward
+// would choose among, and each pod is the object that list read: nothing is read twice. now dates the ages.
 func Read(ctx context.Context, c kubernetes.Interface, src Source, now time.Time) (State, error) {
 	st := State{}
-	if ref, err := entry.ParseRef(src.target()); err == nil && ref.Kind == entry.ResService {
-		st.Service = true
-		ep, err := forward.ServiceEndpoints(ctx, c, src.Namespace, ref.Name, src.Remote)
-		if err != nil {
-			return State{}, err
-		}
-		st.Endpoints = ep
-	}
-	reps, err := replicasOf(ctx, c, src)
+	reps, err := st.collect(ctx, c, src)
 	if err != nil {
 		return State{}, err
 	}
@@ -99,36 +91,42 @@ func Read(ctx context.Context, c kubernetes.Interface, src Source, now time.Time
 	}
 	// Pods that are not ready come first: they are the ones a person looks for.
 	sort.SliceStable(reps, func(i, j int) bool { return !reps[i].Ready && reps[j].Ready })
-	st.fillPods(ctx, c, src.Namespace, reps, now)
-	st.fillEvents(ctx, c, src.Namespace, reps, now)
+	shown := reps[:min(len(reps), MaxPods)]
+	st.fillPods(shown, now)
+	st.fillEvents(ctx, c, src.Namespace, shown, now)
 	return st, nil
 }
 
-// replicasOf lists the pods behind the source: a pod target is its own single replica.
-func replicasOf(ctx context.Context, c kubernetes.Interface, src Source) ([]forward.Replica, error) {
-	if forward.IsPodTarget(src.target()) {
-		ref, _ := entry.ParseRef(src.target())
+// collect lists the pods behind the source, and for a Service counts its endpoints from the same read.
+func (st *State) collect(ctx context.Context, c kubernetes.Interface, src Source) ([]forward.Replica, error) {
+	ref, err := entry.ParseRef(src.target())
+	switch {
+	case err == nil && ref.Kind == entry.ResService:
+		st.Service = true
+		counts, reps, err := forward.ServiceState(ctx, c, src.Namespace, ref.Name, src.Remote)
+		st.Endpoints = counts
+		return reps, err
+	case err == nil && ref.Kind == entry.ResPod:
 		p, err := c.CoreV1().Pods(src.Namespace).Get(ctx, ref.Name, metav1.GetOptions{})
 		if err != nil {
 			return nil, err
 		}
-		return []forward.Replica{{Name: p.Name, Ready: forward.PodReady(p), Phase: string(p.Status.Phase)}}, nil
+		return []forward.Replica{forward.ReplicaOfPod(p, src.Remote)}, nil
 	}
 	return forward.Replicas(ctx, c, src.Namespace, src.Target, src.Of, src.Remote)
 }
 
-func (st *State) fillPods(ctx context.Context, c kubernetes.Interface, namespace string, reps []forward.Replica, now time.Time) {
+// fillPods reads the pods listed already: their status, and the probes of the first one's serving container.
+func (st *State) fillPods(shown []forward.Replica, now time.Time) {
 	st.Startup, st.Readiness, st.Liveness = none, none, none
-	shown := reps[:min(len(reps), MaxPods)]
 	probesRead := false
 	for _, r := range shown {
-		p, err := c.CoreV1().Pods(namespace).Get(ctx, r.Name, metav1.GetOptions{})
-		if err != nil {
+		if r.Pod == nil {
 			st.Pods = append(st.Pods, Pod{Name: sanitize.Line(r.Name), Ready: r.Ready, Restarts: r.Restarts})
 			continue
 		}
-		container := servingContainer(p, r.Port, r.PortOK)
-		st.Pods = append(st.Pods, podOf(p, container, now))
+		container := servingContainer(r.Pod, r.Port, r.PortOK)
+		st.Pods = append(st.Pods, podOf(r.Pod, container, now))
 		if !probesRead {
 			probesRead = true
 			st.Container = sanitize.Line(container.Name)

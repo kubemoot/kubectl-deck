@@ -18,6 +18,9 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
 
+// ReasonNoReadyPod is the reason of a forward that waits because its target has no Ready pod yet.
+const ReasonNoReadyPod = "waiting for a Ready pod"
+
 // DefaultRetryDelay paces a retry after a failure: a forward that ended with an error, or a watch
 // that could not open. It is a pause between attempts after something failed, never the way deck
 // waits for a normal change; those arrive as watch events.
@@ -185,7 +188,7 @@ func (r *run) reconcile() {
 		r.ensureForward(pk, notReady)
 	case errors.Is(err, errNoReadyPod):
 		r.stopForward()
-		r.set(Reconnecting, "waiting for a Ready pod")
+		r.set(Reconnecting, ReasonNoReadyPod)
 	case errors.As(err, &bad):
 		r.stopForward()
 		r.deny(bad.denied)

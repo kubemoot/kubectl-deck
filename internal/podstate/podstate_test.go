@@ -330,3 +330,65 @@ func TestAWorkloadWithNoPodsSaysNoPodBelongsToIt(t *testing.T) {
 		t.Fatalf("%q %v", st.Summary(), err)
 	}
 }
+
+func TestAServiceIsReadOnceAndItsPodsAreNotReadAgain(t *testing.T) {
+	cs := fake.NewSimpleClientset(webService(), webSlice(map[string]bool{podOne: true, podTwo: false}), webPod(podOne, true), webPod(podTwo, false))
+	readSvc(t, cs)
+	reads := map[string]int{}
+	for _, a := range cs.Actions() {
+		reads[a.GetVerb()+" "+a.GetResource().Resource]++
+	}
+	want := map[string]int{"get services": 1, "list endpointslices": 1, "list pods": 1}
+	for k, n := range want {
+		if reads[k] != n {
+			t.Errorf("%s: %d reads, want %d (%v)", k, reads[k], n, reads)
+		}
+	}
+	if reads["get pods"] != 0 {
+		t.Errorf("a pod already listed is not read again: %v", reads)
+	}
+}
+
+func TestEventsAreListedPerShownPodByNameWithALimit(t *testing.T) {
+	cs := fake.NewSimpleClientset(webService(), webSlice(map[string]bool{podOne: false, podTwo: false}), webPod(podOne, false), webPod(podTwo, false),
+		unhealthy(podTwo, "newer", epoch.Add(-time.Minute)), unhealthy(podOne, "older", epoch.Add(-time.Hour)))
+	var selectors []string
+	cs.PrependReactor("list", "events", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		restrict := a.(k8stesting.ListAction).GetListRestrictions()
+		selectors = append(selectors, restrict.Fields.String())
+		return false, nil, nil
+	})
+	st := readSvc(t, cs)
+	if len(selectors) != 2 || !strings.Contains(selectors[0], "involvedObject.name="+podOne) || !strings.Contains(selectors[1], "involvedObject.name="+podTwo) {
+		t.Fatalf("%q", selectors)
+	}
+	if st.Event == nil || st.Event.Pod != podTwo {
+		t.Fatalf("the newest of the pods wins: %+v", st.Event)
+	}
+	var limit int64
+	for _, a := range cs.Actions() {
+		if l, ok := a.(k8stesting.ListActionImpl); ok && l.GetResource().Resource == "events" {
+			limit = l.ListOptions.Limit
+		}
+	}
+	if limit != maxEvents {
+		t.Fatalf("limit %d", limit)
+	}
+}
+
+func TestAPodTargetChoosesTheContainerThatExposesTheRemotePort(t *testing.T) {
+	p := webPod(podOne, true)
+	p.Spec.Containers = []corev1.Container{
+		{Name: "metrics", Ports: []corev1.ContainerPort{{Name: "m", ContainerPort: 9090}},
+			ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(9090)}}}},
+		p.Spec.Containers[1],
+	}
+	st, err := Read(context.Background(), fake.NewSimpleClientset(p), Source{Namespace: nsApps, Target: "pod/" + podOne, Remote: "8080"}, epoch)
+	if err != nil || st.Container != "app" || st.Readiness != "GET /healthz :8080 every 10s" {
+		t.Fatalf("%+v %v", st, err)
+	}
+	st, err = Read(context.Background(), fake.NewSimpleClientset(p), Source{Namespace: nsApps, Target: "pod/" + podOne, Remote: "m"}, epoch)
+	if err != nil || st.Container != "metrics" {
+		t.Fatalf("a named port finds its container too: %+v %v", st, err)
+	}
+}
