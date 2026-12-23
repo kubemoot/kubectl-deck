@@ -60,7 +60,7 @@ context once when it starts and never follows a later "kubectl config use-contex
 	root.SetErr(sanitize.NewWriter(streams.Err))
 	a.addFlags(root.PersistentFlags())
 	root.SetHelpTemplate(root.HelpTemplate() + "\n" + version.HelpFooter() + "\n")
-	root.AddCommand(a.listCmd(), a.openCmd(), versionCmd(), completionCmd(root), a.clearCmd(), a.settingsCmd(), a.annotateCmd())
+	root.AddCommand(a.listCmd(), a.openCmd(), versionCmd(), completionCmd(root), a.clearCmd(), a.settingsCmd(), a.annotateCmd(), a.stopCmd())
 	return root
 }
 
@@ -69,7 +69,13 @@ func Execute() int {
 	silenceKlog()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	root := NewRoot(Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
+	// A second channel for the termination signal, so a deck that was told to end can say so.
+	term := make(chan os.Signal, 1)
+	signal.Notify(term, syscall.SIGTERM)
+	defer signal.Stop(term)
+	a := newApp()
+	a.terminated = func() bool { return len(term) > 0 }
+	root := newRoot(a, Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
 	if err := root.ExecuteContext(ctx); err != nil {
 		errOut := sanitize.NewWriter(os.Stderr)
 		_, _ = errOut.Write([]byte("kubectl-deck: " + err.Error() + "\n"))

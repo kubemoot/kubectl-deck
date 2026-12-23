@@ -111,7 +111,7 @@ func (m Model) clickRow(pos int) (tea.Model, tea.Cmd) {
 
 // forwardsWheel scrolls the forwards panel by the wheel; nothing under the panel answers the mouse.
 func (m Model) forwardsWheel(msg tea.MouseMsg, at tea.Mouse) (tea.Model, tea.Cmd) {
-	if _, ok := msg.(tea.MouseWheelMsg); !ok || m.busy {
+	if _, ok := msg.(tea.MouseWheelMsg); !ok || m.busy || m.forwards.confirm != nil {
 		return m, nil
 	}
 	v := *m.forwards

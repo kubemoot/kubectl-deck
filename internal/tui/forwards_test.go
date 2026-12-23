@@ -278,3 +278,80 @@ func TestASecondSWhileAStopIsInFlightIsIgnored(t *testing.T) {
 		t.Error("once the list arrives a stop can be asked for again")
 	}
 }
+
+// otherCtl also stops the forwards of other decks.
+type otherCtl struct {
+	*fwdCtl
+	others   []string
+	otherErr error
+}
+
+func (c *otherCtl) StopOtherForward(_ context.Context, id string) (string, error) {
+	if c.otherErr != nil {
+		return "", c.otherErr
+	}
+	c.others = append(c.others, id)
+	return "stopped the other one", nil
+}
+
+func otherModel(t *testing.T) (Model, *otherCtl) {
+	t.Helper()
+	_, f := forwardsModel(t)
+	f.list.Up[1].PID = 4312
+	f.list.Up = append(f.list.Up, ForwardLine{Entry: "Loki", Target: "mon/svc/loki", Holder: "another deck", PID: 4312, ID: "cc", Started: started})
+	c := &otherCtl{fwdCtl: f}
+	return sized(New(context.Background(), c).WithOptions(Options{Banner: false}), 130, 40), c
+}
+
+func TestSOnAnotherDecksForwardAsksAndYStopsIt(t *testing.T) {
+	m, c := otherModel(t)
+	m = pressAll(m, "f", "j", "s")
+	out := flat(viewText(m))
+	if !strings.Contains(out, "Stop the forward to gitops/svc/argocd held by another terminal (pid 4312)? y/n") || !strings.Contains(out, "(1 listed here)") {
+		t.Fatalf("no question:\n%s", out)
+	}
+	if len(c.others) != 0 {
+		t.Fatal("stopped before the answer")
+	}
+	m = pressAll(m, "y")
+	if len(c.others) != 1 || c.others[0] != "bb" || len(c.stopped) != 0 {
+		t.Fatalf("%v %v", c.others, c.stopped)
+	}
+	if out := viewText(m); !strings.Contains(out, "stopped the other one") || strings.Contains(out, "y/n") {
+		t.Errorf("\n%s", out)
+	}
+}
+
+func TestAnyOtherKeyCancelsTheStopOfAnotherDecksForward(t *testing.T) {
+	for _, k := range []string{"n", "esc", "q", "s", "j"} {
+		m, c := otherModel(t)
+		m = pressAll(m, "f", "j", "s", k)
+		if len(c.others) != 0 || m.forwards == nil || m.forwards.confirm != nil || m.forwards.cursor != 1 {
+			t.Errorf("%s: %v", k, c.others)
+		}
+		if !strings.Contains(viewText(m), "nothing was stopped") {
+			t.Errorf("%s: not said", k)
+		}
+	}
+	m, c := otherModel(t)
+	m = pressAll(m, "f", "j", "s", "ctrl+c")
+	if !m.quitting || len(c.others) != 0 {
+		t.Error("ctrl+c quits and stops nothing")
+	}
+}
+
+func TestAStopOfAnotherDecksForwardThatFailsIsTold(t *testing.T) {
+	m, c := otherModel(t)
+	c.otherErr = errors.New("not stopped: it does not listen")
+	m = pressAll(m, "f", "j", "s", "y")
+	if out := viewText(m); !strings.Contains(out, "error: not stopped: it does not listen") {
+		t.Errorf("\n%s", out)
+	}
+}
+
+func TestTheQuestionNamesADeckOfThisTerminal(t *testing.T) {
+	q := stopQuestion(ForwardLine{Target: "a/b", Holder: "this terminal", PID: 7, ID: "x"}, nil)
+	if q != "Stop the forward to a/b held by another deck in this terminal (pid 7)? y/n" {
+		t.Error(q)
+	}
+}

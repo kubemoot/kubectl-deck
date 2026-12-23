@@ -26,6 +26,9 @@ const DefaultTimeout = 60 * time.Second
 // ErrNoProgram is returned for an empty argument array.
 var ErrNoProgram = errors.New("no program given")
 
+// ErrNotFound is matched by the error of a program that is not on PATH.
+var ErrNotFound = errors.New("program not found on PATH")
+
 // Runner starts a program and returns what it wrote to standard output. Its error never carries
 // the program's output or arguments, which can hold a credential.
 type Runner interface {
@@ -137,6 +140,14 @@ func Start(ctx context.Context, argv []string) error {
 	return nil
 }
 
+// missingError names a program that is not on PATH.
+type missingError struct{ name string }
+
+func (e missingError) Error() string { return e.name + " was not found on PATH" }
+
+// Is matches ErrNotFound.
+func (e missingError) Is(target error) bool { return target == ErrNotFound }
+
 // describe names the program (its base name only) and the failure, never its output.
 func describe(ctx context.Context, program string, err error) error {
 	name := sanitize.Clean(filepath.Base(program))
@@ -147,7 +158,7 @@ func describe(ctx context.Context, program string, err error) error {
 	case errors.As(err, &exit):
 		return fmt.Errorf("%s exited with status %d", name, exit.ExitCode())
 	case errors.Is(err, exec.ErrNotFound):
-		return fmt.Errorf("%s was not found on PATH", name)
+		return missingError{name}
 	default:
 		cause := errors.Unwrap(err)
 		if cause == nil {

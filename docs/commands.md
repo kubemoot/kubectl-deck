@@ -105,7 +105,7 @@ The columns are ENTRY, TARGET (`namespace/target`, the target as you wrote it, s
 | `terminal` | what the deck recorded about its terminal |
 | `started` | when it came up, as UTC in RFC 3339 |
 
-The terminal is a display hint taken from environment variables (a tmux pane, a screen or Windows Terminal session) or the terminal device, not a security boundary, and the records are files any process running as you can write: deck validates them and ignores one that is not a small regular file with a usable port. deck stops only forwards it started itself, in its own process (`s` in the text UI), and never signals another process; a forward held by another deck is only listed.
+The terminal is a display hint taken from environment variables (a tmux pane, a screen or Windows Terminal session) or the terminal device, not a security boundary, and the records are files any process running as you can write: deck validates them and ignores one that is not a small regular file with a usable port. To stop one, `s` in the text UI or [`kubectl deck stop`](#kubectl-deck-stop-entry--kindname), for this terminal or another.
 
 A record whose deck is gone, and a forward that is held but does not answer, are never listed as up. The count of stale records goes to standard error, as does `no forward is up` when the list is empty (the JSON is then `[]`).
 
@@ -273,6 +273,40 @@ An entry from the menu is not looked at: this check belongs to `kind/name`.
 When two entries share a name in different namespaces, no entry keeps the plain name: the menu shows each as
 `name (namespace)`. `open grafana` then refuses the ambiguous name and lists the qualified ones; pass `-n monitoring`
 or the qualified form `"grafana (monitoring)"`.
+
+## `kubectl deck stop <entry | kind/name>`
+
+Stops live forwards, whether this terminal or another holds them.
+
+```bash
+kubectl deck stop Grafana               # the forward of an entry
+kubectl deck stop svc/grafana -n mon    # by target: svc/, deploy/, rs/, sts/, ds/ or pod/
+kubectl deck stop -n mon Grafana --yes  # no question, for scripts
+kubectl deck stop --all                 # every forward that is up
+```
+
+The name is matched against the forwards that are up: an entry's name (exactly, then without regard to case), else the
+target. `-n` keeps one namespace, and a name that matches forwards in several namespaces is refused until you give it.
+`--context` keeps one context. `--all` takes no name. Nothing is read from or written to the cluster.
+
+| Flag | Meaning |
+|------|---------|
+| `--all` | stop every forward that is up |
+| `--yes` | do not ask |
+
+On a terminal the command lists what it is about to stop and asks `y/N`. With no terminal it refuses without `--yes`.
+
+A forward is held by a deck process, and stopping it asks that process to end: it gets SIGTERM, stops **every** forward
+it holds, removes their records and exits, and says in its terminal that it was told to stop. The question lists those
+other forwards. On Windows the process is ended (there is no polite signal for another console), and the command removes
+the record.
+
+Before it signals, deck checks that the recorded process is alive, is kubectl-deck (its executable or command line, or
+its image name on Windows) and listens on the recorded port. A record whose lock is free, whose process is gone or whose
+process id now belongs to another program is stale: deck removes it, says so and signals nothing. A process that cannot
+be checked, or that holds the record but does not listen (a forward that is starting or reconnecting), is left alone and
+its record kept. The command then waits until the record and the listener are gone, and says when they are not after 10
+seconds. It exits non-zero when a forward is not stopped.
 
 ## `kubectl deck annotate <svc/name>`
 

@@ -28,12 +28,7 @@ type ProcFS struct {
 
 // Find returns the own process that listens on the port.
 func (p ProcFS) Find(_ context.Context, port int) (Process, bool) {
-	inodes := map[string]bool{}
-	for _, table := range []string{procTCP, procTCP6} {
-		for _, in := range listenInodes(filepath.Join(p.Root, table), port) {
-			inodes[in] = true
-		}
-	}
+	inodes := p.listening(port)
 	if len(inodes) == 0 {
 		return Process{}, false
 	}

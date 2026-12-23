@@ -130,7 +130,7 @@ func (a *app) openLooked(ctx context.Context, cmd *cobra.Command, s *session.Ses
 	}
 	reportOpen(errOut, res)
 	if res.Held {
-		return holdForward(ctx, cmd, s, pick.e, false)
+		return a.holdOpen(ctx, cmd, s, pick.e, false)
 	}
 	return nil
 }
