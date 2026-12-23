@@ -45,6 +45,14 @@ func (b *Book) Reset() {
 	b.gen++
 }
 
+// Unread are the kinds the run could not read while it looked for the routes of the query's Service.
+func (b *Book) Unread(q Query) []Unread {
+	b.mu.Lock()
+	finder := b.finder
+	b.mu.Unlock()
+	return finder.Unread(q)
+}
+
 // Lookup is what the run has found for the key so far: the routes, each with its result when it is in.
 func (b *Book) Lookup(key string) (Found, bool) {
 	b.mu.Lock()

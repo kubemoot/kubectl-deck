@@ -26,21 +26,24 @@ const (
 
 // A source of routes: the resource to list, and how one object of it makes a route to a Service.
 type source struct {
+	kind  Kind
 	gvr   schema.GroupVersionResource
 	build func(*unstructured.Unstructured, Query) (Route, bool)
 }
 
 var sources = []source{
-	{schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}, httpRouteFor},
-	{schema.GroupVersionResource{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}, ingressFor},
-	{schema.GroupVersionResource{Group: "networking.istio.io", Version: "v1", Resource: "virtualservices"}, virtualServiceFor},
-	{schema.GroupVersionResource{Group: "networking.istio.io", Version: "v1beta1", Resource: "virtualservices"}, virtualServiceFor},
+	{KindHTTPRoute, schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}, httpRouteFor},
+	{KindIngress, schema.GroupVersionResource{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}, ingressFor},
+	{KindVirtualService, schema.GroupVersionResource{Group: "networking.istio.io", Version: "v1", Resource: "virtualservices"}, virtualServiceFor},
+	{KindVirtualService, schema.GroupVersionResource{Group: "networking.istio.io", Version: "v1beta1", Resource: "virtualservices"}, virtualServiceFor},
 }
 
 // listing is one list call, made once for the run.
 type listing struct {
-	once   sync.Once
-	items  []unstructured.Unstructured
+	once  sync.Once
+	items []unstructured.Unstructured
+	// err is why the list failed; nil when it was read.
+	err    error
 	failed bool
 }
 
@@ -57,6 +60,8 @@ type Finder struct {
 
 	mu    sync.Mutex
 	lists map[listKey]*listing
+	// serviceErr is why a Service could not be read, by namespace/name.
+	serviceErr map[string]error
 }
 
 // NewFinder returns a Finder that reads through the clients; either may be nil, and what needs it is then skipped.
@@ -77,12 +82,12 @@ func (f *Finder) list(ctx context.Context, gvr schema.GroupVersionResource, name
 	f.mu.Unlock()
 	l.once.Do(func() {
 		if f.Dynamic == nil {
-			l.failed = true
+			l.failed, l.err = true, errNoClient
 			return
 		}
 		res, err := f.Dynamic.Resource(gvr).Namespace(namespace).List(ctx, metav1.ListOptions{})
 		if err != nil {
-			l.failed = true
+			l.failed, l.err = true, err
 			return
 		}
 		l.items = res.Items
@@ -148,6 +153,9 @@ func (f *Finder) loadBalancer(ctx context.Context, q Query) (Route, bool) {
 		return Route{}, false
 	}
 	svc, err := f.Client.CoreV1().Services(q.Namespace).Get(ctx, q.Service, metav1.GetOptions{})
+	if err != nil {
+		f.noteService(q, err)
+	}
 	if err != nil || svc.Spec.Type != corev1.ServiceTypeLoadBalancer {
 		return Route{}, false
 	}

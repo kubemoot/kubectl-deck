@@ -3,6 +3,7 @@ command	deck annotate
 command	deck clipboard-clear
 command	deck list
 command	deck open
+command	deck routes
 command	deck settings
 command	deck settings edit
 command	deck settings path
@@ -36,5 +37,6 @@ flag	deck open	--pick
 flag	deck open	--pod	
 flag	deck open	--port	
 flag	deck open	--via	
+flag	deck routes	--output	-o
 flag	deck stop	--all	
 flag	deck stop	--yes	

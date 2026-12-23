@@ -308,6 +308,26 @@ be checked, or that holds the record but does not listen (a forward that is star
 its record kept. The command then waits until the record and the listener are gone, and says when they are not after 10
 seconds. It exits non-zero when a forward is not stopped.
 
+## `kubectl deck routes <svc/name | entry>`
+
+Lists the public routes the cluster declares for a Service: the HTTPRoutes and Ingresses that send traffic to it, the
+Istio VirtualServices that route to it, and its LoadBalancer address. It only reads the cluster.
+
+```bash
+kubectl deck routes svc/grafana -n monitoring
+kubectl deck routes Grafana -o json
+```
+
+The table has ADDRESS, KIND, NAME and STATE. The routes are found and checked as for `list -o wide` and the detail pane
+(see [discovery](discovery.md#public-routes-to-a-service)): deck sends a request to a route from the cluster only with
+`checkLinks` `"all"`, a loopback address needs no setting, and any other route reads `found, not checked`. With
+`checkLinks` `"off"` deck looks at no route and says so. `-o json` prints an array of the routes with the fields of
+`routes` in `list -o json`, notes included; it is `[]` when there are none.
+
+When there are none, standard error names the Service and the kinds deck looked at. A kind your account may not list is
+named there too ("could not read HTTPRoute: ..."), and "read only in namespace ..." means a route in another namespace
+may be missed. A name that is neither an entry nor `svc/<name>` is an error, as is a Service that does not exist.
+
 ## `kubectl deck annotate <svc/name>`
 
 Print the annotations that make a Service a menu entry, filled from what deck learns, for you to review and apply
