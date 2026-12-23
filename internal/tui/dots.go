@@ -36,6 +36,7 @@ var spinFrames = []string{dotStarting, "◜", "◠", "◝", "◞", "◡", "◟"}
 const (
 	wordAnswering = "answering"
 	wordNoAnswer  = "no answer"
+	wordElsewhere = "up elsewhere: in another terminal"
 )
 
 // legendEntry is one dot and what it means, for the detail pane and the help screen.
@@ -44,7 +45,7 @@ type legendEntry struct{ glyph, words string }
 // legend lists every dot with its words, in the order the help screen shows them.
 var legend = []legendEntry{
 	{dotUp, wordAnswering},
-	{dotElsewhere, menu.StatusElsewhere},
+	{dotElsewhere, wordElsewhere},
 	{dotIdle, "not checked, or idle"},
 	{dotStarting, "starting (the dot turns)"},
 	{dotNoAnswer, wordNoAnswer},
@@ -75,7 +76,7 @@ func (m Model) forwardDot(status string) dotInfo {
 	case "up":
 		return dotInfo{dotUp, wordAnswering, m.th.up}
 	case menu.StatusElsewhere:
-		return dotInfo{dotElsewhere, menu.StatusElsewhere, m.th.up}
+		return dotInfo{dotElsewhere, wordElsewhere, m.th.up}
 	case "starting", "reconnecting":
 		if m.opts.NoMotion {
 			return dotInfo{dotStarting, status, m.th.warn} // a still dot: nothing turns
