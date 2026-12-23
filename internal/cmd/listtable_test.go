@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/menu"
+	"github.com/kubemoot/kubectl-deck/internal/routes"
 )
 
 func TestANameWithALineBreakOrTabStaysOnOneRow(t *testing.T) {
@@ -22,5 +23,29 @@ func TestANameWithALineBreakOrTabStaysOnOneRow(t *testing.T) {
 	}
 	if names.String() != "a b c\n" {
 		t.Errorf("-o name is one line: %q", names.String())
+	}
+}
+
+func TestAnUncheckedRouteIsNamedAndALongAddressIsCut(t *testing.T) {
+	long := "https://" + strings.Repeat("a", 80) + ".example"
+	row := func(urls ...string) menu.Row {
+		r := menu.Row{}
+		for _, u := range urls {
+			r.Routes = append(r.Routes, menu.RouteRow{URL: u, State: routes.StateSkipped})
+		}
+		return r
+	}
+	for name, c := range map[string]struct {
+		row  menu.Row
+		want string
+	}{
+		"one":        {row("https://a.example"), "found, not checked: https://a.example"},
+		"more":       {row("https://a.example", "https://b.example"), "found, not checked: https://a.example (+1)"},
+		"no address": {row(""), "found, not checked (1)"},
+		"long":       {row(long), "found, not checked: " + long[:maxRouteWidth-1] + "…"},
+	} {
+		if got := routesCell(c.row); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }
