@@ -57,7 +57,7 @@ vertical divider and no borders. The pane shows the selected entry's kind and ta
 address it opens, the login (the user, and where the credential is read from, for example "admin, password from
 sonarqube/sonarqube-admin"; the secret itself is never shown), where it came from (`catalog`, `annotation` with the object it sits on, such as "annotation on HTTPRoute grafana", `settings` or `override`),
 its state and its last result. The public routes to the entry's Service are lines of the pane too. For a forward to a Service or a workload the pane ends with why its pods are or are not ready, under the routes
-(see [Why a pod is not ready](#why-a-pod-is-not-ready)). Under 100 columns the pane is gone: under the list, a forward has one status line, its readiness ("ready" when any pod is, else why not) and how many public routes it has, cut to the width, above the two dim lines of its description and address.
+(see [Why a pod is not ready](#why-a-pod-is-not-ready)). Under 100 columns the pane is gone: under the list, a forward has one status line, its readiness ("ready" when any pod is, else why not) and how many public routes it has (left out until they are looked for, and with `checkLinks` `"off"`), cut to the width, above the two dim lines of its description and address.
 
 At any width, Space opens a panel over the menu with everything the pane shows for the selected entry: the target and ports, the login, the routes, and the readiness, pods, probes, restarts and endpoints. It scrolls like the forwards panel (up, down, `j`, `k`, PgUp, PgDn, `g`, `G`, Home, End and the wheel), and Space, Esc or `q` closes it.
 

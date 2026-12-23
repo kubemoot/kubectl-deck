@@ -217,8 +217,8 @@ const (
 	podsReading = "reading the pods..."
 )
 
-// statusOfRow is the one line under the list of a screen with no detail pane, for a forward: the readiness and the number
-// of public routes, cut to the width. It is "" for any other row.
+// statusOfRow is the one line under the list of a screen with no detail pane, for a forward: the readiness and, when they
+// were looked for, the number of public routes, cut to the width. It is "" for any other row.
 func (m Model) statusOfRow(r menu.Row) string {
 	key := m.selectedProbeKey()
 	if key == "" {
@@ -233,7 +233,10 @@ func (m Model) statusOfRow(r menu.Row) string {
 			head = sanitize.Line(e.headline)
 		}
 	}
-	return trim(head+", "+routeCount(len(r.Routes)), max(m.width, 1))
+	if r.RoutesKnown {
+		head += ", " + routeCount(len(r.Routes))
+	}
+	return trim(head, max(m.width, 1))
 }
 
 func routeCount(n int) string {

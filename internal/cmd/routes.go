@@ -66,7 +66,7 @@ func addRoutes(rows []menu.Row, entries []entry.Entry, book *routes.Book) {
 		return
 	}
 	for i, e := range entries {
-		if found, ok := book.Lookup(e.Name); ok && i < len(rows) && len(found.Results) > 0 {
+		if found, ok := book.Lookup(e.Name); ok && i < len(rows) {
 			rows[i].WithRoutes(routeRows(found))
 		}
 	}
