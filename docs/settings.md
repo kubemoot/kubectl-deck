@@ -174,7 +174,7 @@ The file never holds a credential. It names where one is read.
 | `token` | `serviceAccount`, optional `namespace`, optional `ttl` | a short-lived ServiceAccount token from the TokenRequest API (10 minutes to 24 hours, default 1 hour; a minted token cannot be revoked before it expires) |
 | `command` | `command` array | the standard output of a program you trust, such as a password manager |
 | `env` | `variable` | an environment variable of the deck process |
-| `none` | | nothing |
+| `none` | | nothing: no login is shown or copied, which is how to open an entry without touching the clipboard |
 
 You wrote the settings file, so a `secret` there may name another namespace. The annotations the cluster
 holds cannot: see [annotations](annotations.md).

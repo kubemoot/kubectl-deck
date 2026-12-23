@@ -21,7 +21,7 @@ These flags work on every command.
 | `-n`, `--namespace` | a namespace to read when you cannot list all namespaces |
 | `--settings` | the deck settings file (default `KUBECTL_DECK_SETTINGS`, then `settings.json` in the XDG config folder) |
 | `--insecure-settings` | load a settings file that other users can write or that another user owns |
-| `--no-browser` | start no browser: print the address to open |
+| `--no-browser` | do not open a browser: print the address to open. A login is still copied to the clipboard (see [Choosing the browser](usage.md#choosing-the-browser)) |
 | `--no-banner` | no banner at the top of the text UI |
 | `--no-color` | no color in the text UI |
 | `--no-motion` | no animation in the text UI: a starting forward shows a still dot |
