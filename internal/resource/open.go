@@ -35,7 +35,14 @@ type Request struct {
 	Path string
 	// Identity is the cluster the entry belongs to.
 	Identity string
+	// Pod is the pod of the object to forward to (--pod); empty lets deck pick a Ready one. Pick (--pick) says the person
+	// will choose one: the object need not have a Ready pod yet.
+	Pod  string
+	Pick bool
 }
+
+// chooses says the person names the pod, so the object is not required to have a Ready one.
+func (r Request) chooses() bool { return r.Pod != "" || r.Pick }
 
 // ValidatePath checks the path part of the address: it starts with a slash and holds nothing a terminal acts on.
 func ValidatePath(p string) error {
@@ -75,8 +82,25 @@ func (p Plan) EntryFor(port Port) entry.Entry {
 	return e
 }
 
-// Build reads the object and returns the plan to open it. The error is in words a person can act on.
+// Build reads the object and returns the plan to open it. The error is in words a person can act on. With a Pod, the pod
+// must belong to the object and be Running; the plan's note warns when it is not Ready.
 func Build(ctx context.Context, client kubernetes.Interface, req Request) (Plan, error) {
+	if req.Ref.Kind == Pod && req.chooses() {
+		return Plan{}, errors.New("--pod and --pick apply to a Service or a workload; a pod/ argument already names one pod")
+	}
+	plan, err := buildPlan(ctx, client, req)
+	if err != nil || req.Pod == "" {
+		return plan, err
+	}
+	warn, err := CheckPod(ctx, client, plan.Entry, req.Pod)
+	if err != nil {
+		return Plan{}, err
+	}
+	plan.Note = strings.TrimSpace(plan.Note + "\n" + warn)
+	return plan, nil
+}
+
+func buildPlan(ctx context.Context, client kubernetes.Interface, req Request) (Plan, error) {
 	path := req.Path
 	if path == "" {
 		path = DefaultPath
@@ -91,6 +115,9 @@ func Build(ctx context.Context, client kubernetes.Interface, req Request) (Plan,
 	plan := Plan{Note: source.note, Entry: entry.Entry{
 		Name: req.Ref.String(), Kind: entry.KindForward, Namespace: req.Namespace, Target: source.target, Path: path, Cluster: req.Identity,
 	}}
+	if req.Pod != "" {
+		plan.Entry.Pod = req.Pod
+	}
 	port, err := ChoosePort(source.ports, req.Port, describe(req))
 	var many ManyPortsError
 	if errors.As(err, &many) {
@@ -106,6 +133,43 @@ func Build(ctx context.Context, client kubernetes.Interface, req Request) (Plan,
 	}
 	plan.Entry.RemotePort, plan.Declared = port.ref(), port.Said()
 	return plan, nil
+}
+
+// CheckPod says in words whether the pod can be forwarded to as a pod of the entry's target: it must belong to the
+// Service or workload, and be Running. A pod that is not Ready is allowed; the returned warning says so ("" when it is
+// Ready). The port is checked when the entry names one.
+func CheckPod(ctx context.Context, client kubernetes.Interface, e entry.Entry, pod string) (warning string, err error) {
+	reps, err := forward.Replicas(ctx, client, e.Namespace, e.Target, e.RemotePort)
+	if err != nil {
+		return "", err
+	}
+	names := make([]string, 0, len(reps))
+	for _, r := range reps {
+		names = append(names, r.Name)
+		if r.Name != pod {
+			continue
+		}
+		if why := r.Unforwardable(); why != "" {
+			return "", errors.New(sanitize.Line(why) + ", so it cannot be forwarded to")
+		}
+		if e.RemotePort != "" && !r.PortOK {
+			return "", fmt.Errorf("pod %s has no port %q", sanitize.Line(pod), sanitize.Line(string(e.RemotePort)))
+		}
+		if !r.Ready {
+			return "warning: pod " + sanitize.Line(pod) + " is not Ready; forwarding to it as asked", nil
+		}
+		return "", nil
+	}
+	return "", notAPodOf(pod, e, names)
+}
+
+// notAPodOf is the refusal for a pod that does not belong to the target, naming the pods that do.
+func notAPodOf(pod string, e entry.Entry, names []string) error {
+	have := "it has no pods"
+	if len(names) > 0 {
+		have = "its pods are " + sanitize.Line(strings.Join(names, ", "))
+	}
+	return fmt.Errorf("pod %s is not a pod of %s in namespace %s (%s)", sanitize.Line(pod), sanitize.Line(e.Target), sanitize.Line(e.Namespace), have)
 }
 
 // source is what reading the object gave: the forward target and the ports to choose from.
@@ -183,11 +247,11 @@ func fromWorkload(ctx context.Context, client kubernetes.Interface, req Request)
 		return source{}, failure(err, "list", "pods", req)
 	}
 	picked := firstReady(pods.Items)
-	if picked == "" {
+	if picked == "" && !req.chooses() {
 		return source{}, fmt.Errorf("%s has no ready pod to forward to; check kubectl get pods", describe(req))
 	}
 	note := ""
-	if req.Ref.Kind == DaemonSet {
+	if req.Ref.Kind == DaemonSet && !req.chooses() {
 		note = fmt.Sprintf("%s runs a pod on each node; deck picked pod %s. Use pod/%s to name one pod, or another node's pod.",
 			describe(req), sanitize.Line(picked), sanitize.Line(picked))
 	}

@@ -43,7 +43,7 @@ func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Se
 			return openPlan{e: listed, listed: true}, true, nil
 		}
 	}
-	built, err := resource.Build(ctx, pin.Client, resource.Request{Ref: ref, Namespace: ns, Port: a.resPort, Path: a.resPath, Identity: pin.Identity})
+	built, err := resource.Build(ctx, pin.Client, resource.Request{Ref: ref, Namespace: ns, Port: a.resPort, Path: a.resPath, Identity: pin.Identity, Pod: a.pod, Pick: a.pick})
 	if err != nil {
 		return openPlan{}, false, err
 	}

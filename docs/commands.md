@@ -156,6 +156,8 @@ kubectl deck open deploy/myapp -n foo --port 8080
 kubectl deck open sts/mydb -n foo
 kubectl deck open ds/agent -n foo --port 9100
 kubectl deck open pod/mypod --port http --path /admin
+kubectl deck open deploy/myapp -n foo --pod myapp-6d9f7c-x2k4p
+kubectl deck open deploy/myapp -n foo --pick
 ```
 
 - **Kinds.** `svc`, `service`, `services`; `deploy`, `deployment`, `deployments`; `rs`, `replicaset`, `replicasets`; `sts`, `statefulset`, `statefulsets`; `ds`, `daemonset`, `daemonsets`; `po`, `pod`, `pods`. The kind is read without
@@ -182,6 +184,7 @@ kubectl deck open pod/mypod --port http --path /admin
   `pod/<name>` opens one specific pod, for example the pod on another node. A Pod is never replaced: when it goes, deck says so and
   stops. The local port is the stable one deck derives for entries, so the same resource and port get the same local
   port each day; when another terminal already holds that forward, deck reuses it.
+- **Choosing the pod.** `--pod` and `--pick` send the forward to a particular pod (see [Choosing the pod](#choosing-the-pod)).
 - **No login.** An ad hoc forward has no credential, so deck prints "no login is configured, so nothing was copied".
 - **Flags.** `--no-browser`, `--context` and `--kubeconfig` work as for entries. `--favorite` and `--page` are errors with a
   `kind/name` argument, and `--port` and `--path` are errors when the name resolves to an entry. With `--page`, an unknown name
@@ -189,6 +192,20 @@ kubectl deck open pod/mypod --port http --path /admin
 
 The access it needs is read-only: `get` on the Service, workload or Pod, `list` on pods for a workload, `list` on
 EndpointSlices for a Service, and `create` on `pods/portforward`. A refusal names the verb and the resource.
+
+#### Choosing the pod
+
+`--pod <name>` forwards to that pod of a Service, Deployment, ReplicaSet, StatefulSet or DaemonSet, the one named by the argument or by an entry's name. The pod must belong to it (a workload's selector or a Service's EndpointSlices find its pods) and be Running. deck refuses a pod that is not one of the object's and lists the pods that are:
+
+```text
+pod web-0 is not a pod of deploy/web in namespace foo (its pods are web-6d9f7c-x2k4p, web-6d9f7c-zq8vn)
+```
+
+A pod that is not Ready is allowed, with `warning: pod <name> is not Ready; forwarding to it as asked`, since it is often the one being debugged. A pod that is Pending, Succeeded, Failed or being deleted is refused and the message says why. A `pod/<name>` argument already names one pod, so `--pod` with it is an error.
+
+`--pick` prints the pods as a numbered table (name, ready, node, restarts, age, IP, and a note on a pod that is not Ready or cannot be forwarded to) and asks for a number when standard input is a terminal. When it is not a terminal, `--pick` prints the table and exits with an error asking for `--pod`, so a script never waits. `--pod` and `--pick` together are an error.
+
+The pod is chosen for this run only. The local port and the forward's lock are the ones the Service or workload has without `--pod`, the choice is saved nowhere, and the forward stays on that pod: when the pod goes, the forward reports `lost` with the reason, does not move to another pod, and goes on if the pod comes back. A forward another terminal already holds is not changed: with `--pod` or `--pick`, `open` refuses and says so instead of reusing it, since that forward may go to another pod. The text UI does the same with the `R` key (see [Choosing the pod of a forward](usage.md#choosing-the-pod-of-a-forward)).
 
 #### Several ports
 
