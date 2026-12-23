@@ -84,12 +84,12 @@ kubectl deck list --forwards -o json | jq -r '.[] | select(.holder == "another d
 
 ```text
 $ kubectl deck list --forwards
-ENTRY     TARGET              LOCAL   HOLDER                   STARTED
-Grafana   mon/svc/grafana     24213   this terminal            2026-12-22 09:30
-Argo CD   gitops/svc/argocd   24871   another deck (pid 4312)  2026-12-22 09:41
+ENTRY            TARGET                      POD                   LOCAL   HOLDER                   STARTED
+Grafana          mon/svc/grafana             grafana-7d9c-x2k4p    24213   this terminal            2026-12-22 09:30
+deploy/coredns   kube-system/deploy/coredns  coredns-5f6b9-qm7tz   24871   another deck (pid 4312)  2026-12-22 09:41
 ```
 
-The columns are ENTRY, TARGET (`namespace/target`), LOCAL (the local port), HOLDER (`this terminal`, or `another deck` with its pid) and STARTED (local time). `-o wide` adds CONTEXT, REMOTE (the remote port), PID and TERMINAL (what the deck recorded about its terminal, such as a tmux pane; empty when nothing names it). `-o name` prints the entry names one to a line, and the namespace and target for a forward whose record has no name.
+The columns are ENTRY, TARGET (`namespace/target`, the target as you wrote it, such as `deploy/coredns`), POD (the pod the forward is connected to), LOCAL (the local port), HOLDER (`this terminal`, or `another deck` with its pid) and STARTED (local time). `-o wide` adds CONTEXT, REMOTE (the remote port), PID and TERMINAL (what the deck recorded about its terminal, such as a tmux pane; empty when nothing names it). `-o name` prints the entry names one to a line, and the namespace and target for a forward whose record has no name.
 
 `-o json` prints an array with one object per forward. Every key is always present, an unknown value is an empty string or `0`, and a new key may be added but none is renamed or dropped:
 
@@ -97,7 +97,8 @@ The columns are ENTRY, TARGET (`namespace/target`), LOCAL (the local port), HOLD
 |-----|---------|
 | `entry` | the entry's name |
 | `context` | the kube context the forward goes into |
-| `namespace`, `target`, `remotePort` | where the forward goes |
+| `namespace`, `target`, `remotePort` | where the forward goes; `target` is as you wrote it |
+| `pod` | the pod the forward is connected to |
 | `localPort` | the local port |
 | `holder` | `this terminal` or `another deck` |
 | `pid` | the pid of the deck that holds it |

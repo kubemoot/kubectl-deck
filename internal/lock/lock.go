@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -72,6 +73,9 @@ type Info struct {
 	// Via is "proxy" when the forward is a page served through the Kubernetes API's service proxy, so another terminal
 	// opens it as plain HTTP; empty for a port-forward.
 	Via string `json:"via,omitempty"`
+	// As is the target as the person wrote it when Target is a selector, and Pod the pod the forward is connected to.
+	As  string `json:"as,omitempty"`
+	Pod string `json:"pod,omitempty"`
 }
 
 // State is what Inspect found.
@@ -128,6 +132,9 @@ type Held struct {
 	lock     *flock.Flock
 	infoPath string
 	lockPath string
+
+	mu       sync.Mutex
+	released bool
 }
 
 // Acquire takes the forward's lock and writes its record. It returns ErrHeld when another running
@@ -155,6 +162,11 @@ func (s Store) Acquire(k Key, info Info) (*Held, error) {
 
 // Update rewrites the record, for the local port once it is known.
 func (h *Held) Update(info Info) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.released {
+		return nil // nothing is written for a forward that ended
+	}
 	if info.PID == 0 {
 		info.PID = os.Getpid()
 	}
@@ -168,6 +180,9 @@ func (h *Held) Update(info Info) error {
 // Release removes the record and gives up the lock. The lock file stays: removing a file another process may be
 // about to lock lets two processes each hold "the" lock on different files.
 func (h *Held) Release() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.released = true
 	_ = os.Remove(h.infoPath)
 	_ = h.lock.Unlock()
 }
@@ -259,7 +274,7 @@ var (
 
 // cleaned removes control characters from the text fields and cuts each to maxFieldRunes.
 func cleaned(in Info) Info {
-	for _, f := range []*string{&in.RemotePort, &in.Namespace, &in.Target, &in.Entry, &in.Context, &in.Terminal, &in.Via} {
+	for _, f := range []*string{&in.RemotePort, &in.Namespace, &in.Target, &in.Entry, &in.Context, &in.Terminal, &in.Via, &in.As, &in.Pod} {
 		*f = capRunes(sanitize.Line(*f))
 	}
 	return in

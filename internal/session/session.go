@@ -94,6 +94,8 @@ type started struct {
 	note string
 	// pod is the pod the person chose for this run; empty follows the target to a Ready pod.
 	pod string
+	// info is the record other terminals read, rewritten when the forward moves to another pod.
+	info lock.Info
 }
 
 // Connection is everything that belongs to one pinned cluster: what a switch of context replaces.
@@ -299,6 +301,8 @@ type Opened struct {
 	ViaNote string
 	// Proxied is true when the page is served through the Kubernetes API's service proxy, however that was chosen.
 	Proxied bool
+	// Pod is the pod the forward is connected to, when it is known.
+	Pod string
 }
 
 // dropNoLogin forgets the "no login" line: it is noise when nothing was opened to sign in to.
@@ -349,7 +353,7 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 	key := forwardKey(c.Pin.Identity, e)
 	if st := s.runningFor(key); st != nil {
 		now := st.handle.Status()
-		return s.openLink(ctx, c, e, forwardURLVia(e, now.LocalPort, now.Via), Opened{Held: true, Proxied: now.Via == entry.ViaProxy}, gate)
+		return s.openLink(ctx, c, e, forwardURLVia(e, now.LocalPort, now.Via), Opened{Held: true, Proxied: now.Via == entry.ViaProxy, Pod: now.Pod}, gate)
 	}
 	state, info := s.Locks.Inspect(ctx, key)
 	switch state {
@@ -372,7 +376,7 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 	if err != nil {
 		return Opened{}, err
 	}
-	out := Opened{Held: true, ViaNote: l.note, Proxied: l.via == entry.ViaProxy}
+	out := Opened{Held: true, ViaNote: l.note, Proxied: l.via == entry.ViaProxy, Pod: s.Status(e).Pod}
 	if busy {
 		out.PortNote = s.explainBusy(ctx, want, l.port)
 		s.setNote(key, out.PortNote)
@@ -388,7 +392,7 @@ func (s *Session) reuseForward(ctx context.Context, c Connection, e entry.Entry,
 	if e.Pod != "" {
 		return Opened{}, ErrPodElsewhere
 	}
-	return s.openLink(ctx, c, e, forwardURLVia(e, info.LocalPort, info.Via), Opened{Reused: true, ViaNote: reuseNote(e, info), Proxied: info.Via == entry.ViaProxy}, gate)
+	return s.openLink(ctx, c, e, forwardURLVia(e, info.LocalPort, info.Via), Opened{Reused: true, ViaNote: reuseNote(e, info), Proxied: info.Via == entry.ViaProxy, Pod: info.Pod}, gate)
 }
 
 // joinWarning puts a second warning after the first.
@@ -477,7 +481,7 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 		stopStarted(&started{handle: h, held: held})
 		return launch{}, err
 	}
-	info.LocalPort, info.Started = up, time.Now()
+	info.LocalPort, info.Started, info.Pod = up, time.Now(), h.Status().Pod
 	warn := ""
 	if uerr := held.Update(info); uerr != nil {
 		warn = "the forward is up, but its record could not be written, so other terminals cannot see it: " + uerr.Error()
@@ -486,9 +490,10 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 	if s.running == nil {
 		s.running = map[string]*started{}
 	}
-	s.running[key.Name()] = &started{handle: h, held: held, cluster: key.Cluster, pod: e.Pod}
+	st := &started{handle: h, held: held, cluster: key.Cluster, pod: e.Pod, info: info}
+	s.running[key.Name()] = st
 	s.mu.Unlock()
-	safego.Go(func() { s.pump(h) })
+	safego.Go(func() { s.pump(st) })
 	return launch{port: up, via: via, warn: warn}, nil
 }
 
@@ -505,7 +510,7 @@ func stopStarted(st *started) {
 func (s *Session) record(c Connection, e entry.Entry) lock.Info {
 	return lock.Info{
 		RemotePort: string(e.RemotePort), Namespace: e.Namespace, Target: e.Target, Started: time.Now(), LocalPort: e.LocalPort,
-		Entry: e.Name, Context: c.Pin.Context, Terminal: s.Terminal,
+		Entry: e.Name, Context: c.Pin.Context, Terminal: s.Terminal, As: e.As,
 	}
 }
 
@@ -749,7 +754,8 @@ func (s *Session) changeChan() chan struct{} {
 }
 
 // pump turns the updates of a forward into change signals until the forward ends.
-func (s *Session) pump(h forward.Handle) {
+func (s *Session) pump(st *started) {
+	h, info := st.handle, st.info
 	ch := s.changeChan()
 	for {
 		select {
@@ -760,6 +766,11 @@ func (s *Session) pump(h forward.Handle) {
 			default:
 			}
 			return
+		}
+		if pod := h.Status().Pod; st.held != nil && pod != "" && pod != info.Pod {
+			info.Pod = pod
+			// A record that cannot be rewritten keeps the pod it had: the forward is not affected.
+			_ = st.held.Update(info)
 		}
 		select {
 		case ch <- struct{}{}:

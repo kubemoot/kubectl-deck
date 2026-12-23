@@ -14,13 +14,14 @@ import (
 
 const (
 	colTarget = "TARGET"
+	colPod    = "POD"
 	colLocal  = "LOCAL"
 )
 
 // The columns of `kubectl deck list --forwards`.
 var (
-	forwardColumns     = []string{"ENTRY", colTarget, colLocal, "HOLDER", "STARTED"}
-	forwardWideColumns = []string{"ENTRY", colTarget, colLocal, "HOLDER", "STARTED", "CONTEXT", "REMOTE", "PID", "TERMINAL"}
+	forwardColumns     = []string{"ENTRY", colTarget, colPod, colLocal, "HOLDER", "STARTED"}
+	forwardWideColumns = []string{"ENTRY", colTarget, colPod, colLocal, "HOLDER", "STARTED", "CONTEXT", "REMOTE", "PID", "TERMINAL"}
 )
 
 // forwardJSON is the stable shape of one forward in `list --forwards -o json`: every key is always present, and an
@@ -30,6 +31,7 @@ type forwardJSON struct {
 	Context    string `json:"context"`
 	Namespace  string `json:"namespace"`
 	Target     string `json:"target"`
+	Pod        string `json:"pod"`
 	RemotePort string `json:"remotePort"`
 	LocalPort  int    `json:"localPort"`
 	Holder     string `json:"holder"`

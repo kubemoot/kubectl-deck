@@ -119,6 +119,9 @@ func buildPlan(ctx context.Context, client kubernetes.Interface, req Request) (P
 	if req.chooses() && req.Ref.Kind != Service {
 		plan.Entry.Of = req.Ref.String()
 	}
+	if req.Ref.Kind != Service && source.target != req.Ref.String() {
+		plan.Entry.As = req.Ref.String()
+	}
 	port, err := ChoosePort(source.ports, req.Port, describe(req))
 	var many ManyPortsError
 	if errors.As(err, &many) {

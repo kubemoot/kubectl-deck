@@ -21,7 +21,7 @@ const (
 type forwardView struct {
 	ID                                                string
 	Entry, Context, Namespace, Target, Remote, Holder string
-	Terminal                                          string
+	Terminal, Pod                                     string
 	Port, PID                                         int
 	Started                                           time.Time
 	Stoppable                                         bool
@@ -32,9 +32,13 @@ func newForwardView(f session.LiveForward) forwardView {
 	if f.ThisTerminal {
 		holder = holderThisTerminal
 	}
+	target := f.Target
+	if f.As != "" {
+		target = f.As
+	}
 	return forwardView{
 		ID: f.Stem, Entry: sanitize.Line(f.Entry), Context: sanitize.Line(f.Context), Namespace: sanitize.Line(f.Namespace),
-		Target: sanitize.Line(f.Target), Remote: sanitize.Line(f.RemotePort), Holder: holder, Terminal: sanitize.Line(f.Terminal),
+		Target: sanitize.Line(target), Pod: sanitize.Line(f.Pod), Remote: sanitize.Line(f.RemotePort), Holder: holder, Terminal: sanitize.Line(f.Terminal),
 		Port: f.LocalPort, PID: f.PID, Started: f.Started, Stoppable: f.Stoppable,
 	}
 }
@@ -76,13 +80,13 @@ func (v forwardView) line() tui.ForwardLine {
 
 func (v forwardView) json() forwardJSON {
 	return forwardJSON{
-		Entry: v.Entry, Context: v.Context, Namespace: v.Namespace, Target: v.Target, RemotePort: v.Remote, LocalPort: v.Port,
+		Entry: v.Entry, Context: v.Context, Namespace: v.Namespace, Target: v.Target, Pod: v.Pod, RemotePort: v.Remote, LocalPort: v.Port,
 		Holder: v.Holder, PID: v.PID, Terminal: v.Terminal, Started: v.Started.UTC().Format(time.RFC3339),
 	}
 }
 
 func (v forwardView) cells(wide bool) []string {
-	cells := []string{cell(v.name()), cell(v.where()), strconv.Itoa(v.Port), v.holderCell(), v.Started.Local().Format(startedLayout)}
+	cells := []string{cell(v.name()), cell(v.where()), cell(v.Pod), strconv.Itoa(v.Port), v.holderCell(), v.Started.Local().Format(startedLayout)}
 	if !wide {
 		return cells
 	}
