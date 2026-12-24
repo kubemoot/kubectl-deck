@@ -444,8 +444,24 @@ func (m Model) changed() (tea.Model, tea.Cmd) {
 	if say := stateChange(before, m.rows); say != "" && !m.hold {
 		m.message = say
 	}
+	m.sayStoppedElsewhere()
 	m.showWait()
 	return m, tea.Batch(waitForChange(m.ctl), m.refreshForwards())
+}
+
+// stopTeller is the part of a controller that knows which of its forwards another terminal stopped.
+type stopTeller interface {
+	StoppedElsewhere() []string
+}
+
+func (m *Model) sayStoppedElsewhere() {
+	teller, ok := m.ctl.(stopTeller)
+	if !ok {
+		return
+	}
+	if said := teller.StoppedElsewhere(); len(said) > 0 {
+		m.message = sanitize.Clean(strings.Join(said, "; "))
+	}
 }
 
 // showWait puts what the open in progress waits for on the status line.

@@ -284,7 +284,13 @@ func TestASecondSWhileAStopIsInFlightIsIgnored(t *testing.T) {
 type otherCtl struct {
 	*fwdCtl
 	others   []string
+	decks    []string
 	otherErr error
+}
+
+func (c *otherCtl) StopOtherDeck(_ context.Context, id string, pid, port int) (string, error) {
+	c.decks = append(c.decks, fmt.Sprintf("%s %d %d", id, pid, port))
+	return "stopped the deck", nil
 }
 
 func (c *otherCtl) StopOtherForward(_ context.Context, id string, pid, port int) (string, error) {
@@ -308,7 +314,7 @@ func TestSOnAnotherDecksForwardAsksAndYStopsIt(t *testing.T) {
 	m, c := otherModel(t)
 	m = pressAll(m, "f", "j", "s")
 	out := flat(viewText(m))
-	if !strings.Contains(out, "Stop the forward to gitops/svc/argocd held by another terminal (pid 4312)? y/n") || !strings.Contains(out, "stop too (1).") {
+	if !strings.Contains(out, "Stop the forward to gitops/svc/argocd held by another terminal (pid 4312)? y/n") || !strings.Contains(out, "stops only this forward") {
 		t.Fatalf("no question:\n%s", out)
 	}
 	if len(c.others) != 0 {
@@ -352,7 +358,45 @@ func TestAStopOfAnotherDecksForwardThatFailsIsTold(t *testing.T) {
 
 func TestTheQuestionNamesADeckOfThisTerminal(t *testing.T) {
 	q := stopQuestion(ForwardLine{Target: "a/b", ThisTerminal: true, PID: 7, ID: "x"})
-	if q != "Stop the forward to a/b held by another deck in this terminal (pid 7)? y/n" {
+	if q != "Stop the forward to a/b held by another deck in this terminal (pid 7)? y/n It stops only this forward." {
 		t.Error(q)
+	}
+}
+
+func TestADeckThatDoesNotAnswerIsAskedAboutAsAWhole(t *testing.T) {
+	for key, ended := range map[string]int{"y": 1, "n": 0} {
+		m, c := otherModel(t)
+		c.otherErr = fmt.Errorf("%w (pid 4312)", ErrNoAnswer)
+		m = pressAll(m, "f", "j", "s", "y")
+		out := flat(viewText(m))
+		if !strings.Contains(out, "did not answer. Stop the whole deck? y/n") || !strings.Contains(out, "stop too (1).") || len(c.decks) != 0 {
+			t.Fatalf("no second question:\n%s", out)
+		}
+		m = pressAll(m, key)
+		if len(c.decks) != ended || m.forwards == nil {
+			t.Fatalf("%s: %v", key, c.decks)
+		}
+	}
+}
+
+type stoppedCtl struct {
+	*fwdCtl
+	said []string
+}
+
+func (c *stoppedCtl) StoppedElsewhere() []string {
+	out := c.said
+	c.said = nil
+	return out
+}
+
+func TestTheMenuSaysWhichForwardAnotherTerminalStoppedAndStaysOpen(t *testing.T) {
+	_, f := forwardsModel(t)
+	c := &stoppedCtl{fwdCtl: f, said: []string{"Grafana stopped by another terminal"}}
+	m := sized(New(context.Background(), c).WithOptions(Options{Banner: false}), 130, 40)
+	next, _ := m.Update(changedMsg{})
+	m = next.(Model)
+	if m.quitting || !strings.Contains(viewText(m), "Grafana stopped by another terminal") {
+		t.Fatalf("\n%s", viewText(m))
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -159,6 +160,7 @@ func (s Store) Acquire(k Key, info Info) (*Held, error) {
 		h.Release()
 		return nil, err
 	}
+	s.DropRequest(k.Name()) // a request left for an earlier holder is not for this one
 	return h, nil
 }
 
@@ -186,6 +188,7 @@ func (h *Held) Release() {
 	defer h.mu.Unlock()
 	h.released = true
 	_ = os.Remove(h.infoPath)
+	_ = os.Remove(strings.TrimSuffix(h.infoPath, infoExt) + requestExt)
 	_ = h.lock.Unlock()
 }
 

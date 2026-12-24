@@ -13,6 +13,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 	"github.com/kubemoot/kubectl-deck/internal/stopper"
+	"github.com/kubemoot/kubectl-deck/internal/tui"
 )
 
 // stopRig is a harness whose lock folder holds forwards of other decks, and whose stopper signals none of them.
@@ -20,6 +21,7 @@ type stopRig struct {
 	*harness
 	locks     lock.Store
 	held      map[int][]*lock.Held
+	byStem    map[string]*lock.Held
 	deaf      bool
 	signalled []int
 }
@@ -27,11 +29,15 @@ type stopRig struct {
 func newStopRig(t *testing.T) *stopRig {
 	t.Helper()
 	h := newHarness(t)
-	r := &stopRig{harness: h, locks: lock.Store{Dir: filepath.Join(h.dir, "run")}, held: map[int][]*lock.Held{}}
+	r := &stopRig{harness: h, locks: lock.Store{Dir: filepath.Join(h.dir, "run")}, held: map[int][]*lock.Held{}, byStem: map[string]*lock.Held{}}
 	h.app.liveSession = func() *session.Session { return &session.Session{Locks: r.locks} }
 	h.app.newStopper = func(locks lock.Store) stopper.Stopper {
 		return stopper.Stopper{Locks: locks, Verify: r, Wait: time.Second, Poll: time.Millisecond,
 			Open: func(pid int) (stopper.Process, bool) { return stopProcess{r, pid}, true }}
+	}
+	// Unless a test lets them listen, the fake decks are old ones: they answer no request.
+	h.app.newAsker = func(locks lock.Store) stopper.Stopper {
+		return stopper.Stopper{Locks: locks, Wait: 100 * time.Millisecond, Poll: time.Millisecond}
 	}
 	return r
 }
@@ -71,7 +77,33 @@ func (r *stopRig) forward(t *testing.T, info lock.Info) *lock.Held {
 	}
 	t.Cleanup(h.Release)
 	r.held[info.PID] = append(r.held[info.PID], h)
+	r.byStem[k.Name()] = h
 	return h
+}
+
+// listen makes the fake decks answer requests, as this version does: only the record asked for is released.
+func (r *stopRig) listen(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	changes, err := r.locks.Watch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	t.Cleanup(func() { cancel(); <-done })
+	go func() {
+		defer close(done)
+		for range changes {
+			for _, req := range r.locks.Requests() {
+				if h := r.byStem[req.Stem]; h != nil {
+					h.Release()
+				}
+			}
+		}
+	}()
+	r.app.newAsker = func(locks lock.Store) stopper.Stopper {
+		return stopper.Stopper{Locks: locks, Wait: 10 * time.Second, Poll: time.Millisecond}
+	}
 }
 
 // three are Grafana and Loki of one deck, and another Grafana of another deck in another namespace.
@@ -91,20 +123,62 @@ func (r *stopRig) stop(t *testing.T, input string, args ...string) error {
 
 func (r *stopRig) left() int { return len(r.locks.List(context.Background())) }
 
-func TestStopAsksAndAYesStopsTheForward(t *testing.T) {
+func TestStopAsksAndAYesStopsOnlyTheNamedForward(t *testing.T) {
 	r := newStopRig(t)
 	r.three(t)
+	r.listen(t)
 	if err := r.stop(t, "y\n", "grafana", "-n", "mon"); err != nil {
 		t.Fatal(err)
 	}
 	asked := r.errOut.String()
-	for _, want := range []string{"Stop these forwards?", "mon/svc/grafana, port 24001, pid 11", "which stop with it", "mon/deploy/loki", "y/N"} {
+	for _, want := range []string{"Stop these forwards?", "mon/svc/grafana, port 24001, pid 11", "y/N"} {
 		if !strings.Contains(asked, want) {
 			t.Errorf("the question lacks %q:\n%s", want, asked)
 		}
 	}
-	if len(r.signalled) != 1 || r.signalled[0] != 11 || !strings.Contains(r.out.String(), "stopped Grafana") {
-		t.Fatalf("%v %s", r.signalled, r.out.String())
+	if strings.Contains(asked, "mon/deploy/loki") || len(r.signalled) != 0 || r.left() != 2 || !strings.Contains(r.out.String(), "stopped Grafana") {
+		t.Fatalf("%v %d %s %s", r.signalled, r.left(), asked, r.out.String())
+	}
+}
+
+func TestADeckThatDoesNotAnswerIsEndedOnlyAfterItsOwnYesOrWithForce(t *testing.T) {
+	cases := []struct {
+		name, input string
+		args        []string
+		terminal    bool
+		signalled   int
+	}{
+		{"both yes", "y\ny\n", nil, true, 1},
+		{"second no", "y\nn\n", nil, true, 0},
+		{"--yes does not answer it", "y\n", []string{"--yes"}, true, 0},
+		{"no terminal", "", []string{"--yes"}, false, 0},
+		{"--force", "", []string{"--yes", "--force"}, false, 1},
+		{"--force still asks the first question", "n\n", []string{"--force"}, true, 0},
+	}
+	for _, c := range cases {
+		r := newStopRig(t)
+		r.three(t)
+		r.app.terminal = func() bool { return c.terminal }
+		err := r.stop(t, c.input, append([]string{"grafana", "-n", "mon"}, c.args...)...)
+		refused := c.signalled == 0 && c.name != "--force still asks the first question"
+		if len(r.signalled) != c.signalled || (err != nil) != refused {
+			t.Errorf("%s: %v %v", c.name, r.signalled, err)
+		}
+		if refused && !strings.Contains(r.out.String(), "pass --force") {
+			t.Errorf("%s: %s", c.name, r.out.String())
+		}
+		if c.name == "both yes" && !strings.Contains(r.errOut.String(), "mon/deploy/loki") {
+			t.Errorf("the second question does not name what else stops:\n%s", r.errOut.String())
+		}
+	}
+}
+
+func TestForceDoesNotSignalADeckThatAnswers(t *testing.T) {
+	r := newStopRig(t)
+	r.three(t)
+	r.listen(t)
+	if err := r.stop(t, "", "--all", "--yes", "--force"); err != nil || len(r.signalled) != 0 || r.left() != 0 {
+		t.Fatalf("%v %v %d", err, r.signalled, r.left())
 	}
 }
 
@@ -125,7 +199,7 @@ func TestYesStopsAllWithoutAsking(t *testing.T) {
 	r := newStopRig(t)
 	r.three(t)
 	r.app.terminal = func() bool { return false }
-	if err := r.stop(t, "", "--all", "--yes"); err != nil {
+	if err := r.stop(t, "", "--all", "--yes", "--force"); err != nil {
 		t.Fatal(err)
 	}
 	if len(r.signalled) != 2 || r.left() != 0 || strings.Contains(r.errOut.String(), "y/N") {
@@ -210,7 +284,7 @@ func TestAForwardThatCannotBeStoppedFailsTheCommand(t *testing.T) {
 	r := newStopRig(t)
 	r.three(t)
 	r.deaf = true
-	err := r.stop(t, "", "--all", "--yes")
+	err := r.stop(t, "", "--all", "--yes", "--force")
 	if err == nil || !strings.Contains(err.Error(), "3 of 3 forwards were not stopped") || !strings.Contains(r.out.String(), "does not listen") {
 		t.Fatalf("%v %s", err, r.out.String())
 	}
@@ -234,23 +308,37 @@ func TestStopCompletesTheEntriesThatAreUp(t *testing.T) {
 	}
 }
 
-func TestTheOverlayStopsAnotherDecksForward(t *testing.T) {
+func TestTheOverlayAsksTheHolderAndEndsItsDeckOnlyWhenAskedTo(t *testing.T) {
+	r := newStopRig(t)
+	r.three(t)
+	c := &controller{s: &session.Session{Locks: r.locks}, newStopper: r.app.newStopper, newAsker: r.app.newAsker}
+	first := r.locks.List(context.Background())[0]
+	_, err := c.StopOtherForward(context.Background(), first.Stem, first.PID, first.LocalPort)
+	if !errors.Is(err, tui.ErrNoAnswer) || len(r.signalled) != 0 || r.left() != 3 {
+		t.Fatalf("%v %v", err, r.signalled)
+	}
+	text, err := c.StopOtherDeck(context.Background(), first.Stem, first.PID, first.LocalPort)
+	if err != nil || !strings.HasPrefix(text, "stopped ") || len(r.signalled) != 1 {
+		t.Fatalf("%q %v %v", text, err, r.signalled)
+	}
+	if _, err := c.StopOtherDeck(context.Background(), first.Stem, first.PID, first.LocalPort); err == nil || !strings.Contains(err.Error(), "no longer up") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestTheOverlaysStopSaysWhatFailedAndAsksAListeningDeck(t *testing.T) {
 	r := newStopRig(t)
 	r.three(t)
 	c := &controller{s: &session.Session{Locks: r.locks}, newStopper: r.app.newStopper}
-	stop := func(rec lock.Record) (string, error) {
-		return c.StopOtherForward(context.Background(), rec.Stem, rec.PID, rec.LocalPort)
-	}
-	first := r.locks.List(context.Background())[0]
-	if text, err := stop(first); err != nil || !strings.HasPrefix(text, "stopped ") {
-		t.Fatalf("%q %v", text, err)
-	}
-	if _, err := stop(first); err == nil || !strings.Contains(err.Error(), "no longer up") {
-		t.Fatalf("%v", err)
-	}
 	r.deaf = true
-	if _, err := stop(r.locks.List(context.Background())[0]); err == nil || !strings.Contains(err.Error(), "not stopped") {
+	left := r.locks.List(context.Background())[0]
+	if _, err := c.StopOtherDeck(context.Background(), left.Stem, left.PID, left.LocalPort); err == nil || !strings.Contains(err.Error(), "not stopped") {
 		t.Fatalf("%v", err)
+	}
+	r.listen(t)
+	c.newAsker = r.app.newAsker
+	if text, err := c.StopOtherForward(context.Background(), left.Stem, left.PID, left.LocalPort); err != nil || !strings.HasPrefix(text, "stopped ") {
+		t.Fatalf("%q %v", text, err)
 	}
 }
 
@@ -321,7 +409,7 @@ func TestThePanelRefusesADeckThatTookTheForwardAfterItsQuestion(t *testing.T) {
 	first.Release()
 	info.PID = 13
 	r.forward(t, info)
-	c := &controller{s: &session.Session{Locks: r.locks}, newStopper: r.app.newStopper}
+	c := &controller{s: &session.Session{Locks: r.locks}, newStopper: r.app.newStopper, newAsker: r.app.newAsker}
 	_, err := c.StopOtherForward(context.Background(), id, 11, 24001)
 	if err == nil || !strings.Contains(err.Error(), "another deck holds that forward now") || len(r.signalled) != 0 || r.left() != 1 {
 		t.Fatalf("%v %v", err, r.signalled)
@@ -339,7 +427,7 @@ func TestThePanelListsWhatStopsWithAForwardAndSaysHowMuchWent(t *testing.T) {
 			id = rec.Stem
 		}
 	}
-	text, err := c.StopOtherForward(context.Background(), id, 11, 24001)
+	text, err := c.StopOtherDeck(context.Background(), id, 11, 24001)
 	if err != nil || !strings.Contains(text, "and 1 more its deck held") || r.left() != 0 {
 		t.Fatalf("%q %v", text, err)
 	}

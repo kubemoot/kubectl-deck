@@ -86,7 +86,10 @@ lock, so a record whose deck is gone is recognised as stale and removed. `kubect
 
 ## Stopping a forward another terminal holds
 
-`kubectl deck stop` and `s` in the live-forwards panel check the holder first. Linux reads the executable and the
+`kubectl deck stop` and `s` in the live-forwards panel first ask the holder to stop that one forward, with a request file
+in the lock folder that the holder watches (inotify on Linux, kqueue on macOS, directory change notifications on
+Windows; a folder that cannot be watched is read every second). Only when the holder does not answer, and you say so, is
+the whole process ended, and then deck checks it first. Linux reads the executable and the
 listening sockets of the process from `/proc`; macOS asks `ps` and `lsof`; Windows reads the image name and the listener
 table. A system with none of these refuses to stop another process's forward. On Linux and macOS the holder gets SIGTERM
 and cleans up; on Windows the process is ended, and the command that ended it removes the record.

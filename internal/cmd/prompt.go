@@ -45,7 +45,7 @@ func (a *app) menuApp(s *session.Session) *app {
 		flags: genericclioptions.NewConfigFlags(false), getenv: a.getenv,
 		newSession:  func(context.Context, io.Writer) (*session.Session, error) { return s, nil },
 		liveSession: func() *session.Session { return s },
-		newStopper:  a.newStopper, terminal: func() bool { return false }, inspect: a.inspect, routeBook: a.routeBook,
+		newStopper:  a.newStopper, newAsker: a.newAsker, terminal: func() bool { return false }, inspect: a.inspect, routeBook: a.routeBook,
 		publicInspect: a.publicInspect, menu: &menuHold{ownStop: s.StopForwardStem},
 	}
 }

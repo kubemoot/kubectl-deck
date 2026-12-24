@@ -296,22 +296,27 @@ target. `-n` keeps one namespace, and a name that matches forwards in several na
 | Flag | Meaning |
 |------|---------|
 | `--all` | stop every forward that is up |
-| `--yes` | do not ask |
+| `--yes` | do not ask (it does not answer the question about ending a whole deck) |
+| `--force` | when a deck does not answer, end that whole deck without asking |
 
 On a terminal the command lists what it is about to stop and asks `y/N`. With no terminal it refuses without `--yes`.
 
-A forward is held by a deck process, and stopping it asks that process to end: it gets SIGTERM, stops **every** forward
-it holds, removes their records and exits, and says in its terminal that it was told to stop. The question lists those
-other forwards. On Windows the process is ended (there is no polite signal for another console), and the command removes
-the record.
+**Only the named forward stops.** deck writes a stop request next to the forward's record in the runtime lock folder.
+The deck that holds the forward watches that folder, stops that one forward, removes the record and the request, and
+says so (`Grafana stopped by another terminal`): a menu stays open and its other forwards keep running, `up` carries on
+with the others (and ends when none is left), and `open` ends. `stop` returns when the record is gone.
+
+A deck that does not answer within 5 seconds (an older version, a hung process) can only be stopped as a whole. `stop`
+says so and asks again, naming the other forwards that stop with it. `--yes` does not answer that question; with no
+terminal, or with `--yes`, the forward is left up unless you pass `--force`. Ending a whole deck sends it SIGTERM (on
+Windows the process is ended, as there is no polite signal for another console, and the command removes the record).
 
 Before it signals, deck checks that the recorded process is alive, is kubectl-deck (its executable or command line, or
 its image name on Windows) and listens on the port of one of its records. A record whose lock no deck holds is stale:
-deck removes it, says so and signals nothing. A record whose lock is held is never removed: when its process cannot be
-opened or checked, runs under another name (a renamed or wrapped program) or listens on none of its ports, deck leaves
-it and says why. It also leaves a forward whose record changed after you were asked. Once the deck is verified, the
-command covers all its forwards, the starting ones included, waits until their records and listeners are gone, and says
-when they are not after 10 seconds. It exits non-zero when a forward is not stopped.
+deck removes it, says so and signals nothing. A record whose lock is held is never removed by signalling: when its
+process cannot be opened or checked, runs under another name (a renamed or wrapped program) or listens on none of its
+ports, deck leaves it and says why. It also leaves a forward whose record changed after you were asked. It exits non-zero
+when a forward is not stopped.
 
 ## `kubectl deck up [name...]`
 
@@ -340,8 +345,8 @@ A forward another deck holds is used as it is, and `up` watches that deck's lock
 when the deck ends, however it ends. `up` then takes the forward over: it starts its own on the same local port when that
 is free, and says so in one line on standard error (`Grafana: the deck that held it is gone; took over the forward at
 http://grafana.localhost:24213`). When another deck got there first, `up` says so and watches that one. When it cannot
-take the forward over, it says why and exits 1. So `kubectl deck stop` of such a forward ends the deck that holds it and
-`up` takes it over; to end it for good, stop `up` first, or run `stop` again.
+take the forward over, it says why and exits 1. A holder that stops the forward because of `kubectl deck stop` counts the
+same way, so `up` takes it over; to end it for good, stop `up` first, or run `stop` again.
 
 When a forward fails to start, the others stay up until you stop `up`, which then exits 1; when none started it ends
 at once. See [exit codes](#exit-codes).
