@@ -117,12 +117,7 @@ func newHolderWait(ctx context.Context, s *session.Session, e entry.Entry, port 
 
 // close ends the watch of the folder and returns when it is gone.
 func (w *holderWait) close() {
-	w.cancel()
-	if w.changes == nil {
-		return
-	}
-	for range w.changes {
-	}
+	lock.EndWatch(w.cancel, w.changes)
 }
 
 // next blocks until the record shows a reason to try the forward. It returns false when the context ended.
