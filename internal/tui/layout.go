@@ -204,7 +204,7 @@ func (m Model) addStatus(s *screen) {
 	}
 	s.add("")
 	for _, l := range lines {
-		s.add(m.th.message(m.message).Render(l))
+		s.add(m.th.message(m.statusMessage()).Render(l))
 	}
 }
 
@@ -213,10 +213,11 @@ const maxStatusLines = 3
 
 // messageLines is the status message wrapped to the width of the terminal, so no part of it is cut off.
 func (m Model) messageLines() []string {
-	if m.message == "" {
+	text := m.statusMessage()
+	if text == "" {
 		return []string{""}
 	}
-	return strings.Split(ansi.Wrap(m.linkify(prefixed(m.message)), max(m.width, minModalWidth), ""), "\n")
+	return strings.Split(ansi.Wrap(m.linkify(prefixed(text)), max(m.width, minModalWidth), ""), "\n")
 }
 
 // messageModal says the status message is too long for the status area and has not been read yet.

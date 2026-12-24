@@ -182,7 +182,8 @@ func (m Model) addHeader(s *screen) {
 	}
 	art, artW := m.bannerBlock()
 	info := m.infoLines(artW == 0)
-	midW := m.width - infoWidth - headerGap
+	infoW := m.infoColumn()
+	midW := m.width - infoW - headerGap
 	if artW > 0 {
 		midW -= artW + headerGap
 	}
@@ -190,7 +191,7 @@ func (m Model) addHeader(s *screen) {
 	grid, hits := m.hintGrid(midW, max(len(info), len(art)))
 	top := len(s.lines)
 	for i := 0; i < max(len(info), len(art), len(grid)); i++ {
-		line := fit(at(info, i), infoWidth) + strings.Repeat(" ", headerGap)
+		line := fit(at(info, i), infoW) + strings.Repeat(" ", headerGap)
 		line += fit(at(grid, i), max(midW, 0))
 		if artW > 0 {
 			line += strings.Repeat(" ", headerGap) + at(art, i)
@@ -198,11 +199,11 @@ func (m Model) addHeader(s *screen) {
 		s.add(strings.TrimRight(line, " "))
 	}
 	// The Context line opens the picker of contexts.
-	s.hit(hit{kind: hitFooter, y: top, x0: 0, x1: infoWidth, h: 1, key: keyContext})
+	s.hit(hit{kind: hitFooter, y: top, x0: 0, x1: infoW, h: 1, key: keyContext})
 	for _, h := range hits {
 		h.y += top
-		h.x0 += infoWidth + headerGap
-		h.x1 += infoWidth + headerGap
+		h.x0 += infoW + headerGap
+		h.x1 += infoW + headerGap
 		s.hit(h)
 	}
 	if artW > 0 && m.opts.Repository != "" {
@@ -228,18 +229,71 @@ func at(lines []string, i int) string {
 	return ""
 }
 
-// addCompactHeader is the one-line header of a short terminal: the context, the page and the way to the help.
+// infoColumn is the width of the left column. It gives up a few cells when the mouse marker and "? help" would not fit
+// beside it.
+func (m Model) infoColumn() int {
+	if m.width >= hintsMinWidth || m.mouseOn() {
+		return infoWidth
+	}
+	return min(infoWidth, m.width-headerGap-ansi.StringWidth(mouseOffWords+partGap+helpWords))
+}
+
+// addCompactHeader is the one-line header of a short terminal: the context, the page, a mouse that is off and the way
+// to the help. On a narrow terminal the version, then the page, then the end of a long context name give way, so the
+// mouse state and the help stay on screen.
 func (m Model) addCompactHeader(s *screen) {
 	y := len(s.lines)
-	left := m.th.label.Render("Context ") + sanitize.Clean(m.header.Context) + "   " + m.th.label.Render("Page ") + m.pageName() + "   "
+	context := m.th.label.Render("Context ") + sanitize.Clean(m.header.Context)
+	page := m.th.label.Render("Page ") + m.pageName()
+	version := ""
 	if v := sanitize.Clean(m.opts.Version); v != "" {
-		left += m.th.label.Render("deck ") + v + "   "
+		version = m.th.label.Render("deck ") + v
 	}
-	help := m.th.key.Render("?") + m.th.dim.Render(" help")
-	s.add(left + help)
-	s.hit(hit{kind: hitFooter, y: y, x0: 0, x1: ansi.StringWidth(m.th.label.Render("Context ") + sanitize.Clean(m.header.Context)), h: 1, key: keyContext})
-	x := ansi.StringWidth(left)
+	tail := m.mouseMarker() + m.th.key.Render("?") + m.th.dim.Render(" help")
+	room := m.width - ansi.StringWidth(tail)
+	left := joinParts(context, page, version)
+	for _, shorter := range []string{joinParts(context, page), joinParts(context)} {
+		if m.width > 0 && ansi.StringWidth(left) > room {
+			left = shorter
+		}
+	}
+	if m.width > 0 && ansi.StringWidth(left) > room {
+		context = ansi.Truncate(context, max(room-len(partGap), 0), "...")
+		left = joinParts(context)
+	}
+	s.add(left + tail)
+	s.hit(hit{kind: hitFooter, y: y, x0: 0, x1: ansi.StringWidth(context), h: 1, key: keyContext})
+	x := ansi.StringWidth(left + m.mouseMarker())
 	s.hit(hit{kind: hitFooter, y: y, x0: x, x1: x + 6, key: keyHelp})
+}
+
+// partGap is between the parts of the one-line header.
+const partGap = "   "
+
+// joinParts is the parts that are not empty, each followed by the gap.
+func joinParts(parts ...string) string {
+	var b strings.Builder
+	for _, p := range parts {
+		if p != "" {
+			b.WriteString(p + partGap)
+		}
+	}
+	return b.String()
+}
+
+// mouseOffWords marks a mouse that is off.
+const mouseOffWords = "mouse off"
+
+// helpWords is the way to the help where the header shows no other key.
+const helpWords = "? help"
+
+// mouseMarker stands before "? help" where the header has no key hints: it says the mouse is off, and nothing while it
+// is on.
+func (m Model) mouseMarker() string {
+	if m.mouseOn() {
+		return ""
+	}
+	return m.th.dim.Render(mouseOffWords) + partGap
 }
 
 // infoLines are the labelled facts of the left column.
@@ -322,6 +376,10 @@ func (m Model) hintGrid(w, rows int) ([]string, []hit) {
 	if m.width < hintsMinWidth {
 		hs = []hint{{key: keyHelp, label: "help", press: keyHelp}}
 	}
+	lead := ""
+	if m.width < hintsMinWidth {
+		lead = m.mouseMarker()
+	}
 	cols := max(1, min(hintColumns, w/hintCell))
 	cell := max(w/cols, hintCell)
 	lines := make([]string, rows)
@@ -333,7 +391,8 @@ func (m Model) hintGrid(w, rows int) ([]string, []hit) {
 		}
 		x := col * cell
 		styled, text := h.draw(m.th)
-		lines[row] += strings.Repeat(" ", x-ansi.StringWidth(ansi.Strip(lines[row]))) + styled
+		lines[row] += strings.Repeat(" ", x-ansi.StringWidth(ansi.Strip(lines[row]))) + lead + styled
+		x += ansi.StringWidth(lead)
 		if h.press != "" {
 			hits = append(hits, hit{kind: hitFooter, y: row, x0: x, x1: x + ansi.StringWidth(text), key: h.press})
 		}

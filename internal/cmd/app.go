@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/pflag"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/metadata"
 
 	"github.com/kubemoot/kubectl-deck/internal/auth"
@@ -218,14 +219,19 @@ func (a *app) connectTo(ctx context.Context, store config.Store, name string) (*
 	flags := genericclioptions.NewConfigFlags(false)
 	flags.KubeConfig = a.flags.KubeConfig
 	flags.Context = &name
-	pin, err := cluster.Pin(ctx, flags)
+	pin, err := cluster.Pin(ctx, flags, reachable)
 	if err != nil {
 		return nil, fmt.Errorf("cannot switch to %s: %w", name, err)
 	}
-	if _, err := cluster.CheckServer(ctx, pin.Client); err != nil {
-		return nil, &serverError{server: pin.Server, err: err}
-	}
 	return a.connection(pin, store)
+}
+
+// reachable refuses a context whose API server does not answer, and names the server.
+func reachable(ctx context.Context, client kubernetes.Interface, server string) error {
+	if err := cluster.Reach(ctx, client); err != nil {
+		return &serverError{server: server, err: err}
+	}
+	return nil
 }
 
 // authFor builds the per-entry authenticator. The clipboard is found only when an entry needs it.

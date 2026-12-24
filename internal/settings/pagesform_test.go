@@ -149,7 +149,7 @@ func TestEveryHintedFieldPointsAtItsHintAndNoTooltipsOnInputs(t *testing.T) {
 		}
 	}
 	entry := r.do("GET", "/entries?new=1", c, nil, nil).text
-	for _, id := range []string{"hint-target", "hint-remotePort", "hint-localPort", "hint-path", "hint-key", "hint-group", "hint-credential"} {
+	for _, id := range []string{"hint-target", "hint-remotePort", "hint-localPort", "hint-path", "hint-key", "hint-group", "hint-credential", "hint-command", "hint-credCommand"} {
 		if !strings.Contains(entry, `id="`+id+`"`) {
 			t.Errorf("no hint %s", id)
 		}

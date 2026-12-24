@@ -127,7 +127,9 @@ Click the banner to open its link in the browser (deck's README unless `bannerLi
 version under it to open the releases page, which `bannerLink` never changes (the help shows the same links: `w` opens
 deck on GitHub, `v` its releases). Click a row to select it, and click the selected row again to open it. The wheel
 moves the selection, and clicking a key hint in the header presses its key. The header's `m` hint says the state now,
-`Mouse on` or `Mouse off`. The keyboard works as before.
+`Mouse on` or `Mouse off`. Where the header shows only `? help`, `mouse off` stands beside it while the mouse is off.
+`m` leaves the status line as it is, so you can turn the mouse off to select a message there. The keyboard works as
+before.
 
 By default deck asks the terminal for clicks and the wheel only. With `"mouse": "hover"` it also highlights the row
 under the pointer, which makes the terminal report every movement of the pointer.
@@ -241,7 +243,7 @@ The text UI is a full-screen program, which a screen reader reads poorly. These 
 - **Reduced motion.** `--no-motion`, `REDUCE_MOTION=1` or `"motion": false` shows a still dot for a forward that is starting instead of the turning one. `NO_COLOR` and `TERM=dumb` turn motion off by themselves.
 - **Where you are.** The terminal cursor sits on the selected row, so a reader that follows the cursor follows the selection. A list longer than the screen scrolls around the selection, and the tab rule shows "5 of 40". `g` and `G`, `Home` and `End`, `PgUp` and `PgDn` move through it.
 - **What changed.** The status line says in words when a forward comes up or is lost ("Grafana is up", "Grafana forward lost") and after a link check ("link check: 3 answering, 1 no answer"). Each message starts with "note:", "warning:" or "error:", so its kind does not depend on color.
-- **Selecting and copying text.** While the mouse is captured the terminal cannot select text. Press `m` to turn mouse capture off (the header shows `m Mouse on` or `m Mouse off`, the state now) and the terminal selects as usual, and `m` again turns it on. Or use the terminal's own bypass: Shift+drag in Windows Terminal, GNOME Terminal and most Linux terminals, Option+drag in iTerm2 and Terminal.app. `y` copies the selected entry's address (never its credential) and says so in the status line. Every address in the detail pane and the status line is a link: ctrl+click opens it.
+- **Selecting and copying text.** While the mouse is captured the terminal cannot select text. Press `m` to turn mouse capture off (the header shows `m Mouse on` or `m Mouse off`, or `mouse off` beside `? help` on a narrow screen; `m` leaves the status line as it is) and the terminal selects as usual, and `m` again turns it on. Or use the terminal's own bypass: Shift+drag in Windows Terminal, GNOME Terminal and most Linux terminals, Option+drag in iTerm2 and Terminal.app. `y` copies the selected entry's address (never its credential) and says so in the status line. Every address in the detail pane and the status line is a link: ctrl+click opens it.
 - **Narrow terminals.** Under 60 columns the header becomes one line and every row is cut to the width of the terminal.
 
 The settings page (`kubectl deck settings`) has a "Skip to content" link, landmarks, a title that follows the page, fields tied to their error messages, and focus that moves to the new heading after each change. It reflows down to 320 pixels wide.
@@ -393,6 +395,7 @@ Each entry in the list has a star button for every page that shows it (pressed w
   modal that wraps all of its text: `y` allows, `n` or Esc refuses, and every other key, a held key, a key pressed
   in the 300 ms after the modal was first drawn, and the mouse do nothing. With `kubectl deck settings` alone it is a prompt on that
   terminal, and Ctrl+C or the idle stop leaves the change unwritten. Only `y` writes it.
+  The fields that take a command ("Command, one argument per line" and "Credential command, one argument per line") say so below them: "When you save, deck asks you in its terminal to allow this command, so a web page can never add one on its own."
 
 **Edit as JSON** shows the whole settings file as text, with colors for names, text, numbers and `true`, `false` and
 `null`, and line numbers. It is checked as you type and again on Save: first the JSON syntax ("line 12, column 5:
@@ -457,8 +460,11 @@ same as the first.
 
 Press `x`, or click the Context line in the header, to switch. The picker lists every context with its cluster, user
 and namespace, marks the current one, filters as you type, and switches on Enter. deck connects to the other cluster
-first. When its API server does not answer, the status line says so in plain words, nothing changes, and the picker
-opens again. When it does answer, discovery runs again, the pages and the list are rebuilt, and the status says
+first, and the status line says `connecting to <context>` with a spinner; `Esc` cancels and keeps the context you are
+in. A server that refuses or drops the connection ends the attempt at once, with the reason:
+`docker-desktop: cannot reach https://127.0.0.1:6443: connection refused; still on prod`. A server that sends nothing at
+all is given up on after 15 seconds. After a switch that did not happen nothing has changed, and `x` opens the picker
+again. When it does answer, discovery runs again, the pages and the list are rebuilt, and the status says
 "Switched to homelab (lab-k8s-1)". A switch changes deck's session only: it never writes the kubeconfig or its
 current-context, so `kubectl` in other terminals is unaffected, and `kubectl config use-context` in another terminal
 does not move this deck (a notice under the header says so).

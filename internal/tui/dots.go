@@ -78,10 +78,7 @@ func (m Model) forwardDot(status string) dotInfo {
 	case menu.StatusElsewhere:
 		return dotInfo{dotElsewhere, wordElsewhere, m.th.up}
 	case "starting", "reconnecting":
-		if m.opts.NoMotion {
-			return dotInfo{dotStarting, status, m.th.warn} // a still dot: nothing turns
-		}
-		return dotInfo{spinFrames[m.frame%len(spinFrames)], status, m.th.warn}
+		return dotInfo{m.spinGlyph(), status, m.th.warn}
 	case "lost":
 		return dotInfo{dotNoAnswer, "no answer (the forward is lost)", m.th.warn}
 	default:
@@ -108,10 +105,22 @@ func (m Model) linkDot(check int) dotInfo {
 // the link counts as reachable.
 func headRefused(code int) bool { return code == 405 || code == 501 }
 
-// needSpin reports whether any row on screen is starting, so the spinner has a frame to advance.
+// spinGlyph is the spinner's frame now, or its still picture when nothing may move.
+func (m Model) spinGlyph() string {
+	if m.opts.NoMotion {
+		return dotStarting
+	}
+	return spinFrames[m.frame%len(spinFrames)]
+}
+
+// needSpin reports whether a switch of context is in progress or any row on screen is starting, so the spinner has a
+// frame to advance.
 func (m Model) needSpin() bool {
 	if m.opts.NoMotion {
 		return false
+	}
+	if m.switching != nil {
+		return true
 	}
 	for _, r := range m.rows {
 		if r.Kind == kindForward && (r.Status == "starting" || r.Status == "reconnecting") {

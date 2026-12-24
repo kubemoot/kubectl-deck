@@ -46,7 +46,7 @@ func TestMTurnsMouseCaptureOffAndOn(t *testing.T) {
 	}
 	next, _ := m.key("m")
 	m = next.(Model)
-	if m.View().MouseMode != 0 || !strings.Contains(m.message, "mouse off") {
+	if m.View().MouseMode != 0 || m.message != "" {
 		t.Fatalf("mode %v %q", m.View().MouseMode, m.message)
 	}
 	next, _ = m.key("m")

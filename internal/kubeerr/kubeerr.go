@@ -5,6 +5,8 @@ package kubeerr
 import (
 	"context"
 	"errors"
+	"io"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -18,6 +20,8 @@ type Kind int
 const (
 	textConnRefused = "connection refused"
 	textNoSuchHost  = "no such host"
+	textConnReset   = "connection reset"
+	textBrokenPipe  = "broken pipe"
 )
 
 // The causes deck names. Other is anything deck cannot name: its text is shown as it is.
@@ -51,7 +55,7 @@ func Explain(err error) (Kind, string) {
 		return Plugin, "the credential plugin " + firstNonEmpty(m[1], m[2]) + " is not installed or not on your PATH"
 	}
 	if unreachable(err, text) {
-		return Unreachable, "the cluster did not answer (" + cause(err, text) + ")"
+		return Unreachable, "the cluster did not answer (" + Cause(err) + ")"
 	}
 	return Other, text
 }
@@ -84,10 +88,10 @@ func Advice(k Kind) string {
 }
 
 func unreachable(err error, text string) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || dropped(err) {
 		return true
 	}
-	for _, s := range []string{textConnRefused, "i/o timeout", "context deadline exceeded", textNoSuchHost, "Client.Timeout", "network is unreachable", "no route to host", "connection reset"} {
+	for _, s := range []string{textConnRefused, "i/o timeout", "context deadline exceeded", textNoSuchHost, "Client.Timeout", "network is unreachable", "no route to host", textConnReset, textBrokenPipe} {
 		if strings.Contains(text, s) {
 			return true
 		}
@@ -95,16 +99,28 @@ func unreachable(err error, text string) bool {
 	return false
 }
 
-func cause(err error, text string) string {
+// Cause is the short reason a server could not be reached.
+func Cause(err error) string {
+	text := err.Error()
 	switch {
 	case strings.Contains(text, textConnRefused):
-		return "connection refused"
+		return textConnRefused
 	case strings.Contains(text, textNoSuchHost):
-		return "no such host"
+		return textNoSuchHost
 	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(text, "timeout") || strings.Contains(text, "deadline"):
 		return "timed out"
+	case strings.Contains(text, textConnReset):
+		return textConnReset
+	case dropped(err) || strings.Contains(text, textBrokenPipe):
+		return "the connection was closed"
 	}
 	return "unreachable"
+}
+
+// dropped says a request ended because the other side closed the connection before it answered.
+func dropped(err error) bool {
+	var u *url.Error
+	return errors.As(err, &u) && (errors.Is(u, io.EOF) || errors.Is(u, io.ErrUnexpectedEOF))
 }
 
 // detail is the text after the first marker found, which is the part of a TLS error a person can use.
