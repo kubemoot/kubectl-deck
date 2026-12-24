@@ -140,7 +140,7 @@ func Advice(k Kind) string {
 }
 
 func unreachable(err error, text string) bool {
-	if errors.Is(err, context.DeadlineExceeded) || dropped(err) || unsent(err) {
+	if errors.Is(err, context.DeadlineExceeded) || dropped(err) || unsent(err) || socketLost(err) {
 		return true
 	}
 	for _, s := range []string{textConnRefused, "i/o timeout", "context deadline exceeded", textNoSuchHost, "Client.Timeout", "network is unreachable", "no route to host", textConnReset, textBrokenPipe, textIdleClosed, textConnGone, textUseClosed} {
@@ -159,22 +159,39 @@ func unsent(err error) bool {
 	return errors.As(err, &told) || (errors.As(err, &op) && op.Op == "dial") || (errors.As(err, &wait) && wait.Timeout())
 }
 
+// socketLost says the socket failed because the other side refused, reset or gave up the connection.
+func socketLost(err error) bool {
+	return isAny(err, refusedErrnos) || isAny(err, resetErrnos) || isAny(err, closedErrnos)
+}
+
 // Cause is the short reason a server could not be reached.
 func Cause(err error) string {
 	text := err.Error()
 	switch {
-	case strings.Contains(text, textConnRefused):
+	case refused(err, text):
 		return textConnRefused
 	case strings.Contains(text, textNoSuchHost):
 		return textNoSuchHost
-	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(text, "timeout") || strings.Contains(text, "deadline"):
+	case timedOut(err, text):
 		return "timed out"
-	case strings.Contains(text, textConnReset):
+	case isAny(err, resetErrnos) || strings.Contains(text, textConnReset):
 		return textConnReset
-	case dropped(err) || containsAny(text, textBrokenPipe, textIdleClosed, textConnGone, textUseClosed):
+	case closed(err, text):
 		return "the connection was closed"
 	}
 	return "unreachable"
+}
+
+func refused(err error, text string) bool {
+	return isAny(err, refusedErrnos) || strings.Contains(text, textConnRefused)
+}
+
+func timedOut(err error, text string) bool {
+	return errors.Is(err, context.DeadlineExceeded) || containsAny(text, "timeout", "deadline")
+}
+
+func closed(err error, text string) bool {
+	return dropped(err) || isAny(err, closedErrnos) || containsAny(text, textBrokenPipe, textIdleClosed, textConnGone, textUseClosed)
 }
 
 func containsAny(text string, parts ...string) bool {
