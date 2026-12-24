@@ -6,18 +6,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/rest"
 
 	"github.com/kubemoot/kubectl-deck/internal/cluster"
 	"github.com/kubemoot/kubectl-deck/internal/config"
 	"github.com/kubemoot/kubectl-deck/internal/discovery"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
-	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
@@ -65,20 +64,21 @@ func (a *app) startChecks(store config.Store) []cluster.Check {
 		}
 		a.down = down
 		cfg.Wrap(oneAttempt(down))
-		return nil
+		return cluster.Down{Why: down}
 	}}
 }
 
 // oneAttempt makes a request that gets no answer fail with why the cluster was down at start. client-go does not ask
-// again after such an error, so each call is one attempt, and a cluster that comes back answers.
+// again after such an error, so each call is one attempt, and a cluster that comes back answers. Any other error, and a
+// cancelled request, stay as they are.
 func oneAttempt(down error) func(http.RoundTripper) http.RoundTripper {
 	return func(next http.RoundTripper) http.RoundTripper {
 		return roundTrip(func(r *http.Request) (*http.Response, error) {
 			res, err := next.RoundTrip(r)
-			if err != nil {
-				return nil, down
+			if err != nil && r.Context().Err() == nil && kubeerr.Reachability(&url.Error{Op: r.Method, Err: err}) == kubeerr.NoAnswer {
+				return nil, &kubeerr.NoAnswerError{Text: down.Error()}
 			}
-			return res, nil
+			return res, err
 		})
 	}
 }
@@ -88,13 +88,8 @@ type roundTrip func(*http.Request) (*http.Response, error)
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // withoutCluster makes the connection of a cluster that could not be reached list nothing of the cluster and say why,
-// so the menu shows the settings file's entries at once, and ask the server once before a forward starts, so it fails
-// at once while the cluster is down and starts when it is back.
+// so the menu shows the settings file's entries at once.
 func withoutCluster(conn *session.Connection, down error) {
-	conn.Pin.IdentityNote = ""
-	ask := func(ctx context.Context) error { return cluster.Reach(ctx, conn.Pin.Client) }
-	conn.Forwarder = gated{next: conn.Forwarder, ask: ask, down: down}
-	conn.Proxy = gated{next: conn.Proxy, ask: ask, down: down}
 	conn.Discover = func(context.Context, discovery.Request) discovery.Result {
 		return discovery.Result{Notes: downNotes(down), Incomplete: true}
 	}
@@ -106,22 +101,6 @@ func downNotes(down error) []string {
 	text := down.Error()
 	at := strings.LastIndex(text, ": ")
 	return []string{text[:at], "reason: " + text[at+2:]}
-}
-
-// gated starts a forward only once the server answers.
-type gated struct {
-	next forward.Forwarder
-	ask  func(context.Context) error
-	down error
-}
-
-// Start asks the server once and starts the forward when it answered, even with a refusal.
-func (g gated) Start(ctx context.Context, spec forward.Spec) (forward.Handle, error) {
-	var answered *apierrors.StatusError
-	if err := g.ask(ctx); err != nil && !errors.As(err, &answered) {
-		return nil, g.down
-	}
-	return g.next.Start(ctx, spec)
 }
 
 // downFor is the error of choosing what to open. While the cluster is down, anything but a link or a command needs it,
@@ -143,7 +122,7 @@ func atStart(ctx context.Context, name string, err error) error {
 	if !errors.As(err, &se) {
 		return nil
 	}
-	if kind, _ := kubeerr.Explain(err); kind != kubeerr.Unreachable {
+	if kubeerr.Reachability(se.err) != kubeerr.NoAnswer {
 		return nil
 	}
 	return errors.New(cannotReach(name, se))

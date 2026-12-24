@@ -104,7 +104,11 @@ func (s *Session) HeldElsewhere(ctx context.Context) func(entry.Entry) bool {
 	}
 	identity := ""
 	if len(stems) > 0 {
-		identity = s.Current().Identity
+		c, err := s.Identified(ctx)
+		if err != nil {
+			return func(entry.Entry) bool { return false } // a cluster that is down has no identity to match
+		}
+		identity = c.Pin.Identity
 	}
 	return func(e entry.Entry) bool {
 		return e.Kind == entry.KindForward && stems[forwardKey(identity, e).Name()]

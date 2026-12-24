@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -22,6 +24,10 @@ const (
 	textNoSuchHost  = "no such host"
 	textConnReset   = "connection reset"
 	textBrokenPipe  = "broken pipe"
+	// What the HTTP client says when the other side closed a connection it was about to use or was using.
+	textIdleClosed = "server closed idle connection"
+	textConnGone   = "transport connection broken"
+	textUseClosed  = "use of closed network connection"
 )
 
 // The causes deck names. Other is anything deck cannot name: its text is shown as it is.
@@ -35,6 +41,41 @@ const (
 )
 
 var pluginName = regexp.MustCompile(`executable "?([^"\s:]+)"? (?:file )?not found|exec: "([^"]+)": executable file not found`)
+
+// Answer is what a call to the server says about reaching it.
+type Answer int
+
+// The answers. Every decision about whether the cluster is there goes by them.
+const (
+	// Heard means the server answered, a refusal of the credentials or of the account included.
+	Heard Answer = iota
+	// NoAnswer means nothing came back: the dial, the name lookup or the connection failed, or there was silence.
+	NoAnswer
+	// Broken means the call failed for a reason of its own (a certificate, a credential plugin, a cancellation), which is
+	// reported as itself.
+	Broken
+)
+
+// Reachability says what the error of a call to the server means for reaching it.
+func Reachability(err error) Answer {
+	var status apierrors.APIStatus
+	if err == nil || errors.As(err, &status) {
+		return Heard
+	}
+	switch kind, _ := Explain(err); kind {
+	case Credentials, Forbidden:
+		return Heard
+	case Unreachable:
+		return NoAnswer
+	}
+	return Broken
+}
+
+// NoAnswerError is a request that got no answer, told in the words given. It wraps nothing, so client-go does not ask
+// again.
+type NoAnswerError struct{ Text string }
+
+func (e *NoAnswerError) Error() string { return e.Text }
 
 // Explain classifies the error and returns the cause in words that start with a lower-case letter and carry no full
 // stop, so they read after a colon. For Other the words are the error's own text.
@@ -51,13 +92,24 @@ func Explain(err error) (Kind, string) {
 	case strings.Contains(text, "x509:") || strings.Contains(text, "tls: "):
 		return Certificate, "a certificate problem (" + detail(text, "x509:", "tls:") + ")"
 	}
-	if m := pluginName.FindStringSubmatch(text); m != nil {
-		return Plugin, "the credential plugin " + firstNonEmpty(m[1], m[2]) + " is not installed or not on your PATH"
+	if words, ok := plugin(text); ok {
+		return Plugin, words
 	}
 	if unreachable(err, text) {
 		return Unreachable, "the cluster did not answer (" + Cause(err) + ")"
 	}
 	return Other, text
+}
+
+// plugin is the words for a credential plugin that is missing or failed, when the error is one.
+func plugin(text string) (string, bool) {
+	if m := pluginName.FindStringSubmatch(text); m != nil {
+		return "the credential plugin " + firstNonEmpty(m[1], m[2]) + " is not installed or not on your PATH", true
+	}
+	if strings.Contains(text, "getting credentials: exec:") {
+		return "the credential plugin failed (" + detail(text, "exec:") + ")", true
+	}
+	return "", false
 }
 
 // forbiddenText is how the API server words a refusal of the account, which a tunnel's error keeps as plain text when
@@ -88,15 +140,23 @@ func Advice(k Kind) string {
 }
 
 func unreachable(err error, text string) bool {
-	if errors.Is(err, context.DeadlineExceeded) || dropped(err) {
+	if errors.Is(err, context.DeadlineExceeded) || dropped(err) || unsent(err) {
 		return true
 	}
-	for _, s := range []string{textConnRefused, "i/o timeout", "context deadline exceeded", textNoSuchHost, "Client.Timeout", "network is unreachable", "no route to host", textConnReset, textBrokenPipe} {
+	for _, s := range []string{textConnRefused, "i/o timeout", "context deadline exceeded", textNoSuchHost, "Client.Timeout", "network is unreachable", "no route to host", textConnReset, textBrokenPipe, textIdleClosed, textConnGone, textUseClosed} {
 		if strings.Contains(text, s) {
 			return true
 		}
 	}
 	return false
+}
+
+// unsent says the request never got as far as an answer: it was already told so, or the dial or a network wait failed.
+func unsent(err error) bool {
+	var told *NoAnswerError
+	var op *net.OpError
+	var wait net.Error
+	return errors.As(err, &told) || (errors.As(err, &op) && op.Op == "dial") || (errors.As(err, &wait) && wait.Timeout())
 }
 
 // Cause is the short reason a server could not be reached.
@@ -111,10 +171,14 @@ func Cause(err error) string {
 		return "timed out"
 	case strings.Contains(text, textConnReset):
 		return textConnReset
-	case dropped(err) || strings.Contains(text, textBrokenPipe):
+	case dropped(err) || containsAny(text, textBrokenPipe, textIdleClosed, textConnGone, textUseClosed):
 		return "the connection was closed"
 	}
 	return "unreachable"
+}
+
+func containsAny(text string, parts ...string) bool {
+	return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(text, p) })
 }
 
 // dropped says a request ended because the other side closed the connection before it answered.

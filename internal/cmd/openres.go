@@ -48,7 +48,11 @@ func triesService(name string) bool { return name != "" && !strings.Contains(nam
 // buildResource is the one path for every kind: the kind/name argument and the plain-name fallback both come here. A
 // Service deck already lists opens as its entry; anything else is read from the cluster.
 func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, ref resource.Ref) (openPlan, error) {
-	pin := s.Current()
+	c, err := s.Identified(ctx)
+	if err != nil {
+		return openPlan{}, err
+	}
+	pin := c.Pin
 	ns := a.namespaceFor(pin)
 	if ref.Kind == resource.Service {
 		if listed, ok := listedService(m.Entries, ns, ref.Name); ok {

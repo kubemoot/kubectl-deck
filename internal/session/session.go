@@ -124,6 +124,22 @@ func (s *Session) conn() Connection {
 	return Connection{Pin: s.Pin, Discover: s.Discover, Forwarder: s.Forwarder, Proxy: s.Proxy, Auth: s.Auth}
 }
 
+// Identified is the current connection with the cluster's identity read, which every lock key and every entry's cluster
+// goes by. Only a session started while the cluster was down has anything to read.
+func (s *Session) Identified(ctx context.Context) (Connection, error) {
+	c := s.conn()
+	pin, err := c.Pin.Identified(ctx)
+	if err != nil || pin == c.Pin {
+		return c, err
+	}
+	s.mu.Lock()
+	if s.Pin == c.Pin { // else a switch, or another call, got here first
+		s.Pin = pin
+	}
+	s.mu.Unlock()
+	return s.conn(), nil
+}
+
 // Current is the cluster the session is pinned to now.
 func (s *Session) Current() *cluster.Pinned { return s.conn().Pin }
 
@@ -355,7 +371,10 @@ func (s *Session) OpenGated(ctx context.Context, e entry.Entry, gate Gate) (Open
 	if e.Disabled != "" {
 		return Opened{}, fmt.Errorf("%s cannot be opened: %s", e.Name, e.Disabled)
 	}
-	c := s.conn()
+	c, err := s.connFor(ctx, e)
+	if err != nil {
+		return Opened{}, err
+	}
 	if e.Cluster != "" && e.Cluster != c.Pin.Identity {
 		return Opened{}, errors.New("the entry was discovered on a different cluster than the one deck is pinned to")
 	}
@@ -399,7 +418,20 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 // TakeOver starts this deck's own forward for an entry another deck held, on the local port that deck used when it is
 // free, else as any open chooses one. A forward that is held again by now is used as it is.
 func (s *Session) TakeOver(ctx context.Context, e entry.Entry, port int, gate Gate) (Opened, error) {
-	return s.openOrStart(ctx, s.conn(), e, port, gate)
+	c, err := s.Identified(ctx)
+	if err != nil {
+		return Opened{}, err
+	}
+	return s.openOrStart(ctx, c, e, port, gate)
+}
+
+// connFor is the connection an open of the entry uses: identified for a forward, and as it is for a link or a command,
+// which need no cluster.
+func (s *Session) connFor(ctx context.Context, e entry.Entry) (Connection, error) {
+	if e.Kind != entry.KindForward {
+		return s.conn(), nil
+	}
+	return s.Identified(ctx)
 }
 
 // openOrStart uses the forward that is up, or starts one; prefer is a local port to take when it is free, 0 for none.
