@@ -69,7 +69,8 @@ func TestOnlyTheMachinesOwnLoopbackNamesOnThePortAreServed(t *testing.T) {
 	refused := []string{"other.localhost:" + port, "Grafana-2.localhost:" + port, "x.localhost:" + port, "grafana.localhost:" + other,
 		"evil.example:" + port, "evil.localhost.attacker.com:" + port, "localhost.attacker.com:" + port,
 		"localhost:" + other, "localhost", "x.localhost", "127.0.0.2:" + port,
-		"a.b.localhost:" + port, "[::ffff:127.0.0.1]:" + port, "0.0.0.0:" + port,
+		"a.b.localhost:" + port, "grafana.localhost.evil.example:" + port, "evil-grafana.localhost:" + port,
+		"[::ffff:127.0.0.1]:" + port, "0.0.0.0:" + port,
 	}
 	for _, host := range refused {
 		if resp, _ := get(t, h, host, "/", nil); resp.StatusCode != http.StatusForbidden {
