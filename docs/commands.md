@@ -342,8 +342,9 @@ States are `up`, `up (held by another deck)`, `link` (printed only), `skipped` (
 `failed`. Its own forwards write lock records, so `list --forwards` and `stop` see them. Notes and later state changes go
 to standard error.
 
-A forward another deck holds is used as it is, and `up` watches that deck's lock, which the operating system releases
-when the deck ends, however it ends. `up` then takes the forward over: it starts its own on the same local port when that
+A forward another deck holds is used as it is, and `up` watches it: the lock folder, which a deck that ends normally
+changes, and, for one that is killed, the holder's record and lock, looked at four times a second.
+`up` then takes the forward over: it starts its own on the same local port when that
 is free, and says so in one line on standard error (`Grafana: the deck that held it is gone; took over the forward at
 http://grafana.localhost:24213`). When another deck got there first, `up` says so and watches that one. When it cannot
 take the forward over, it says why and exits 1. A holder that stops the forward because of `kubectl deck stop` counts the

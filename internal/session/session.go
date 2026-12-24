@@ -396,11 +396,6 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 	return s.openOrStart(ctx, c, e, 0, gate)
 }
 
-// HolderGone reports when no deck holds the entry's forward any more (lock.Store.Released).
-func (s *Session) HolderGone(e entry.Entry) <-chan error {
-	return s.Locks.Released(forwardKey(s.Current().Identity, e))
-}
-
 // TakeOver starts this deck's own forward for an entry another deck held, on the local port that deck used when it is
 // free, else as any open chooses one. A forward that is held again by now is used as it is.
 func (s *Session) TakeOver(ctx context.Context, e entry.Entry, port int, gate Gate) (Opened, error) {
