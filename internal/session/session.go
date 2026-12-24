@@ -199,16 +199,20 @@ type Menu struct {
 	Discovered []entry.Entry
 	// Notes say why the menu may be shorter than expected, or what to be careful about.
 	Notes []string
-	File  *config.File
+	// SettingsNotes say what of the shared files and overrides is not applied; they are apart from Notes so each view
+	// can keep them short.
+	SettingsNotes []string
+	File          *config.File
 	// found are the notes the cluster and the identity gave; Notes adds what the file says (a page naming a group no
 	// entry has), recomputed when the file is reloaded.
 	found []string
 }
 
-// setNotes builds Notes from the found notes and the file's page warnings.
-func (m *Menu) setNotes() {
+// setNotes builds Notes from the found notes and the file's page warnings, and SettingsNotes from what the file and
+// the shared files give that is not applied, in the context.
+func (m *Menu) setNotes(context string) {
 	m.Notes = append(append([]string(nil), m.found...), pages.Warnings(m.File, groupsOf(m.Entries))...)
-	m.Notes = append(m.Notes, m.File.SharedNotes(m.Discovered)...)
+	m.SettingsNotes = append(m.File.SharedNotes(m.Discovered), m.File.UnmatchedNotes(m.Discovered, context)...)
 }
 
 // Load discovers the cluster's entries and merges them with the settings file.
@@ -236,7 +240,7 @@ func (s *Session) load(ctx context.Context, c Connection, namespaces []string) (
 	if c.Pin.IdentityNote != "" {
 		m.found = append(m.found, c.Pin.IdentityNote)
 	}
-	m.setNotes()
+	m.setNotes(c.Pin.Context)
 	return m, nil
 }
 
@@ -248,7 +252,7 @@ func (s *Session) Reload(m *Menu) error {
 	}
 	m.File = file
 	m.Entries = config.Visible(file.Merge(m.Discovered, s.Current().Context))
-	m.setNotes()
+	m.setNotes(s.Current().Context)
 	return nil
 }
 

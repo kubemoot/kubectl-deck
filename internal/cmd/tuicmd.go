@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -213,7 +214,22 @@ func (c *controller) Header() tui.Header {
 	return h
 }
 
-func (c *controller) Notes() []string { return c.cur().Notes }
+// Notes are the notes of the menu, with one line that counts those on the settings files.
+func (c *controller) Notes() []string {
+	m := c.cur()
+	n := len(m.SettingsNotes)
+	if n == 0 {
+		return m.Notes
+	}
+	words := "notes on shared files and overrides; press ? to read them"
+	if n == 1 {
+		words = "note on shared files and overrides; press ? to read it"
+	}
+	return append(slices.Clone(m.Notes), fmt.Sprintf("%d %s", n, words))
+}
+
+// SettingsNotes are the notes the menu's help lists in full.
+func (c *controller) SettingsNotes() []string { return c.cur().SettingsNotes }
 
 func (c *controller) Rows() []menu.Row {
 	cur := c.cur()

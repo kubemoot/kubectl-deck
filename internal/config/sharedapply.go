@@ -65,6 +65,33 @@ func (f *File) SharedValues(name string) []SharedValue {
 	return out
 }
 
+// UnmatchedNotes name the overrides, the person's own and the shared ones, that change no entry: no discovered entry
+// has their name. With nothing discovered, nothing can be said.
+func (f *File) UnmatchedNotes(discovered []entry.Entry, context string) []string {
+	if len(discovered) == 0 {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, d := range discovered {
+		known[d.Name] = true
+	}
+	var notes leftOut
+	for _, o := range f.Overrides {
+		if Shows(o.ShowIn, context) && !known[o.Name] {
+			notes.add("override %q matches no entry", o.Name)
+		}
+	}
+	for _, l := range f.Layers {
+		for _, o := range l.File.Overrides {
+			if !known[o.Name] {
+				known[o.Name] = true
+				notes.add("shared %s: the override of %q matches no entry", l.Source, o.Name)
+			}
+		}
+	}
+	return notes.list()
+}
+
 // SharedOn is what the shared files set on the entry that is in effect there: for each field the last file that sets it,
 // unless the person's own override sets it too or the value was left out.
 func (f *File) SharedOn(e entry.Entry, context string) []SharedValue {

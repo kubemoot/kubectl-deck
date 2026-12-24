@@ -100,9 +100,7 @@ a stable array. A record whose deck ended is counted on standard error and never
 
 func printHeader(w io.Writer, s *session.Session, m *session.Menu) {
 	_, _ = fmt.Fprintf(w, "context %s, cluster %s\n", s.Current().Context, s.Current().ClusterLabel())
-	for _, n := range m.Notes {
-		_, _ = fmt.Fprintf(w, "note: %s\n", n)
-	}
+	printNotes(w, m)
 }
 
 func validOutput(format string) bool {
