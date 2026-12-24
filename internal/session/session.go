@@ -358,6 +358,9 @@ func (s *Session) OpenGated(ctx context.Context, e entry.Entry, gate Gate) (Open
 	}
 }
 
+// ErrHolderStarting says another deck holds the forward and its port does not answer.
+var ErrHolderStarting = errors.New("another deck holds this forward but its port does not answer; it may be starting, try again")
+
 // openExisting opens the forward that is up already, in this deck or another. found is false when there is none.
 func (s *Session) openExisting(ctx context.Context, c Connection, e entry.Entry, key lock.Key, gate Gate) (Opened, bool, error) {
 	if st := s.runningFor(key); st != nil {
@@ -371,12 +374,28 @@ func (s *Session) openExisting(ctx context.Context, c Connection, e entry.Entry,
 		out, err := s.reuseForward(ctx, c, e, info, gate)
 		return out, true, err
 	case lock.NotServing:
-		return Opened{}, true, errors.New("another deck holds this forward but its port does not answer; it may be starting, try again")
+		return Opened{}, true, ErrHolderStarting
 	}
 	return Opened{}, false, nil
 }
 
 func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, gate Gate) (Opened, error) {
+	return s.openOrStart(ctx, c, e, 0, gate)
+}
+
+// HolderGone reports when no deck holds the entry's forward any more (lock.Store.Released).
+func (s *Session) HolderGone(e entry.Entry) <-chan error {
+	return s.Locks.Released(forwardKey(s.Current().Identity, e))
+}
+
+// TakeOver starts this deck's own forward for an entry another deck held, on the local port that deck used when it is
+// free, else as any open chooses one. A forward that is held again by now is used as it is.
+func (s *Session) TakeOver(ctx context.Context, e entry.Entry, port int, gate Gate) (Opened, error) {
+	return s.openOrStart(ctx, s.conn(), e, port, gate)
+}
+
+// openOrStart uses the forward that is up, or starts one; prefer is a local port to take when it is free, 0 for none.
+func (s *Session) openOrStart(ctx context.Context, c Connection, e entry.Entry, prefer int, gate Gate) (Opened, error) {
 	key := forwardKey(c.Pin.Identity, e)
 	if out, found, err := s.openExisting(ctx, c, e, key, gate); found {
 		return out, err
@@ -386,6 +405,9 @@ func (s *Session) openForward(ctx context.Context, c Connection, e entry.Entry, 
 		return Opened{}, err
 	}
 	start, want, busy := s.localPortFor(e)
+	if prefer > 0 && e.LocalPort == 0 && s.portFree(prefer) {
+		start, busy = prefer, false
+	}
 	l, err := s.startForward(ctx, c, e, key, start)
 	if err != nil && e.LocalPort == 0 && start != 0 && strings.Contains(err.Error(), forward.ErrPortInUse.Error()) {
 		// the port was free when checked and taken before the bind (another forward of this command, say): take any free one
@@ -833,16 +855,19 @@ func PreferredPort(identity string, e entry.Entry) int {
 
 // localPortFor is the port to start the forward on: the entry's own, else the preferred one when it is free, else 0 (any
 // free port, which the forward chooses). busy says the preferred port was taken.
+func (s *Session) portFree(port int) bool {
+	if s.PortFree != nil {
+		return s.PortFree(port)
+	}
+	return loopback.Available(port)
+}
+
 func (s *Session) localPortFor(e entry.Entry) (start, preferred int, busy bool) {
 	if e.LocalPort != 0 {
 		return e.LocalPort, e.LocalPort, false
 	}
-	free := s.PortFree
-	if free == nil {
-		free = loopback.Available
-	}
 	want := PreferredPort(s.Current().Identity, e)
-	if free(want) {
+	if s.portFree(want) {
 		return want, want, false
 	}
 	return 0, want, true
