@@ -139,21 +139,26 @@ func (r *run) poke() {
 
 func (r *run) set(state State, reason string) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.setLocked(state, reason)
+}
+
+// setLocked records and publishes a state; the caller holds mu. A change that depends on what the run looked like a
+// moment ago makes its check and this call under one lock, so a stale report never lands after a newer one.
+func (r *run) setLocked(state State, reason string) {
 	if state == Up && r.watchWarn != "" {
 		reason = r.watchWarn
 	} else if state == Up && r.notReady {
 		reason = "pod " + r.current + " is not Ready; forwarding to it as chosen"
 	}
 	s := Status{State: state, Reason: reason, LocalPort: r.local, Pod: r.current, Denied: r.denied}
-	changed := s != r.status
-	r.status = s
-	r.mu.Unlock()
-	if changed {
+	if s != r.status {
+		r.status = s
 		r.publish(s)
 	}
 }
 
-// publish delivers a state without blocking; when the reader is slow the oldest is dropped.
+// publish delivers a state without blocking, so it is safe under mu; when the reader is slow the oldest is dropped.
 func (r *run) publish(s Status) {
 	for {
 		select {
@@ -232,9 +237,7 @@ func (r *run) ensureForward(pk pick, notReady bool) {
 		return
 	}
 	if same {
-		if r.Status().State == Up {
-			r.set(Up, "") // refreshes the reason when following changes started or stopped working
-		}
+		r.refreshUp()
 		return
 	}
 	r.stopForward()
@@ -242,6 +245,15 @@ func (r *run) ensureForward(pk pick, notReady bool) {
 		return
 	}
 	r.startForward(pk)
+}
+
+// refreshUp refreshes the reason of an Up forward when following changes started or stopped working.
+func (r *run) refreshUp() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.status.State == Up {
+		r.setLocked(Up, "")
+	}
 }
 
 // portFree checks the local port before a forward (re)starts. The previous forward is stopped and waited for, so a
@@ -281,45 +293,61 @@ func (r *run) startForward(pk pick) {
 
 func (r *run) ready(gen, localPort int) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if gen != r.gen {
-		r.mu.Unlock()
 		return
 	}
 	r.local = localPort
 	r.denied = false
-	r.mu.Unlock()
-	r.set(Up, "")
+	r.setLocked(Up, "")
 }
 
 // ended handles a forward that returned. One that this run cancelled is expected; one that ended
 // by itself lost its connection, and is started again after the retry delay.
 func (r *run) ended(fctx context.Context, gen int, err error) {
-	if fctx.Err() != nil {
-		return
+	// The error is read before the lock is taken: its text is the backend's code.
+	end := endOf(err)
+	if r.report(fctx, gen, end) && !end.portTaken {
+		time.AfterFunc(r.c.retryDelay(), r.poke)
 	}
+}
+
+// forwardEnd is what the error of an ended forward means, whichever way it arrived: the dial at the start, the dial of a
+// reconnect or a stream that failed later.
+type forwardEnd struct {
+	portTaken bool
+	denied    bool
+	cause     string
+}
+
+func endOf(err error) forwardEnd {
+	if err == nil {
+		return forwardEnd{}
+	}
+	return forwardEnd{
+		portTaken: errors.Is(err, ErrPortInUse),
+		denied:    kubeerr.IsForbidden(err),
+		cause:     ": " + describe(err),
+	}
+}
+
+// report records the end of forward gen and says whether it was still the current one. It does all of it under one
+// lock: a wake between the steps would start the next forward, and this report would then overwrite that one's state.
+func (r *run) report(fctx context.Context, gen int, end forwardEnd) bool {
 	r.mu.Lock()
-	if gen != r.gen {
-		r.mu.Unlock()
-		return
+	defer r.mu.Unlock()
+	if fctx.Err() != nil || gen != r.gen {
+		return false
 	}
 	r.fwdCancel = nil
-	pod := r.current
-	local := r.local
-	if errors.Is(err, ErrPortInUse) {
-		r.refused = &pick{Pod: pod, Port: r.currentPrt}
+	if end.portTaken {
+		r.refused = &pick{Pod: r.current, Port: r.currentPrt}
+		r.setLocked(Lost, fmt.Sprintf("%s (%s)", ErrPortInUse.Error(), loopback.Display(r.local)))
+		return true
 	}
-	r.mu.Unlock()
-	if errors.Is(err, ErrPortInUse) {
-		r.set(Lost, fmt.Sprintf("%s (%s)", ErrPortInUse.Error(), loopback.Display(local)))
-		return
-	}
-	reason := "the connection to pod " + pod + " ended"
-	if err != nil {
-		reason += ": " + describe(err)
-	}
-	r.deny(kubeerr.IsForbidden(err))
-	r.set(Reconnecting, reason)
-	time.AfterFunc(r.c.retryDelay(), r.poke)
+	r.denied = end.denied
+	r.setLocked(Reconnecting, "the connection to pod "+r.current+" ended"+end.cause)
+	return true
 }
 
 // deny records whether the last failure was the cluster refusing this account, for the next status.
