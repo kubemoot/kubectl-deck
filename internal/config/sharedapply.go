@@ -65,6 +65,56 @@ func (f *File) SharedValues(name string) []SharedValue {
 	return out
 }
 
+// SharedOn is what the shared files set on the entry that is in effect there: for each field the last file that sets it,
+// unless the person's own override sets it too or the value was left out.
+func (f *File) SharedOn(e entry.Entry, context string) []SharedValue {
+	if e.Key == "" {
+		return nil
+	}
+	own := f.overridesIn(context)[e.Key]
+	mine := map[string]bool{
+		fieldName: own.Rename != "", fieldGroup: own.Group != "", fieldDescription: own.Description != "",
+		fieldTags: len(own.Tags) > 0, fieldHidden: own.Hide != nil,
+	}
+	now := map[string]string{
+		fieldName: e.Name, fieldGroup: e.Group, fieldDescription: e.Description,
+		fieldTags: strings.Join(e.Tags, listSeparator), fieldHidden: fmt.Sprint(e.Hide),
+	}
+	var out []SharedValue
+	for _, v := range lastOfEach(f.SharedValues(e.Key)) {
+		value := v.Value
+		if v.Field == fieldTags {
+			kept, _ := sharedTags(strings.Split(value, listSeparator))
+			value = strings.Join(kept, listSeparator)
+		}
+		if !mine[v.Field] && now[v.Field] == value {
+			out = append(out, SharedValue{v.Field, value, v.Source})
+		}
+	}
+	return out
+}
+
+// lastOfEach keeps the last value of each field, in the order those values were given.
+func lastOfEach(values []SharedValue) []SharedValue {
+	var out []SharedValue
+	for i, v := range values {
+		if !slices.ContainsFunc(values[i+1:], func(later SharedValue) bool { return later.Field == v.Field }) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// The fields a shared file sets, as a person reads them.
+const (
+	fieldName        = "name"
+	fieldGroup       = "group"
+	fieldDescription = "description"
+	fieldTags        = "tags"
+	fieldHidden      = "hidden"
+	listSeparator    = ", "
+)
+
 func valuesOf(o shared.Override, source string) []SharedValue {
 	var out []SharedValue
 	add := func(field, value string) {
@@ -72,12 +122,12 @@ func valuesOf(o shared.Override, source string) []SharedValue {
 			out = append(out, SharedValue{field, value, source})
 		}
 	}
-	add("name", o.Rename)
-	add("group", o.Group)
-	add("description", o.Description)
-	add("tags", strings.Join(o.Tags, ", "))
+	add(fieldName, o.Rename)
+	add(fieldGroup, o.Group)
+	add(fieldDescription, o.Description)
+	add(fieldTags, strings.Join(o.Tags, listSeparator))
 	if o.Hide != nil {
-		add("hidden", fmt.Sprint(*o.Hide))
+		add(fieldHidden, fmt.Sprint(*o.Hide))
 	}
 	return out
 }

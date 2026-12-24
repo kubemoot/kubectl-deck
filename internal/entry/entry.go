@@ -152,6 +152,8 @@ type Entry struct {
 	Disabled string `json:"-"`
 	// Key is the name the entry was discovered under; overrides match on it. Empty for file entries.
 	Key string `json:"-"`
+	// Object is the name of the Kubernetes object a discovered entry came from; the entry's own name may differ.
+	Object string `json:"-"`
 	// Base is the name before a clash with another entry added the namespace to Name; empty when it was not qualified.
 	Base string `json:"-"`
 	// Cluster is the identity of the cluster a discovered entry came from.

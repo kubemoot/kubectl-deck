@@ -32,6 +32,7 @@ func common(o object, source string, a *app) entry.Entry {
 		Description: textOr(o.ann(annDescription), description),
 		User:        limit(o.ann(annUser)),
 		Namespace:   o.namespace,
+		Object:      o.name,
 		Source:      source,
 	}
 	e.Credential, e.Refused = credentialFrom(o)

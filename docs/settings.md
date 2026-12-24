@@ -241,6 +241,8 @@ not show. A field that holds `null` is the same as one left out. One file gives 
 files set on an entry, with the file it comes from, and never edits them. Moving an entry up or down in a group writes
 that group's whole order to your file, which then wins over the shared order.
 
+The detail pane of an entry (`i`) says which shared file set its name, group, description, tags or hiding.
+
 A file fetched by address is read once in each run of deck. See [Security](security.md#shared-files) for what the fetch
 sends and keeps.
 
