@@ -145,7 +145,9 @@ func (a *app) stillProgress(store config.Store) bool {
 // showConnecting shows the connecting state on a terminal until the function it returns is called, which erases it.
 func (a *app) showConnecting(name string, still bool) func() {
 	if a.progress == nil {
-		return func() {}
+		return func() {
+			// Nothing was drawn when there is no terminal, so there is nothing to erase.
+		}
 	}
 	words := tui.ConnectingWords(name, "Ctrl+C cancels")
 	draw := func(frame int) { _, _ = fmt.Fprint(a.progress, "\r"+tui.SpinFrame(frame, still)+" "+words) }
