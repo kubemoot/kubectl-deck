@@ -44,7 +44,7 @@ Page    Kubernetes
 		{"medium: the key hints, no banner", 100, `Context prod[2J                               enter Open                 h Hide
 Cluster k.example                             ^↵ o Favorite              d Delete
 User    admin                                 / Filter                   s Settings
-deck    v0.1.0                                tab Page                   m Mouse on/off
+deck    v0.1.0                                tab Page                   m Mouse on
 K8s     v1.35.1                               ↑↓ j/k Select              ? Help
 Page    Kubernetes                            J/K ⇧↑↓ Reorder            q Quit
 ` + rule + strings.Repeat("─", 100-len([]rune(rule)))},
@@ -190,8 +190,8 @@ func TestTheHelpScreensRepositoryLineSaysWhatItOpensAndItIsClickable(t *testing.
 	m, _ = press(m, "?")
 	lines := strings.Split(viewText(m), "\n")
 	repo := hitOf(t, m, hitRepo, func(h hit) bool { return h.x0 < 20 && h.y > 6 })
-	if first := lines[repo.y]; !strings.Contains(first, "Keys") || !strings.Contains(first, "o opens the deck repository on GitHub, v its releases") {
-		t.Fatalf("the help's repository line says what o and v open: %q", first)
+	if first := lines[repo.y]; !strings.Contains(first, "Links") || !strings.Contains(first, "w opens deck on GitHub, v its releases") {
+		t.Fatalf("the help's repository line says what w and v open: %q", first)
 	}
 	next, cmd := m.Update(click(repo.x0, repo.y))
 	if cmd == nil || next.(Model).help {
@@ -204,8 +204,8 @@ func TestTheHelpScreensRepositoryLineSaysWhatItOpensAndItIsClickable(t *testing.
 	if next, _ := m.Update(click(60, 10)); !next.(Model).help {
 		t.Fatal("a click elsewhere leaves the help open")
 	}
-	if _, cmd := press(m, "o"); cmd == nil {
-		t.Fatal("the o key still opens it")
+	if _, cmd := press(m, "w"); cmd == nil {
+		t.Fatal("the w key still opens it")
 	}
 }
 

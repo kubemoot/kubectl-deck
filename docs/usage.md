@@ -29,7 +29,7 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `g`, `G`, Home, End, PgUp, PgDn | the first row, the last row, a screenful up or down. The pickers and the forwards panel take the same keys (in a picker's filter `g`, `G`, `j` and `k` are text, and PgUp, PgDn, Home and End still move) |
 | `h` | hide the entry, or unhide it when hidden rows are shown; saved to the settings file |
 | `a` | show or hide the hidden entries |
-| `:` | a command line: type a command as after `kubectl deck` (`open`, `routes`, `status`, `annotate` or `stop`), Enter runs it and the output shows in a panel that scrolls; the line starts as `open "<entry>" `; Ctrl+U clears it, Ctrl+W deletes the previous word, Home and End move the cursor, and typing `routes`, `status`, `annotate`, `stop` or `open` and a space replaces that filled line; up and down walk the history of this run; Esc cancels (see [CLI and menu](#cli-and-menu)) |
+| `:` | press `:` in the menu to type a deck command without leaving it: what you would type after `kubectl deck` (`open`, `routes`, `status`, `annotate` or `stop`), such as `status grafana` or `routes headlamp`. It starts filled with `open` and the selected entry; Enter runs it and its output shows in a panel that scrolls. Up and down recall earlier commands of this run, Ctrl+U clears the line, Ctrl+W deletes a word, Home and End move the cursor, and typing `routes`, `status`, `annotate`, `stop` or `open` and a space replaces the filled line; Esc closes it (see [CLI and menu](#cli-and-menu)) |
 | `@` | the annotations of the selected entry's Service, as `annotate` prints them |
 | `/` | filter the page by name, group or description (fuzzy), and by tag with `tag:<t>` words; Enter keeps the filter, Esc clears it |
 | a hotkey | the letter or digit an entry's `key` names opens that entry |
@@ -44,7 +44,7 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `y` | copy the selected entry's address (never its credential) |
 | `m` | turn mouse capture off or on, so the terminal can select text |
 | Shift+Left, Shift+Right | move the current page left or right in the tab bar; the order is saved |
-| `?` | list every key, the hotkeys and the repository, every line wrapped to the width. The help scrolls when it does not fit: up, down, `j`, `k`, PgUp, PgDn, `g`, `G`, Home, End and the wheel; a dim line shows where you are ("lines 1-30 of 62, ↓ for more"). `?`, Esc or `q` closes it, and other keys do nothing (Ctrl+C still quits). `o` opens the repository in the browser and `v` its releases |
+| `?` | list every key, the hotkeys and the repository, every line wrapped to the width, the keys grouped as Move around, Open, Look, Change, Arrange, and Help and quit. The help scrolls when it does not fit: up, down, `j`, `k`, PgUp, PgDn, `g`, `G`, Home, End and the wheel; a dim line shows where you are ("lines 1-30 of 62, ↓ for more"). `?`, Esc or `q` closes it, and other keys do nothing (Ctrl+C still quits). `w` opens deck on GitHub and `v` its releases |
 | `!` | report a bug or request a feature, from the menu or the help (not while typing a filter, and not inside a picker or the forwards panel): a small panel asks which (`b` or `f`, Esc cancels), then deck shows what it would fill in (see [Report a bug or request a feature](#report-a-bug-or-request-a-feature)) |
 | Esc | cancel a picker, a panel or a question; in the filter, clear it |
 | `q` | quit, and stop every forward this deck started |
@@ -94,7 +94,7 @@ At 132 columns and wider it reads like this (from 121 columns the banner is the 
 
 ```text
 Context prod                                   enter Open            d Delete              w Wiki                  ╥──┐┐┐ ╥──┐┐┐ ╓──┐┐┐ ╥╥┌┌┌
-Cluster api.prod.example:6443                 / Filter              m Mouse on/off                              ║║║│││ ╟───   ║║║    ╟─┴┐┐┐
+Cluster api.prod.example:6443                 / Filter              m Mouse on                                  ║║║│││ ╟───   ║║║    ╟─┴┐┐┐
 User    admin                                 tab Page              s Settings                                  ╨──┘┘┘ ╨──┘┘┘ ╙──┘┘┘ ╨╨╨┴┴┴
                                               h Hide                ? Help                                      v0.1.0
 K8s     v1.35.1                               a Hidden              q Quit
@@ -124,9 +124,10 @@ The header changes with the terminal. Under 121 columns the banner leaves it, an
 The mouse is on by default. `--no-mouse` or `"mouse": false` turns it off for good, and `m` toggles it for the session
 (with it off, clicks do nothing and the terminal selects text as usual). Click a tab in the rule line to open its page.
 Click the banner to open its link in the browser (deck's README unless `bannerLink` names another address), or the
-version under it to open the releases page, which `bannerLink` never changes (the help shows the same links: `o` opens
-the repository, `v` the releases). Click a row to select it, and click the selected row again to open it. The wheel
-moves the selection, and clicking a key hint in the header presses its key. The keyboard works as before.
+version under it to open the releases page, which `bannerLink` never changes (the help shows the same links: `w` opens
+deck on GitHub, `v` its releases). Click a row to select it, and click the selected row again to open it. The wheel
+moves the selection, and clicking a key hint in the header presses its key. The header's `m` hint says the state now,
+`Mouse on` or `Mouse off`. The keyboard works as before.
 
 By default deck asks the terminal for clicks and the wheel only. With `"mouse": "hover"` it also highlights the row
 under the pointer, which makes the terminal report every movement of the pointer.
@@ -240,7 +241,7 @@ The text UI is a full-screen program, which a screen reader reads poorly. These 
 - **Reduced motion.** `--no-motion`, `REDUCE_MOTION=1` or `"motion": false` shows a still dot for a forward that is starting instead of the turning one. `NO_COLOR` and `TERM=dumb` turn motion off by themselves.
 - **Where you are.** The terminal cursor sits on the selected row, so a reader that follows the cursor follows the selection. A list longer than the screen scrolls around the selection, and the tab rule shows "5 of 40". `g` and `G`, `Home` and `End`, `PgUp` and `PgDn` move through it.
 - **What changed.** The status line says in words when a forward comes up or is lost ("Grafana is up", "Grafana forward lost") and after a link check ("link check: 3 answering, 1 no answer"). Each message starts with "note:", "warning:" or "error:", so its kind does not depend on color.
-- **Selecting and copying text.** While the mouse is captured the terminal cannot select text. Press `m` to turn mouse capture off (the header and the help show `m Mouse on/off`) and the terminal selects as usual, and `m` again turns it on. Or use the terminal's own bypass: Shift+drag in Windows Terminal, GNOME Terminal and most Linux terminals, Option+drag in iTerm2 and Terminal.app. `y` copies the selected entry's address (never its credential) and says so in the status line. Every address in the detail pane and the status line is a link: ctrl+click opens it.
+- **Selecting and copying text.** While the mouse is captured the terminal cannot select text. Press `m` to turn mouse capture off (the header shows `m Mouse on` or `m Mouse off`, the state now) and the terminal selects as usual, and `m` again turns it on. Or use the terminal's own bypass: Shift+drag in Windows Terminal, GNOME Terminal and most Linux terminals, Option+drag in iTerm2 and Terminal.app. `y` copies the selected entry's address (never its credential) and says so in the status line. Every address in the detail pane and the status line is a link: ctrl+click opens it.
 - **Narrow terminals.** Under 60 columns the header becomes one line and every row is cut to the width of the terminal.
 
 The settings page (`kubectl deck settings`) has a "Skip to content" link, landmarks, a title that follows the page, fields tied to their error messages, and focus that moves to the new heading after each change. It reflows down to 320 pixels wide.
@@ -280,7 +281,7 @@ reordering (`J`, `K`, inside the entry's group) act on the entry whatever page i
 
 ```text
 Context homelab                                enter Open            d Delete
-Cluster 10.0.0.5:6443                         / Filter              m Mouse on/off
+Cluster 10.0.0.5:6443                         / Filter              m Mouse on
 User    admin                                 tab Page              s Settings
 deck    0.0.0                                 h Hide                ? Help
 K8s     v1.35.1                               a Hidden              q Quit

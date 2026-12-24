@@ -68,7 +68,8 @@ func (m Model) helpClick(msg tea.MouseMsg, at tea.Mouse) (tea.Model, tea.Cmd) {
 			m.help = false
 			return m.openRepository()
 		}
-		if h, ok := m.screen().hitAt(hitFooter, at.X, at.Y); ok {
+		// The header has no hint for the repository key: one that presses it is an entry's hotkey, which the help ignores.
+		if h, ok := m.screen().hitAt(hitFooter, at.X, at.Y); ok && h.key != keyRepo {
 			return m.key(h.key)
 		}
 	}

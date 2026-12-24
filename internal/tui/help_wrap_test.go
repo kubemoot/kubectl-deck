@@ -20,7 +20,7 @@ func wrapModel(t *testing.T, w, h int, plain bool) Model {
 
 // helpDescriptions is every sentence the help must show whole: the key table, the dots, the hotkeys, the first lines.
 func helpDescriptions(m Model) []string {
-	out := []string{helpScrollText, helpRepoText + helpReleases, "o opens it in the browser, v opens its releases"}
+	out := []string{helpScrollText, helpRepoText + helpReleases, "w opens it in the browser, v opens its releases"}
 	for _, g := range keyTable {
 		for _, k := range g.Keys {
 			out = append(out, k.Desc)
@@ -87,7 +87,7 @@ func TestTheHelpLineAndTheKeysLineStartTheirTextInTheSameColumn(t *testing.T) {
 	m := wrapModel(t, 100, 0, true)
 	all, _ := m.helpAll()
 	help, keys := ansi.Strip(all[0]), ansi.Strip(all[1])
-	if strings.Index(help, "↑↓") != strings.Index(keys, "o opens") || strings.Index(keys, "o opens") != helpColumn {
+	if strings.Index(help, "↑↓") != strings.Index(keys, "w opens") || strings.Index(keys, "w opens") != helpColumn {
 		t.Fatalf("%q and %q", help, keys)
 	}
 }
@@ -114,7 +114,7 @@ func TestTheScrollBoundsAndTheHintCountWrappedLines(t *testing.T) {
 }
 
 func TestTheRepositoryLinkHitCoversEveryWrappedLineOfItsWords(t *testing.T) {
-	m := wrapModel(t, 30, 0, true)
+	m := wrapModel(t, 24, 0, true)
 	var got []string
 	for _, h := range m.screen().hits {
 		if h.kind == hitRepo {

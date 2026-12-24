@@ -174,7 +174,7 @@ const (
 	keyYes         = "y"
 	keyNo          = "n"
 	keyHelp        = keys.Help
-	keyRepo        = keys.Favorite
+	keyRepo        = keys.Repository
 	keyReleases    = keys.Releases
 	keyFavorite    = keys.Favorite
 	keyMarkFav     = keys.MarkFav

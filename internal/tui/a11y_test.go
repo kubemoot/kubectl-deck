@@ -262,7 +262,7 @@ func keyFor(m Model, h hit, pressable map[string]bool) string {
 			return "tab"
 		}
 	case hitRepo:
-		if strings.Contains(m.helpText(), "o opens") {
+		if strings.Contains(m.helpText(), "w opens") {
 			return keyRepo
 		}
 	case hitRelease:

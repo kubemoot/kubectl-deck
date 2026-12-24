@@ -239,7 +239,7 @@ func boundKeys() map[string]bool {
 			bound[k] = true
 		}
 	}
-	for _, k := range []string{keyQuit, keyHelp, keyRepo, keyReleases, keyRefresh, keyFilter, keyFavorite, keyMarkFav, keyMoveGroup,
+	for _, k := range []string{keyQuit, keyHelp, keyReleases, keyRefresh, keyFilter, keyFavorite, keyMarkFav, keyMoveGroup,
 		keyContext, keyCredential, keyCopy, keyDuplicate, keyMouse, keySettings} {
 		bound[k] = true
 	}
@@ -270,34 +270,34 @@ func TestEveryKeyTheUIBindsIsReservedAndNothingElseIs(t *testing.T) {
 	}
 }
 
-func TestHelpShowsTheRepositoryAndOOpensIt(t *testing.T) {
+func TestHelpShowsTheRepositoryAndWOpensIt(t *testing.T) {
 	c := &fakeCtl{rows: richRows(), changes: make(chan struct{}, 1)}
 	m := New(context.Background(), c).WithOptions(Options{Repository: "https://example.org/repo"})
 	m, _ = press(m, "?")
-	if out := viewText(m); !strings.Contains(out, "https://example.org/repo") || !strings.Contains(out, "o opens it") {
+	if out := viewText(m); !strings.Contains(out, "https://example.org/repo") || !strings.Contains(out, "w opens it") {
 		t.Fatalf("%s", out)
 	}
-	m, cmd := press(m, "o")
+	m, cmd := press(m, "w")
 	if cmd == nil || m.help || !m.busy {
-		t.Fatalf("o closes the help and opens the repository: help=%v busy=%v", m.help, m.busy)
+		t.Fatalf("w closes the help and opens the repository: help=%v busy=%v", m.help, m.busy)
 	}
 	if msg, ok := cmd().(openedMsg); !ok || msg.err != nil || c.repoOpens != 1 || !strings.Contains(msg.res.Message, "https://example.org/repo") {
 		t.Fatalf("%+v opens=%d", msg, c.repoOpens)
 	}
 }
 
-func TestARepositoryThatCannotOpenIsReportedAndOOutsideHelpDoesNothing(t *testing.T) {
+func TestARepositoryThatCannotOpenIsReportedAndWOutsideHelpDoesNothing(t *testing.T) {
 	c := &fakeCtl{rows: richRows(), changes: make(chan struct{}, 1)}
 	c.repoErr = errors.New("no browser")
 	m2 := New(context.Background(), c).WithOptions(Options{Repository: "https://example.org/repo"})
 	m2, _ = press(m2, "?")
-	_, cmd := press(m2, "o")
+	_, cmd := press(m2, "w")
 	if msg := cmd().(openedMsg); msg.err == nil {
 		t.Fatal("a browser failure is reported")
 	}
 	m3, _ := newModel(t)
-	if _, cmd := press(m3, "o"); cmd != nil {
-		t.Fatal("o outside the help does nothing")
+	if _, cmd := press(m3, "w"); cmd != nil {
+		t.Fatal("w outside the help does nothing")
 	}
 }
 

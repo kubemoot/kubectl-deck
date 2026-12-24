@@ -1,7 +1,7 @@
 Context docker-desktop                        enter Open                 h Hide
 Cluster k.example                             ^↵ o Favorite              d Delete
 User                                          / Filter                   s Settings
-deck                                          tab Page                   m Mouse on/off
+deck                                          tab Page                   m Mouse off
 K8s                                           ↑↓ j/k Select              ? Help
 Page    All                                   J/K ⇧↑↓ Reorder            q Quit
 ─ All [1]  Ops  ────────────────────────────────────────────────────────────────────────────────────

@@ -2,5 +2,5 @@ Context prod[2J                               enter Open          J/K ⇧↑↓ 
 Cluster k.example                             ^↵ o Favorite       h Hide              q Quit                  █ │ █─  █   █─┘
 User    admin                                 / Filter            d Delete            n SonarQube            └▀─┘ ▀─┘ ▀─┘ ▀ └
 K8s     v1.35.1                               tab Page            s Settings          w Wiki                 v0.1.0
-Page    Kubernetes                            ↑↓ j/k Select       m Mouse on/off
+Page    Kubernetes                            ↑↓ j/k Select       m Mouse on
 ─ Kubernetes [3]  Lab  ──────────────────────────────────────────────────────────────────────────────────────────────────────

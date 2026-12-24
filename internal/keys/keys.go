@@ -25,6 +25,7 @@ const (
 	Mouse      = "m"
 	Settings   = "s"
 	Releases   = "v"
+	Repository = "w" // read by the help screen only, so not reserved: an entry's hotkey may be w
 	Hide       = "h"
 	Hidden     = "a"
 	Delete     = "d"
@@ -40,6 +41,7 @@ const (
 const (
 	LabelSelect = "Select"
 	LabelFilter = "Filter"
+	LabelMouse  = "Mouse on/off"
 )
 
 // Def is one line of the key table, which both the header's hints and the help screen are drawn from, so they cannot
@@ -62,31 +64,35 @@ type Group struct {
 
 // Table is every key, in the groups the help screen shows.
 var Table = []Group{
-	{"Navigate", []Def{
+	{"Move around", []Def{
 		{"↑↓ j/k", LabelSelect, "select the row above or below", "", true, "jk"},
 		{"g/G Home/End", "First/Last", "the first or the last row", "", false, "gG"},
 		{"PgUp/PgDn", "Page up/down", "a screenful up or down", "", false, ""},
-		{"⇧←→", "Move page", "move the current page left or right in the tab bar; the order is saved", "", false, ""},
 		{"tab", "Page", "next page; shift+tab goes back, 1 to 9 opens that page", "tab", true, "123456789"},
 		{Filter, LabelFilter, "filter the page by name, group or description, or by tag:<t>; enter keeps it, esc clears it", Filter, true, Filter},
+		{"⇧←→", "Move page", "move the current page left or right in the tab bar; the order is saved", "", false, ""},
 	}},
-	{"Act", []Def{
+	{"Open", []Def{
 		{Enter, "Open", "open the selected entry; a public route to its Service that answers opens in place of the port-forward", Enter, true, ""},
-		{Details, "Details", "the selected entry's details in a panel: readiness, pods, probes, restarts, endpoints and routes; it scrolls, and space, esc or q closes it", Details, false, ""},
 		{PortFwd, "Port-forward", "open the selected entry through its port-forward even when a public route to its Service answers; Enter opens the route", PortFwd, false, PortFwd},
-		{Credential, "Credential", "set the credential of the selected entry, in the settings page", Credential, false, Credential},
 		{"^↵ o", "Favorite", "open the page's favorite entry, whatever is selected; Ctrl+Enter and Shift+Enter work where the terminal tells them from Enter, and o always works", Favorite, true, Favorite},
 		{MarkFav, "Set favorite", "make the selected entry the favorite of this page, or clear it when it already is; the page keeps one", MarkFav, false, MarkFav},
-		{Context, "Context", "switch to another kubeconfig context for this run: the pages and entries follow it, the forwards of the old one keep running, and the kubeconfig is not changed", Context, false, Context},
-		{Forwards, "Forwards", "list every forward that is up in any terminal, in a panel over the menu; s stops only that forward (for one another terminal holds it asks first), esc closes it", Forwards, false, Forwards},
 		{Replica, "Pod", "choose the pod the selected forward goes to, from the pods of its Service or workload; this run only, on the same local port, and a forward another terminal holds is not changed", Replica, false, Replica},
-		{Command, "Command", "type a command as after kubectl deck: open, routes, status, annotate or stop; its output shows in a panel; ctrl+u clears the line, ctrl+w deletes the previous word, home and end move the cursor, and typing another of these commands replaces the filled line; up and down walk the history of this run, esc cancels", Command, false, Command},
+	}},
+	{"Look", []Def{
+		{Details, "Details", "the selected entry's details in a panel: readiness, pods, probes, restarts, endpoints and routes; it scrolls, and space, esc or q closes it", Details, false, ""},
+		{Forwards, "Forwards", "list every forward that is up in any terminal, in a panel over the menu; s stops only that forward (for one another terminal holds it asks first), esc closes it", Forwards, false, Forwards},
+		{Command, "Command", "press : in the menu to type a deck command without leaving it: what you would type after kubectl deck, such as status grafana or routes headlamp; it starts filled with open and the selected entry, enter runs it and its output shows in a panel; up and down recall earlier commands, ctrl+u clears the line, ctrl+w deletes a word, esc closes it", Command, false, Command},
 		{Annotate, "Annotate", "show the annotations of the selected entry's Service, as kubectl deck annotate prints them", Annotate, false, Annotate},
-		{Settings, "Settings", "open the settings page in your browser", Settings, true, Settings},
 		{Refresh, "Check", "check the links again", Refresh, false, Refresh},
-		{Duplicate, "Duplicate", "copy the selected entry into a new one in the settings page, named \"<name> copy\", with no hotkey", Duplicate, false, Duplicate},
 		{Copy, "Copy address", "copy the selected entry's address, never its credential", Copy, false, Copy},
-		{Mouse, "Mouse on/off", "turn mouse capture off to select text with the mouse, or on again; with it off, clicks do nothing", Mouse, true, Mouse},
+	}},
+	{"Change", []Def{
+		{Settings, "Settings", "open the settings page in your browser", Settings, true, Settings},
+		{Credential, "Credential", "set the credential of the selected entry, in the settings page", Credential, false, Credential},
+		{Duplicate, "Duplicate", "copy the selected entry into a new one in the settings page, named \"<name> copy\", with no hotkey", Duplicate, false, Duplicate},
+		{Context, "Context", "switch to another kubeconfig context for this run: the pages and entries follow it, the forwards of the old one keep running, and the kubeconfig is not changed", Context, false, Context},
+		{Mouse, LabelMouse, "turn mouse capture off to select text with the mouse, or on again; with it off, clicks do nothing", Mouse, true, Mouse},
 	}},
 	{"Arrange", []Def{
 		{"J/K ⇧↑↓", "Reorder", "move the entry down or up inside its group; the order of the group is saved", "", true, "JK"},
@@ -96,7 +102,7 @@ var Table = []Group{
 		{Delete, "Delete", "delete an entry of your settings file (y confirms)", Delete, true, Delete},
 	}},
 	{"Help and quit", []Def{
-		{Help, "Help", "this help; ↑↓ j/k, PgUp/PgDn, g/G, Home/End and the wheel scroll it; ?, esc or q closes it; o opens the repository, v its releases", Help, true, Help + Releases},
+		{Help, "Help", "this help; ↑↓ j/k, PgUp/PgDn, g/G, Home/End and the wheel scroll it; ?, esc or q closes it; w opens deck on GitHub, v its releases", Help, true, Help + Releases},
 		{Report, "Report", "report a bug or request a feature: a panel asks which, then shows exactly what would be filled in before anything opens; works in the menu and the help, not while typing a filter, and not inside a picker or the forwards panel", Report, false, Report},
 		{Esc, "Cancel", "cancel a picker or a question; in the filter, clear it", Esc, false, ""},
 		{Quit, "Quit", "quit (ctrl+c does too) and stop the forwards this deck started", Quit, true, Quit},

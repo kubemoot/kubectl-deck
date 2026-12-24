@@ -33,7 +33,7 @@ func TestTheHelpGroupsTheKeys(t *testing.T) {
 	m, _ := newModel(t)
 	help := ansi.Strip(m.helpText())
 	last := -1
-	for _, g := range []string{"Navigate", "Act", "Arrange", "Help and quit"} {
+	for _, g := range []string{"Move around", "Open", "Look", "Change", "Arrange", "Help and quit"} {
 		i := strings.Index(help, g+"\n")
 		if i <= last {
 			t.Fatalf("group %q is missing or out of order:\n%s", g, help)

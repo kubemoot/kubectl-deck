@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/kubemoot/kubectl-deck/internal/keys"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
@@ -18,7 +19,7 @@ const helpWheelLines = 3
 const (
 	helpColumn     = 7
 	helpScrollText = "↑↓ j/k PgUp/PgDn g/G Home/End or the wheel scroll it; ? esc q close it"
-	helpRepoText   = "o opens the deck repository on GitHub"
+	helpRepoText   = "w opens deck on GitHub"
 	helpReleases   = ", v its releases"
 )
 
@@ -35,9 +36,7 @@ func (m Model) helpAll() (lines []string, links []linkSeg) {
 	for _, l := range hangLines(m.helpLead("Help"), helpScrollText, m.width) {
 		lines = append(lines, dimAfter(m, l, helpColumn))
 	}
-	if m.opts.Repository == "" {
-		lines = append(lines, m.th.group.Render("Keys"))
-	} else {
+	if m.opts.Repository != "" {
 		keysLines, segs := m.repoKeyLines()
 		for _, g := range segs {
 			links = append(links, linkSeg{len(lines) + g.line, g.x0, g.x1})
@@ -52,8 +51,8 @@ func dimAfter(m Model, line string, col int) string {
 	return ansi.Truncate(line, col, "") + m.th.dim.Render(ansi.TruncateLeft(line, col, ""))
 }
 
-// repoKeyLines is the Keys line, wrapped, and the columns of each wrapped line that the link covers: the words that say
-// what o opens.
+// repoKeyLines is the Links line, wrapped, and the columns of each wrapped line that the link covers: the words that say
+// what w opens.
 func (m Model) repoKeyLines() ([]string, []linkSeg) {
 	text := helpRepoText + helpReleases
 	wrapped := hangLines(strings.Repeat(" ", helpColumn), text, m.width)
@@ -69,8 +68,8 @@ func (m Model) repoKeyLines() ([]string, []linkSeg) {
 		left -= n + 1
 		lead := strings.Repeat(" ", helpColumn)
 		if i == 0 {
-			lead = m.helpLead("Keys")
-			lines = append(lines, lead+m.th.key.Render("o")+m.th.dim.Render(body[1:]))
+			lead = m.helpLead("Links")
+			lines = append(lines, lead+m.th.key.Render(keys.Repository)+m.th.dim.Render(body[len(keys.Repository):]))
 			continue
 		}
 		lines = append(lines, lead+m.th.dim.Render(body))
@@ -118,7 +117,7 @@ func (m Model) addHelp(s *screen) {
 	}
 }
 
-// helpKey is a key pressed on the help screen: ?, esc and q close it, o opens the repository and v the releases, and
+// helpKey is a key pressed on the help screen: ?, esc and q close it, w opens the repository and v the releases, and
 // the arrows, page keys and g/G scroll it. ctrl+c is not here; it quits like everywhere. Other keys do nothing.
 func (m Model) helpKey(k string) (tea.Model, tea.Cmd) {
 	switch k {
@@ -163,7 +162,7 @@ func (m Model) helpText() string {
 	if m.opts.Repository != "" {
 		b.WriteString("\n" + m.th.group.Render("Repository") + "\n")
 		b.WriteString(hang("  ", sanitize.Clean(m.opts.Repository), m.width) + "\n")
-		b.WriteString(hang("  ", "o opens it in the browser, v opens its releases", m.width) + "\n")
+		b.WriteString(hang("  ", "w opens it in the browser, v opens its releases", m.width) + "\n")
 	}
 	return b.String()
 }

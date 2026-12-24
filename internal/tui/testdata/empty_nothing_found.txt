@@ -1,6 +1,6 @@
 Context docker-desktop                        enter Open                 d Delete
 Cluster k.example                             ^↵ o Favorite              s Settings
-User                                          / Filter                   m Mouse on/off
+User                                          / Filter                   m Mouse off
 deck                                          ↑↓ j/k Select              ? Help
 K8s                                           J/K ⇧↑↓ Reorder            q Quit
 Page    Entries                               h Hide

@@ -82,9 +82,15 @@ func TestTheHistoryLineIsNotReplaced(t *testing.T) {
 func TestThePromptAndTheHelpNameItsEditingKeys(t *testing.T) {
 	m, _ := openedPrompt(t)
 	view := viewText(m)
-	for _, want := range []string{"ctrl+u", "ctrl+w", "home/end", "replace"} {
-		if !strings.Contains(view, want) || !strings.Contains(m.helpText(), want[:4]) {
-			t.Errorf("%q is missing from the prompt or the help", want)
+	// The help names the two editing keys; the prompt itself names those, home/end and the replacing.
+	for _, want := range []string{keyClearLine, keyDeleteWord} {
+		if !strings.Contains(m.helpText(), want) {
+			t.Errorf("%q is missing from the help", want)
+		}
+	}
+	for _, want := range []string{keyClearLine, keyDeleteWord, "home/end", "replace"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("%q is missing from the prompt", want)
 		}
 	}
 }

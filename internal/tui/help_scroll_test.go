@@ -101,7 +101,7 @@ func TestOnlyQuestionEscAndQCloseTheHelpAndCtrlCQuits(t *testing.T) {
 			t.Errorf("%s closes the help without quitting", k)
 		}
 	}
-	for _, k := range []string{"x", "enter", "h", "s", "y", "r", "w"} {
+	for _, k := range []string{"x", "enter", "h", "s", "y", "r", keyFavorite} {
 		m := helpScrollModel(t, 24)
 		next, cmd := press(m, "?", k)
 		if !next.help || cmd != nil || next.busy {

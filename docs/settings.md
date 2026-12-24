@@ -254,3 +254,5 @@ sends and keeps.
 ## Upgrade notes
 
 The text UI binds `p` to open the selected entry through its port-forward, so `p` is reserved and an entry or override whose `key` is `p` is refused. deck names the key and what it does and never rewrites the file for you: `kubectl deck settings validate` shows the message. Change that `key` to a free letter or digit, or remove it, and the file loads again.
+
+While the help is open, `w` and `v` open deck's GitHub page and releases; a hotkey `w` still opens its entry from the menu.

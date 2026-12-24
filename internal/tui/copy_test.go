@@ -60,12 +60,12 @@ func TestHelpAndHeaderListCopyAndMouse(t *testing.T) {
 	help := m.keyHelp()
 	found := false
 	for _, h := range keyHints() {
-		if h.label == "Mouse on/off" {
+		if h.label == labelMouse {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal("the header shows m Mouse on/off")
+		t.Fatal("the header does not show the m Mouse key with its state")
 	}
 	for _, line := range []string{"y              copy", "m              turn mouse"} {
 		if !strings.Contains(help, line) {
