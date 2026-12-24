@@ -43,14 +43,16 @@ come from the catalog (Observability, Kubernetes, Delivery and so on).
 - **Settings.** Press `s` for the settings page in your browser: rename, hide, reorder, add your own entries and
   build pages.
 - **Contexts.** Press `x` to switch deck's own session to another kubeconfig context. The kubeconfig is never written.
-- **Copy and mouse.** Press `y` to copy the selected entry's address, and `m` to turn the mouse off or on. With the mouse off, or with Shift+drag, the terminal selects text.
+- **Copy and mouse.** Press `y` to copy the selected entry's address, and `m` to turn the mouse off or on. The header says `Mouse on` or `Mouse off`. With the mouse off, or with Shift+drag, the terminal selects text.
+- **Commands.** Press `:` in the menu to type a deck command without leaving it: what you would type after `kubectl deck`, such as `status grafana`.
+- **Help.** Press `?` for every key, grouped as Move around, Open, Look, Change, Arrange, and Help and quit. There, `w` opens deck on GitHub and `v` its releases.
 
 <!-- BEGIN sample -->
 ```text
 Context prod-east                             enter Open           h Hide               q Quit                   ╥──┐┐┐ ╥──┐┐┐ ╓──┐┐┐ ╥╥┌┌┌
 Cluster k8s.example.org:6443                  ^↵ o Favorite        d Delete                                      ║║║│││ ╟───   ║║║    ╟─┴┐┐┐
 User    admin                                 / Filter             s Settings                                    ╨──┘┘┘ ╨──┘┘┘ ╙──┘┘┘ ╨╨╨┴┴┴
-K8s     v1.35.1                               ↑↓ j/k Select        m Mouse on/off                                v0.1.0
+K8s     v1.35.1                               ↑↓ j/k Select        m Mouse on                                    v0.1.0
 Page    Entries                               J/K ⇧↑↓ Reorder      ? Help
 ─ Entries [5]  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Observability                                                │ Grafana

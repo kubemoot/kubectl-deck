@@ -14,6 +14,7 @@ const scrollWord = "Scroll"
 const (
 	labelSelect = keys.LabelSelect
 	labelFilter = keys.LabelFilter
+	labelMouse  = keys.LabelMouse
 )
 
 var keyTable = keys.Table
@@ -25,7 +26,7 @@ func keyHints() []hint {
 		for _, g := range keyTable {
 			for _, k := range g.Keys {
 				if k.Header && k.Label == label {
-					out = append(out, hint{k.Keys, k.Label, k.Press})
+					out = append(out, hint{key: k.Keys, label: k.Label, press: k.Press})
 				}
 			}
 		}
@@ -34,7 +35,7 @@ func keyHints() []hint {
 }
 
 // headerOrder is the order of the header's grid, by label; the keys and labels themselves come from the table.
-var headerOrder = []string{"Open", "Favorite", labelFilter, "Page", labelSelect, "Reorder", "Hide", "Delete", "Settings", "Mouse on/off", "Help", "Quit"}
+var headerOrder = []string{"Open", "Favorite", labelFilter, "Page", labelSelect, "Reorder", "Hide", "Delete", "Settings", labelMouse, "Help", "Quit"}
 
 // keyHelp draws the key table for the help screen, a group at a time.
 func (m Model) keyHelp() string {

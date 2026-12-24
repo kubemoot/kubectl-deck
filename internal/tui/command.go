@@ -18,6 +18,7 @@ const (
 	runningLine  = "running... esc stops it"
 	noPromptText = "this menu has no command prompt"
 	promptEdits  = "ctrl+u clears, ctrl+w deletes a word, home/end move"
+	promptWhat   = "a deck command, as after kubectl deck: "
 	promptSwap   = "; type another of them to replace the line"
 )
 
@@ -288,7 +289,7 @@ func (m Model) commandEnded(msg tea.Msg) Model {
 
 func (m Model) promptPanel() panelSpec {
 	before, after := m.prompt.split()
-	hint := strings.Join(PromptCommands, ", ") + promptSwap
+	hint := promptWhat + strings.Join(PromptCommands, ", ") + promptSwap
 	return panelSpec{
 		title:  promptTitle,
 		top:    []string{"", promptLead + string(before) + "_" + string(after), "", m.th.dim.Render(hint), m.th.dim.Render(promptEdits)},

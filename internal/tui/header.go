@@ -34,8 +34,42 @@ const (
 	headerGap   = 2
 )
 
-// hint is a key hint of the header: the key, what it does, and the key a click on it presses.
-type hint struct{ key, label, press string }
+// hint is a key hint of the header: the key, what it does, and the key a click on it presses. A hint of a switch also
+// has the word for its state, drawn after the label in the state's style.
+type hint struct {
+	key, label, press string
+	state             string
+	on                bool
+}
+
+// The words a switch's hint shows for its state.
+const (
+	wordOn  = "on"
+	wordOff = "off"
+)
+
+// mouseHint is the mouse hint with its live state: "Mouse on" or "Mouse off".
+func (m Model) mouseHint(k hint) hint {
+	h := hint{key: k.key, label: "Mouse", press: k.press, state: wordOff}
+	if m.mouseOn() {
+		h.state, h.on = wordOn, true
+	}
+	return h
+}
+
+// draw is the hint as styled text and as plain text: the key, the label and, for a switch, its state.
+func (h hint) draw(th theme) (styled, plain string) {
+	styled = th.key.Render(h.key) + th.dim.Render(" "+h.label)
+	plain = h.key + " " + h.label
+	if h.state == "" {
+		return styled, plain
+	}
+	style := th.dim
+	if h.on {
+		style = th.up
+	}
+	return styled + th.dim.Render(" ") + style.Render(h.state), plain + " " + h.state
+}
 
 // hints are the key hints, in the order the grid fills them (down each column), then the hotkeys of the entries.
 func (m Model) hints() []hint {
@@ -44,7 +78,9 @@ func (m Model) hints() []hint {
 		switch {
 		case k.press == "tab" && len(m.tabs) < 2:
 		case k.press == "h":
-			out = append(out, hint{k.key, m.hideLabel(), k.press})
+			out = append(out, hint{key: k.key, label: m.hideLabel(), press: k.press})
+		case k.label == labelMouse:
+			out = append(out, m.mouseHint(k))
 		default:
 			out = append(out, k)
 		}
@@ -65,7 +101,7 @@ func (m Model) hotkeyHints() []hint {
 	var out []hint
 	for _, r := range m.rows {
 		if r.Hotkey != "" && m.onPage(r) && !r.Hidden {
-			out = append(out, hint{r.Hotkey, trim(sanitize.Clean(r.Name), 12), r.Hotkey})
+			out = append(out, hint{key: r.Hotkey, label: trim(sanitize.Clean(r.Name), 12), press: r.Hotkey})
 		}
 	}
 	return out
@@ -284,7 +320,7 @@ func (m Model) bannerBlock() ([]string, int) {
 func (m Model) hintGrid(w, rows int) ([]string, []hit) {
 	hs := m.hints()
 	if m.width < hintsMinWidth {
-		hs = []hint{{keyHelp, "help", keyHelp}}
+		hs = []hint{{key: keyHelp, label: "help", press: keyHelp}}
 	}
 	cols := max(1, min(hintColumns, w/hintCell))
 	cell := max(w/cols, hintCell)
@@ -296,8 +332,8 @@ func (m Model) hintGrid(w, rows int) ([]string, []hit) {
 			break
 		}
 		x := col * cell
-		text := h.key + " " + h.label
-		lines[row] += strings.Repeat(" ", x-ansi.StringWidth(ansi.Strip(lines[row]))) + m.th.key.Render(h.key) + m.th.dim.Render(" "+h.label)
+		styled, text := h.draw(m.th)
+		lines[row] += strings.Repeat(" ", x-ansi.StringWidth(ansi.Strip(lines[row]))) + styled
 		if h.press != "" {
 			hits = append(hits, hit{kind: hitFooter, y: row, x0: x, x1: x + ansi.StringWidth(text), key: h.press})
 		}

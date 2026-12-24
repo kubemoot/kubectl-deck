@@ -30,7 +30,7 @@ func sampleRows() []menu.Row {
 func TestTheReadmeSampleScreenIsARealRender(t *testing.T) {
 	c := &fakeCtl{rows: sampleRows(), changes: make(chan struct{}, 1), noNotes: true,
 		hdr: &Header{Context: "prod-east", Cluster: "https://k8s.example.org:6443", User: "admin", K8s: "v1.35.1"}}
-	m := New(context.Background(), c).WithOptions(Options{Banner: true, Version: "v0.1.0", Repository: "https://github.com/kubemoot/kubectl-deck"})
+	m := New(context.Background(), c).WithOptions(Options{Banner: true, Mouse: true, Version: "v0.1.0", Repository: "https://github.com/kubemoot/kubectl-deck"})
 	m = sized(m, 140, 26)
 	lines := strings.Split(viewText(m), "\n")
 	for i := range lines {

@@ -96,3 +96,15 @@ func TestTheReportKeyIsRefusedAsAHotkeyAndNoLetterOrDigitFileChanges(t *testing.
 		}
 	}
 }
+
+func TestASettingsFileWithTheHotkeyWLoads(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	body := `{"entries":[{"name":"Wiki","kind":"url","url":"https://a.example","key":"w"}]}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Store{Path: path, StateDir: t.TempDir()}.Load()
+	if err != nil || len(f.Entries) != 1 || f.Entries[0].Hotkey != keys.Repository {
+		t.Fatalf("%+v %v", f, err)
+	}
+}
