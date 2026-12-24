@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/lock"
@@ -106,5 +108,92 @@ func TestUpFollowingAnotherDeckEndsCleanly(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil || asked.Load() != 0 {
 		t.Fatalf("%v %d %q", err, asked.Load(), h.errOut)
+	}
+}
+
+// slowListener is a forwarder whose forward comes up after a moment and then answers on its port, so a second deck that
+// wakes with the first finds the lock held and nothing answering yet.
+type slowListener struct{}
+
+type listening struct {
+	*fakeHandle
+	l net.Listener
+}
+
+func (h listening) Stop() {
+	_ = h.l.Close()
+	h.fakeHandle.Stop()
+}
+
+func (slowListener) Start(_ context.Context, spec forward.Spec) (forward.Handle, error) {
+	time.Sleep(200 * time.Millisecond) // the window under test: locked, not yet serving
+	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(spec.LocalPort))
+	if err != nil {
+		return nil, err
+	}
+	h := &fakeHandle{updates: make(chan forward.Status, 4), done: make(chan struct{})}
+	h.set(forward.Status{State: forward.Up, LocalPort: l.Addr().(*net.TCPAddr).Port})
+	return listening{h, l}, nil
+}
+
+type follower struct {
+	h      *harness
+	done   chan error
+	cancel context.CancelFunc
+}
+
+func twoFollowers(t *testing.T) (followers [2]follower, goes func()) {
+	t.Helper()
+	var shared string
+	for i := range followers {
+		h := upHarness(t)
+		if i == 0 {
+			shared = h.dir
+			_, goes = otherDeck(t, h)
+		}
+		h.app.newSession = h.sessionWith(h.app.newSession, func(s *session.Session) {
+			s.Forwarder, s.Locks = slowListener{}, lock.Store{Dir: shared + "/run"}
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		f := follower{h: h, done: make(chan error, 1), cancel: cancel}
+		go func() { f.done <- f.h.runCtx(ctx, t, "up", "Grafana", "--context", "c") }()
+		h.out.waitFor("ready")
+		followers[i] = f
+	}
+	return followers, goes
+}
+
+// winner waits for one of the two to take the forward over and gives the winner's and the loser's positions.
+func winner(t *testing.T, followers [2]follower) (won, lost int) {
+	t.Helper()
+	for deadline := time.After(10 * time.Second); ; {
+		for i, f := range followers {
+			if strings.Contains(f.h.errOut.String(), "took over the forward at") {
+				return i, 1 - i
+			}
+		}
+		select {
+		case <-deadline:
+			t.Fatal("neither took over")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+func TestOfTwoFollowersOneTakesOverAndTheOtherSaysSoAndFollowsIt(t *testing.T) {
+	followers, goes := twoFollowers(t)
+	goes()
+	won, lost := winner(t, followers)
+	loser := followers[lost]
+	loser.h.errOut.waitFor("another deck holds it now, at http://")
+	followers[won].cancel()
+	if err := <-followers[won].done; err != nil {
+		t.Fatal(err)
+	}
+	loser.h.errOut.waitFor("took over the forward at")
+	loser.cancel()
+	if err := <-loser.done; err != nil {
+		t.Fatal(err)
 	}
 }
