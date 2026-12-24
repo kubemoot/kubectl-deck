@@ -2,7 +2,9 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -102,5 +104,39 @@ func TestAskingStopsOneOfTwoForwardsOfADeck(t *testing.T) {
 	got := asker.Ask(context.Background(), []lock.Record{record})
 	if got[0].Outcome != stopper.Stopped || r.s.RunningForwards() != 1 || second.stopped {
 		t.Fatalf("%+v %d", got, r.s.RunningForwards())
+	}
+}
+
+func TestARequestIsObeyedOnce(t *testing.T) {
+	r := newRig(t)
+	record := heldForward(t, r)
+	body := fmt.Sprintf(`{"stem":%q,"pid":%d,"port":%d,"nonce":"one"}`, record.Stem, record.PID, record.LocalPort)
+	ask := func() {
+		if err := os.WriteFile(filepath.Join(r.s.Locks.Dir, record.Stem+".stop"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r.s.ServeStops()
+	}
+	ask()
+	eventually(t, "not stopped", func() bool { return r.s.RunningForwards() == 0 })
+	r.fw.handle = &fakeHandle{updates: make(chan forward.Status, 4), done: make(chan struct{})}
+	heldForward(t, r)
+	ask()
+	if r.s.RunningForwards() != 1 || len(r.s.Locks.Requests()) != 0 {
+		t.Fatal("a used request stopped a forward again, or stayed")
+	}
+}
+
+func TestCloseLeavesNoRecordOrRequestOfAForwardBeingStopped(t *testing.T) {
+	for range 20 {
+		r := newRig(t)
+		record := heldForward(t, r)
+		if err := r.s.Locks.RequestStop(record); err != nil {
+			t.Fatal(err)
+		}
+		r.s.Close()
+		if r.s.Locks.Recorded(record.Stem) || r.s.Locks.Running(record.Stem) {
+			t.Fatal("Close returned with the record left")
+		}
 	}
 }

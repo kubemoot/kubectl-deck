@@ -48,6 +48,8 @@ type Result struct {
 	// Notes say why the menu may be shorter than expected: a namespace the person cannot list, a
 	// resource they cannot read.
 	Notes []string
+	// Incomplete says something could not be read, or only some namespaces were: an entry may be missing.
+	Incomplete bool
 	// backends are the Services the listed routes and ingresses send traffic to, as namespace/name.
 	backends map[string]bool
 	// failures are the calls the cluster refused or could not make, by cause: each cause is told once, not once per
@@ -84,13 +86,14 @@ func (d Discoverer) Discover(ctx context.Context, namespaces []string) Result {
 	for _, k := range kinds {
 		nss, note := d.scopeFor(ctx, k, scope)
 		if note != "" {
-			res.Notes = append(res.Notes, note)
+			res.Notes, res.Incomplete = append(res.Notes, note), true
 		}
 		for _, ns := range nss {
 			d.collect(ctx, k, ns, &res)
 		}
 	}
 	res.noteFailures()
+	res.Incomplete = res.Incomplete || ctx.Err() != nil
 	res.Entries = qualifyDuplicates(dropCovered(res.Entries, res.backends))
 	for i := range res.Entries {
 		res.Entries[i].Cluster = d.Cluster
@@ -146,6 +149,7 @@ func (r *Result) noteListFailure(k kind, ns string, err error) {
 // noteFailure records a failed call. A cause kubeerr names is counted and told once at the end, however many calls
 // failed for it; anything else is told as it happened.
 func (r *Result) noteFailure(what string, err error) {
+	r.Incomplete = true
 	kind, words := kubeerr.Explain(err)
 	if kind == kubeerr.Other {
 		if apierrors.IsNotFound(err) {
