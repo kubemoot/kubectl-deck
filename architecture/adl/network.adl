@@ -13,6 +13,26 @@ NEVER [listeners-bind-loopback-only/names-a-wildcard-address] a source outside t
 NEVER [listeners-bind-loopback-only/forwarder-skips-the-loopback-hosts] the forward call itself does not pass the loopback hosts: naming them elsewhere in the forward file does not count
 NEVER [listeners-bind-loopback-only/loopback-names-another-address] the loopback package names an address that is not one of the loopback addresses, a wildcard address included, or an empty host with a port such as :8080, which binds every address, or stops naming one of them
 
+DEFINE COMPONENT proxy-host-check
+DESCRIPTION The service proxy answers only a request that names this listener
+# The proxy sends each request on with the person's credentials. A hostile domain that resolves to the loopback
+# address (DNS rebinding) makes a web page's requests arrive here, and only their Host header shows where they were aimed.
+DEFINE PATH proxy-package AS internal/proxy
+DEFINE PATH proxy-handler-file AS internal/proxy/server.go
+DEFINE PATH host-check-file AS internal/loopback/webaddr.go
+DEFINE NAME host-check AS OwnHost
+DEFINE NAME host-matchers AS OwnHost HostIn HostOnPort
+DEFINE NAME forwarding-steps AS prefix ServeHTTP
+DEFINE NAME handler-constructor AS newServer
+NEVER [proxy-refuses-foreign-hosts] the service proxy listener passes on a request whose Host is not one of this listener's own names on its own port: its name.localhost and the loopback names of this machine, each compared whole, checked by the one handler that serves the listener
+NEVER [proxy-refuses-foreign-hosts/serves-without-comparing-the-host] the ServeHTTP method of the handler file takes a forwarding step without first calling the host check on the Host of the request, or calls it and carries on when it refuses: the forwarding steps are the calls named prefix, which reads the cluster, and ServeHTTP on the reverse proxy
+NEVER [proxy-refuses-foreign-hosts/matches-part-of-the-name] one of the host matchers in the host check file accepts a Host by a prefix, suffix or substring test of the name instead of equality with a whole name, so that grafana.localhost.evil.example or evil-grafana.localhost would pass
+NEVER [proxy-refuses-foreign-hosts/ignores-the-port] one of the host matchers in the host check file accepts a Host without comparing its port with the port of the listener
+NEVER [proxy-refuses-foreign-hosts/second-handler-skips-the-check] the proxy package serves its listener with a handler other than the one the handler constructor returns, or registers another route or handler beside it
+ASSERT [proxy-refuses-foreign-hosts/loopback-names-are-its-own] localhost and the IPv4 and IPv6 loopback addresses, on the port of the listener, are this listener's own names beside name.localhost: deck's own checks and an entry that pins its origin use localhost, and a page on another site cannot make a browser send them
+ASSERT [proxy-refuses-foreign-hosts/port-splitter-may-test-brackets] a prefix or substring test that only reads the form of the address, such as the bracket and colon of an IPv6 host in the port splitter, is not a test of the name
+ASSERT [proxy-refuses-foreign-hosts/redirects-may-name-another-forward] the rewrite of a redirect may recognize the name of any forward with the AnyOwnHost function: it reads an answer and admits no request
+
 DEFINE COMPONENT file-ownership
 DESCRIPTION Deck keeps three kinds of file in three folders, each with one writer
 # One writer per file means a save can be locked, validated and made atomic in one place.
