@@ -73,9 +73,9 @@ func (a *app) checkedNotes(ctx context.Context, errOut io.Writer, f *config.File
 	}
 	notes = append(append([]string(nil), m.Notes...), m.SettingsNotes...)
 	if m.Incomplete {
-		// What the cluster did not show cannot count against the file.
-		return append([]string{notChecked + ": not all of it was read"}, notes...), len(own)
+		notes = append([]string{notChecked + ": not all of it was read"}, notes...)
 	}
+	// A new name that clashes among the entries that were read is a problem whatever else was not.
 	return notes, len(m.File.SharedNotes(m.Discovered))
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -50,5 +51,21 @@ func TestValidateDoesNotWaitForOrFailBecauseOfAClusterItCannotRead(t *testing.T)
 		if !strings.Contains(h.out.String(), "is valid") {
 			t.Errorf("%s: %q", name, h.out)
 		}
+	}
+}
+
+func TestValidateStillFailsAClashAmongTheEntriesItRead(t *testing.T) {
+	h := newHarness(t, sample()...)
+	dir := filepath.Dir(h.cfg)
+	team := `{"overrides":[{"name":"` + sample()[0].Name + `","rename":"` + sample()[1].Name + `"}]}`
+	for path, body := range map[string]string{h.cfg: `{"shared":["team.json"]}`, filepath.Join(dir, "team.json"): team} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.app.newSession = h.sessionWith(h.app.newSession, func(s *session.Session) { s.Namespaces = []string{"mon"} })
+	err := h.runCtx(context.Background(), t, "settings", "validate")
+	if err == nil || !strings.Contains(h.errOut.String(), notChecked) {
+		t.Fatalf("%v %q", err, h.errOut)
 	}
 }

@@ -298,10 +298,11 @@ func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []ent
 			if ev.err != nil {
 				return ev.err
 			}
-			_, _ = fmt.Fprintf(w, "%s: %s\n", sanitize.Line(entries[ev.group[0]].Name), sanitize.Line(ev.words))
+			// The state is read before the line is printed: whatever reacts to the line may change it at once.
 			if ev.taken {
 				f.takenOver(ev.group, entries, s, last)
 			}
+			_, _ = fmt.Fprintf(w, "%s: %s\n", sanitize.Line(entries[ev.group[0]].Name), sanitize.Line(ev.words))
 		case <-s.Changes():
 			// The last forward was stopped elsewhere and none is watched: there is nothing left to stay up for.
 			if sayStopped(w, s, entries, last) && s.RunningForwards() == 0 && len(f.held) == 0 {
