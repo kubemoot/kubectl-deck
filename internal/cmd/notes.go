@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/kubemoot/kubectl-deck/internal/config"
@@ -50,6 +51,12 @@ func wrapNote(note string) []string {
 	return lines
 }
 
+const (
+	// checkWait is how long validate waits for the cluster: the file is judged without it after that.
+	checkWait  = 10 * time.Second
+	notChecked = "names are not checked against the cluster"
+)
+
 // checkedNotes are every note list and the menu report for the file, and how many of them are problems of the shared
 // files. The cluster is read only when the file holds something to check against it; without one the shared files are
 // still checked.
@@ -57,12 +64,19 @@ func (a *app) checkedNotes(ctx context.Context, errOut io.Writer, f *config.File
 	if len(f.Shared)+len(f.Overrides)+len(f.Pages) == 0 {
 		return nil, 0
 	}
-	m, err := a.loadOnce(ctx, errOut)
+	wait, cancel := context.WithTimeout(ctx, a.checkWait)
+	defer cancel()
+	own := f.SharedNotes(nil)
+	m, err := a.loadOnce(wait, errOut)
 	if err != nil {
-		own := f.SharedNotes(nil)
-		return append([]string{"names are not checked against the cluster: " + err.Error()}, own...), len(own)
+		return append([]string{notChecked + ": " + sanitize.Line(err.Error())}, own...), len(own)
 	}
-	return append(append([]string(nil), m.Notes...), m.SettingsNotes...), len(m.File.SharedNotes(m.Discovered))
+	notes = append(append([]string(nil), m.Notes...), m.SettingsNotes...)
+	if m.Incomplete {
+		// What the cluster did not show cannot count against the file.
+		return append([]string{notChecked + ": not all of it was read"}, notes...), len(own)
+	}
+	return notes, len(m.File.SharedNotes(m.Discovered))
 }
 
 func (a *app) loadOnce(ctx context.Context, errOut io.Writer) (*session.Menu, error) {

@@ -71,6 +71,8 @@ type app struct {
 	newStopper func(locks lock.Store) stopper.Stopper
 	// newAsker builds what asks another deck to stop one forward. Tests replace it.
 	newAsker func(locks lock.Store) stopper.Stopper
+	// checkWait is how long validate waits for the cluster; tests shorten it.
+	checkWait time.Duration
 	// terminated says whether a termination signal ended the run.
 	terminated func() bool
 	// runEditor runs the editor on a file; tests replace it.
@@ -98,6 +100,7 @@ func newApp() *app {
 	a.newSession = a.realSession
 	a.newStopper = stopper.New
 	a.newAsker = asker
+	a.checkWait = checkWait
 	a.runEditor = func(ctx context.Context, argv []string, out, errOut io.Writer) error {
 		return execx.Foreground(ctx, argv, os.Stdin, out, errOut)
 	}
