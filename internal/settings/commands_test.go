@@ -116,3 +116,23 @@ func TestTheStaticAndSessionRoutesOfAStoppedServerAreGone(t *testing.T) {
 		t.Fatal("closed")
 	}
 }
+
+func TestTheCommandFieldsSayTheTerminalAsksAfterSaving(t *testing.T) {
+	const hint = "When you save, deck asks you in its terminal to allow this command, so a web page can never add one on its own."
+	r := newRig(t)
+	c, _ := r.signedIn()
+	page := r.do("GET", "/entries?new=1", c, nil, nil).text
+	for _, id := range []string{"hint-command", "hint-credCommand"} {
+		if !strings.Contains(page, `id="`+id+`">`+hint+"</small>") || !strings.Contains(page, `aria-describedby="`+id+`"`) {
+			t.Errorf("no linked hint %s", id)
+		}
+	}
+	for _, label := range []string{"<label>Command, one argument per line <span", "<label>Credential command, one argument per line\n"} {
+		if !strings.Contains(page, label) {
+			t.Errorf("the page lacks the label %q", label)
+		}
+	}
+	if strings.Contains(page, "needs your answer") {
+		t.Error("a label still says an answer is needed now")
+	}
+}

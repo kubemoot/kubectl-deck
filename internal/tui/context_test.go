@@ -59,10 +59,10 @@ func TestChoosingAContextSwitchesInACommandAndTheMenuFollows(t *testing.T) {
 	m, c := contextModel(t)
 	c.switchRows = []menu.Row{{Name: "Other cluster app", Kind: "url", Opens: "https://o.example"}}
 	m, cmd := press(m, "x", "down", "enter")
-	if cmd == nil || !m.busy || !strings.Contains(m.message, "switching to homelab") {
+	if cmd == nil || !m.busy || !strings.Contains(m.message, "connecting to homelab") {
 		t.Fatalf("a command does the switch: busy=%v %q", m.busy, m.message)
 	}
-	next, _ := m.Update(cmd())
+	next, _ := m.Update(switchAnswer(t, cmd))
 	m = next.(Model)
 	if len(c.switched) != 1 || c.switched[0] != "homelab" || m.busy {
 		t.Fatalf("switched %v busy=%v", c.switched, m.busy)
@@ -76,7 +76,7 @@ func TestAnUnreachableContextIsToldInWordsAndThePickerOpensAgain(t *testing.T) {
 	m, c := contextModel(t)
 	c.switchErr = errors.New("cannot switch to staging: its API server https://s.example did not answer")
 	m, cmd := press(m, "x", "down", "down", "enter")
-	next, _ := m.Update(cmd())
+	next, _ := m.Update(switchAnswer(t, cmd))
 	m = next.(Model)
 	if !strings.Contains(m.message, "did not answer") || !strings.HasPrefix(m.message, prefixWarning) || !m.hold || m.busy {
 		t.Fatalf("%q busy=%v", m.message, m.busy)
@@ -134,7 +134,7 @@ func TestAFailedSwitchStaysOnScreenUntilTheNextKey(t *testing.T) {
 	m, c := contextModel(t)
 	c.switchErr = errors.New("could not switch to staging: the cluster refused your credentials (Unauthorized), still on prod")
 	m, cmd := press(m, "x", "down", "down", "enter")
-	next, _ := m.Update(cmd())
+	next, _ := m.Update(switchAnswer(t, cmd))
 	m = next.(Model)
 	held := m.message
 	for _, later := range []tea.Msg{changedMsg{}, checkedMsg{}} {

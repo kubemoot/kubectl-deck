@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -81,5 +83,21 @@ func TestIsForbiddenReadsAStatusAndTheTextOfOneInsideATunnelError(t *testing.T) 
 		if got := IsForbidden(c.err); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestAClosedOrResetConnectionIsAnUnreachableCluster(t *testing.T) {
+	closed := &url.Error{Op: "Get", URL: "https://127.0.0.1:1", Err: io.EOF}
+	for reason, err := range map[string]error{
+		"the connection was closed": closed,
+		textConnReset:               errors.New("read: connection reset by peer"),
+		"unreachable":               errors.New("connect: network is unreachable"),
+	} {
+		if kind, _ := Explain(err); kind != Unreachable || Cause(err) != reason {
+			t.Errorf("%v: %v %q", err, kind, Cause(err))
+		}
+	}
+	if kind, _ := Explain(io.EOF); kind == Unreachable {
+		t.Error("an end of file that is no request's is not the cluster's")
 	}
 }

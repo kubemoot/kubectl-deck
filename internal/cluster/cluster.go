@@ -62,8 +62,12 @@ type ContextInfo struct {
 	Name, Cluster, User, Namespace string
 }
 
-// Pin resolves the context from the flags and the environment once and connects.
-func Pin(ctx context.Context, flags *genericclioptions.ConfigFlags) (*Pinned, error) {
+// Check looks at the server of a connection before anything else is asked of it; its error ends the pin.
+type Check func(ctx context.Context, client kubernetes.Interface, server string) error
+
+// Pin resolves the context from the flags and the environment once and connects. The checks run before the cluster is
+// read.
+func Pin(ctx context.Context, flags *genericclioptions.ConfigFlags, checks ...Check) (*Pinned, error) {
 	loader := flags.ToRawKubeConfigLoader()
 	raw, err := loader.RawConfig()
 	if err != nil {
@@ -90,6 +94,11 @@ func Pin(ctx context.Context, flags *genericclioptions.ConfigFlags) (*Pinned, er
 	client, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
+	}
+	for _, check := range checks {
+		if err := check(ctx, client, normalizeServer(cfg.Host)); err != nil {
+			return nil, err
+		}
 	}
 	p := PinWith(ctx, name, ns, cfg, client)
 	p.User = raw.Contexts[name].AuthInfo
@@ -135,9 +144,30 @@ func CheckServer(ctx context.Context, client kubernetes.Interface) (string, erro
 	return checkServer(ctx, client, identityTimeout)
 }
 
+// Reach asks the API server for its version in one attempt. client-go asks again, a second apart, when a connection is
+// dropped; a refused or dropped connection is the answer here, so it is returned at once.
+func Reach(ctx context.Context, client kubernetes.Interface) error {
+	_, err := answerWithin(ctx, identityTimeout, func(ctx context.Context) (string, error) {
+		return "", client.Discovery().RESTClient().Get().AbsPath("/version").MaxRetries(0).Do(ctx).Error()
+	})
+	return err
+}
+
 // checkServer is CheckServer with the time to wait for any answer. An answer that arrives, even a refusal, is returned
 // as it came; only silence for the whole time is the context's deadline.
 func checkServer(ctx context.Context, client kubernetes.Interface, wait time.Duration) (string, error) {
+	return answerWithin(ctx, wait, func(context.Context) (string, error) {
+		info, err := client.Discovery().ServerVersion()
+		if err != nil {
+			return "", err
+		}
+		return info.GitVersion, nil
+	})
+}
+
+// answerWithin returns what ask answers, or the context's error when it is cancelled or the wait ends first, whether or
+// not ask heeds the context.
+func answerWithin(ctx context.Context, wait time.Duration, ask func(context.Context) (string, error)) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	type result struct {
@@ -146,12 +176,8 @@ func checkServer(ctx context.Context, client kubernetes.Interface, wait time.Dur
 	}
 	done := make(chan result, 1)
 	safego.Go(func() {
-		info, err := client.Discovery().ServerVersion()
-		if err != nil {
-			done <- result{err: err}
-			return
-		}
-		done <- result{v: info.GitVersion}
+		v, err := ask(ctx)
+		done <- result{v: v, err: err}
 	})
 	select {
 	case r := <-done:

@@ -164,17 +164,16 @@ func (c *controller) SwitchContext(ctx context.Context, name string) (tui.Result
 	if cur := c.s.Current(); cur != nil {
 		from = cur.Context
 	}
-	conn, err := c.s.Prepare(ctx, name)
-	if err != nil {
-		return tui.Result{}, switchFailure(name, from, err)
+	conn, m, err := c.buildSwitch(ctx, name, from)
+	// A cancelled switch changes nothing, even when everything it needed was read before the cancel arrived.
+	if cancelled := ctx.Err(); cancelled != nil {
+		return tui.Result{}, cancelled
 	}
-	// Everything the new context needs is built before the session changes: when the menu cannot be built, the session,
-	// the menu, the page checks, the settings page and the clipboard are all as they were.
-	m, err := c.s.LoadFor(ctx, conn)
 	if err != nil {
-		text := "Could not switch to " + sanitize.Line(name) + ": its menu could not be built: " + sanitize.Line(err.Error())
-		return tui.Result{}, errors.New(text + ". Still on " + sanitize.Line(from) + ".")
+		return tui.Result{}, err
 	}
+	// The switch happens now: what follows outlives the context that could cancel it.
+	ctx = context.WithoutCancel(ctx)
 	c.stopRoutes()
 	c.s.Commit(conn)
 	cleared := ""
@@ -194,6 +193,22 @@ func (c *controller) SwitchContext(ctx context.Context, name string) (tui.Result
 	c.fetchServerVersion(ctx)
 	c.startRoutes(ctx)
 	return tui.Result{Message: joinSentence("Switched to "+sanitize.Line(conn.Pin.Context)+" ("+sanitize.Line(conn.Pin.ClusterLabel())+")", cleared)}, nil
+}
+
+// buildSwitch connects to the context and builds its menu. Everything the new context needs is built before the
+// session changes: when the menu cannot be built, the session, the menu, the page checks, the settings page and the
+// clipboard are all as they were.
+func (c *controller) buildSwitch(ctx context.Context, name, from string) (*session.Connection, *session.Menu, error) {
+	conn, err := c.s.Prepare(ctx, name)
+	if err != nil {
+		return nil, nil, switchFailure(name, from, err)
+	}
+	m, err := c.s.LoadFor(ctx, conn)
+	if err != nil {
+		text := "Could not switch to " + sanitize.Line(name) + ": its menu could not be built: " + sanitize.Line(err.Error())
+		return nil, nil, errors.New(text + ". Still on " + sanitize.Line(from) + ".")
+	}
+	return conn, m, nil
 }
 
 var _ tui.Controller = (*controller)(nil)
@@ -783,7 +798,8 @@ func (e *serverError) Error() string { return e.err.Error() }
 func (e *serverError) Unwrap() error { return e.err }
 
 // switchFailure is the held warning for a switch that did not happen: the context and the cause in plain words, what
-// to do about it, where the kubeconfig says the server is, and that deck is still where it was. The cause is read from
+// to do about it, where the kubeconfig says the server is, and that deck is still where it was. A server that could not
+// be reached is one line with its address and the reason. The cause is read from
 // the error the call returned, with the mapping list and discovery use, and never guessed from the time it took.
 func switchFailure(name, from string, err error) error {
 	if errors.Is(err, session.ErrNoSwitch) {
@@ -793,12 +809,16 @@ func switchFailure(name, from string, err error) error {
 	if kind == kubeerr.Other {
 		words = strings.TrimPrefix(words, "cannot switch to "+name+": ")
 	}
+	var se *serverError
+	named := errors.As(err, &se) && se.server != ""
+	if named && kind == kubeerr.Unreachable {
+		return fmt.Errorf("%s: cannot reach %s: %s; still on %s", sanitize.Line(name), sanitize.Line(se.server), kubeerr.Cause(err), sanitize.Line(from))
+	}
 	text := "Could not switch to " + sanitize.Line(name) + ": " + sanitize.Line(words) + "."
 	if advice := kubeerr.Advice(kind); advice != "" {
 		text += " " + advice
 	}
-	var se *serverError
-	if errors.As(err, &se) && se.server != "" {
+	if named {
 		text += " Its server in your kubeconfig is " + sanitize.Line(se.server) + "."
 	}
 	return errors.New(text + " Still on " + sanitize.Line(from) + ".")

@@ -245,6 +245,8 @@ type Model struct {
 	armTick func(time.Duration, func(time.Time) tea.Msg) tea.Cmd
 	busy    bool
 	message string
+	// switching is the switch of context in progress, or nil.
+	switching *switching
 	// hold keeps message on screen until the next key press: results that arrive by themselves do not replace it.
 	hold      bool
 	width     int
@@ -509,9 +511,9 @@ type switchedMsg struct {
 // switched takes the menu of the new context: its rows, notes, pages, and the page open last in it.
 func (m Model) switched(msg switchedMsg) (tea.Model, tea.Cmd) {
 	m.busy = false
+	done := m.endSwitch()
 	if msg.err != nil {
-		// A switch that did not happen is told until the next key: a later check or forward change must not hide it.
-		m.message, m.hold = prefixWarning+sanitize.Clean(msg.err.Error()), true
+		m.switchNotDone(done, msg.err)
 		return m, nil
 	}
 	m.rows, m.notes, m.tabs = m.ctl.Rows(), m.ctl.Notes(), m.ctl.Tabs()
@@ -551,13 +553,7 @@ func (m Model) chooseContext() (tea.Model, tea.Cmd) {
 		if choices[item].Current {
 			return sanitize.Clean(choices[item].Name) + " is already the context", nil
 		}
-		m.busy = true
-		ctl, ctx, name := m.ctl, m.ctx, choices[item].Name
-		run := safego.Cmd(func() tea.Msg {
-			res, err := ctl.SwitchContext(ctx, name)
-			return switchedMsg{res: res, err: err}
-		}, func(err error) tea.Msg { return switchedMsg{err: err} })
-		return "switching to " + sanitize.Clean(name) + "...", tea.Cmd(run)
+		return m.startSwitch(choices[item].Name)
 	}}
 	return m, nil
 }
@@ -595,7 +591,7 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 		return m, nil // answered only through askKey
 	}
 	if m.busy && k != keyCtrlC {
-		return m, nil
+		return m.busyKey(k), nil
 	}
 	if m.help && k != keyCtrlC {
 		return m.helpKey(k)
@@ -1031,14 +1027,10 @@ func (m Model) spin() (tea.Model, tea.Cmd) {
 func (m Model) mouseOn() bool { return m.opts.Mouse != m.mouseFlip }
 
 // toggleMouse turns mouse capture off or on while running. With it off, the terminal's own selection works with the
-// mouse, so an address can be selected and copied.
+// mouse, so an address can be selected and copied. The status line is left as it is, so its message can be selected:
+// the header says the state.
 func (m Model) toggleMouse() (tea.Model, tea.Cmd) {
 	m.mouseFlip = !m.mouseFlip
-	if m.mouseOn() {
-		m.message = "mouse on: clicks and the wheel work, and the terminal cannot select text; m turns it off"
-	} else {
-		m.message = "mouse off: select text with the mouse as the terminal allows; m turns it on"
-	}
 	return m, nil
 }
 
