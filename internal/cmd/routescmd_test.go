@@ -42,7 +42,7 @@ func forbiddenBook(*cluster.Pinned) *routes.Book {
 	return routes.NewBook(dyn, fake.NewSimpleClientset())
 }
 
-func TestRoutesListsTheDeclaredRouteAndSendsNothingByDefault(t *testing.T) {
+func TestRoutesListsAndChecksTheDeclaredRouteByDefault(t *testing.T) {
 	h := newHarness(t, tableEntries()...)
 	var sent atomic.Int32
 	h.app.routeBook, h.app.publicInspect = routeBookOf, counting(t, &sent)
@@ -50,12 +50,12 @@ func TestRoutesListsTheDeclaredRouteAndSendsNothingByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := h.out.String()
-	for _, want := range []string{"ADDRESS", "KIND", "NAME", "STATE", publicURL, "HTTPRoute", "mon/grafana", routeUnchecked} {
+	for _, want := range []string{"ADDRESS", "KIND", "NAME", "STATE", publicURL, "HTTPRoute", "mon/grafana", routes.StateWorking} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q:\n%s", want, out)
 		}
 	}
-	if sent.Load() != 0 || strings.Contains(h.errOut.String(), "no public route") {
+	if sent.Load() == 0 || strings.Contains(h.errOut.String(), "no public route") {
 		t.Fatalf("sent %d: %s", sent.Load(), h.errOut.String())
 	}
 }

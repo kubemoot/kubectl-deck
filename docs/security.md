@@ -17,9 +17,9 @@ cannot do. To report a problem, see [SECURITY.md](../SECURITY.md).
 A local program that runs as you. It has the access your kubeconfig gives kubectl, and adds none. It has no server,
 no account, no telemetry and no network traffic of its own beyond two things, both named below: it talks to your Kubernetes API
 server, and your browser talks to the loopback address deck forwards. The link check, which colors a row's dot, sends
-one request to a link; by default (`settings.checkLinks` `own`) only to the entries in your settings file and to loopback
-addresses, and only when you set it to `all` to an address an annotation or the catalog named, which is a
-host someone else chose. `off` sends none. A page you open in your browser goes wherever that address
+one request to a link; by default (`settings.checkLinks` `own`) only to the entries in your settings file, to loopback
+addresses and to the [public routes](#public-routes) found on the cluster you are talking to, and only when you set it to
+`all` to an address an annotation or the catalog named, which is a host someone else chose. `off` sends none. A page you open in your browser goes wherever that address
 points; deck makes no request to it after it hands the address over.
 
 ## Assets
@@ -43,7 +43,7 @@ points; deck makes no request to it after it hands the address over.
 | A tampered release | a modified binary |
 | A web page you visit, or another program on this machine, driving the settings page | a page that posts to deck's local settings server to add a command entry |
 | Another user on this machine reading a command line | the process list shows the arguments of the browser opener, so a one-time settings address passed to it is readable |
-| A hostile annotation aimed at an internal address, or used as a beacon | an annotation supplies a link to a cluster-internal or cloud metadata address, or to a server its author watches, and deck's link check requests it. By default (`settings.checkLinks` `"own"`) deck probes only the entries in your own file and loopback addresses; links from annotations and the catalog are probed only with `"all"`, and none with `"off"` |
+| A hostile annotation aimed at an internal address, or used as a beacon | an annotation supplies a link to a cluster-internal or cloud metadata address, or to a server its author watches, and deck's link check requests it. By default (`settings.checkLinks` `"own"`) deck probes the entries in your own file, loopback addresses and the public routes found on the current cluster; links from annotations and the catalog are probed only with `"all"`, and none with `"off"` |
 
 ## Assumptions
 
@@ -199,7 +199,7 @@ The proxy stops when the deck that started it stops, and closes its listeners an
 ## The link check
 
 When the menu opens, and when you press `r`, deck checks each link entry once, so its dot can show whether it answers.
-By default the check covers only the entries in your own file and loopback addresses (`settings.checkLinks` is `"own"`). A link from an annotation or the catalog is an address someone else chose, and probing it tells that someone your machine is up and where it is, so those are probed only when you set `"checkLinks": "all"`; `"off"` probes nothing. Private ranges stay allowed for your own entries. The address of a link can come from a cluster annotation, so the check is deliberately small: one HEAD request (a 405 or
+By default the check covers only the entries in your own file and loopback addresses, and the [public routes](#public-routes) of the current cluster (`settings.checkLinks` is `"own"`). A link from an annotation or the catalog is an address someone else chose, and probing it tells that someone your machine is up and where it is, so those are probed only when you set `"checkLinks": "all"`; `"off"` probes nothing. Private ranges stay allowed for your own entries. The address of a link can come from a cluster annotation, so the check is deliberately small: one HEAD request (a 405 or
 501 answer counts as reachable), no body is fetched, no credential or cookie is sent, no redirect is followed, and it
 gives up after 3 seconds. It runs only for `http` and `https` addresses with no login in them, and it refuses a literal link-local address
 (`169.254.0.0/16`, `fe80::/10`) and the cloud metadata addresses (`169.254.169.254`, `fd00:ec2::254`). Only literal IPs are
@@ -227,10 +227,9 @@ addresses. The address a name resolves to is checked again when deck connects to
 link-local (`169.254.0.0/16`, `fe80::/10`), unspecified or multicast address and `fd00:ec2::254`, even with `checkLinks`
 `"all"`, so a hostname that points at one is not reached. Private RFC 1918 and ULA addresses stay allowed. A hostile route can
 still make your machine send one HEAD request to the public or private host it names, the same exposure as the
-link check below, so the checks follow the same rule as the link check and the same gate (`settings.checkLinks`). A host
-named by a cluster object is not yours, so with the default `"own"` deck sends a route found in the cluster no request at all:
-the route is shown as found and not checked, and Enter and `open` keep the port-forward. Only `"all"` checks it, and `"off"`
-checks none. A route of an entry from your own settings file is no exception, because its host is still named by the cluster. Facts that come from object
+link check below, under the same setting (`settings.checkLinks`). A route found on the cluster you are talking to is
+checked under the default `"own"` and under `"all"`: your kubeconfig chose that cluster, and you already trust it with your
+access, unlike a host that a catalog or an annotation link names, which needs `"all"`. `"off"` looks for no route. Facts that come from object
 status (pods not ready, a route not accepted, an address still pending) need no request and always show; the certificate's
 facts and the login wall come from the request and show only for a route that was checked. The lists above are reads of the
 cluster, not requests to a route.
@@ -257,6 +256,7 @@ These are not fixed by deck. You can reduce them.
 | An attacker who can edit your settings file | all | keep it mode `0600`; keep it out of shared folders; review it after `settings edit` |
 | A cluster admin who sets an annotation | all | deck shows exactly what it will forward and open, and refuses forms it does not allow; read a name you do not recognize before you open it |
 | An annotation href entry opens any web site | all | an entry made from an annotation can point at any `http` or `https` address a cluster admin chose, not only your cluster. Check the entry's name and its link before you open it: the menu's detail line shows the full address, and a path that would change the host is refused. A credential annotation reaches only a Secret in the object's own namespace |
+| A route made to look like the way into a Service | anyone who may create an HTTPRoute or a VirtualService can name a Service as its backend, in another namespace too, with a host they control. deck checks it by default, and a route that answers as a web page opens in place of the forward, with the entry's login on the clipboard. deck names the route and its object when it opens one; `--forward`, or `p` in the menu, opens the forward, and `"checkLinks": "off"` looks at no route |
 | A minted ServiceAccount token cannot be revoked before it expires | `token` credentials | deck caps the lifetime at 24 hours (default 1 hour); use the shortest that works |
 | RBAC lets you read a Secret you did not mean to expose to your clipboard | all | tighten RBAC; deck reads only what you point it at |
 

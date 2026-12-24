@@ -175,16 +175,15 @@ a word.
 The entry's own `path` is added after the route's path. A route with no usable hostname has no address and is left out. A
 LoadBalancer with no address yet is listed with that fact.
 
-deck checks that each route answers before it opens it, but only when the link-check settings allow a request to it. A host
-named by a cluster object (an HTTPRoute, an Ingress, a VirtualService, a LoadBalancer address) is an address someone else chose,
-so with the default `settings.checkLinks` of `"own"` deck sends it nothing: the route is shown as found and `not checked
-(checkLinks)`, and Enter and `open` keep the port-forward. Set `"checkLinks": "all"` and the routes are checked and a working
-one opens first. An entry that reaches its page through the service proxy (`via: proxy`, or `--via proxy` on `open`) keeps that way: a route that answers never changes it, and `p` in the menu opens it the same way. A route is never checked by default, even when it belongs to an entry from your own settings file: its host
-is named by the cluster, not by you. The checks are one HEAD request (one GET when the server refuses HEAD), no
+deck checks that each route answers before it opens it. The route comes from the cluster your kubeconfig chose, which you
+already trust with your access, so it is checked under the default `settings.checkLinks` of `"own"`, as it is with `"all"`.
+A link an annotation or the catalog named is not: it needs `"all"` (see [the link check](security.md#the-link-check)). An
+entry that reaches its page through the service proxy (`via: proxy`, or `--via proxy` on `open`) keeps that way: a route
+that answers never changes it, and `p` in the menu opens it the same way. The checks are one HEAD request (one GET when the server refuses HEAD), no
 credential, no redirect followed, at most 64 KiB read and 4 seconds, never a body. A route is **working** when it answers as a
 web page: a 2xx or 3xx with `text/html`, a redirect, or a 401 or 403 with `text/html` (a page behind a login). A route that
 answers as JSON, plain text or not at all is shown with what it said and is never opened by default. The checks run in the
-background after the menu shows, a few at a time, and each row updates as its answer comes in; `r` checks again. `settings.checkLinks: "off"` turns them off, and the
+background after the menu shows, a few at a time, and each row updates as its answer comes in; `r` checks again. `settings.checkLinks: "off"` turns off the routes and their checks, and the
 rest of deck works as before.
 
 **Which one opens.** Enter in the text UI, and `kubectl deck open <name>` or `svc/<name>`, open the first route that answered

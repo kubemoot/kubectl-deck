@@ -21,7 +21,7 @@
         },
         "checkLinks": {
           "enum": ["own", "all", "off"],
-          "description": "Which links the menu probes to colour their dot. own (the default) probes the entries in this file and loopback addresses; all also probes links from annotations and the catalog, which sends a request to an address someone else chose; off probes none."
+          "description": "Which links the menu probes to colour their dot. own (the default) probes the entries in this file, loopback addresses and the public routes found on the current cluster; all also probes links from annotations and the catalog, which sends a request to an address someone else chose; off probes none."
         },
         "catalog": {
           "type": "boolean",

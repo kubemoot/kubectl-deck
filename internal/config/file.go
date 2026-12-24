@@ -42,9 +42,10 @@ const (
 	CheckLinksOff = "off"
 )
 
-// CheckLinks says which links the menu probes for a dot. "own" (the default) probes the entries in the person's own
-// file and loopback addresses, "all" also probes links from annotations and the catalog, "off" probes none. A link from
-// a cluster is an address someone else chose, and a probe sends a request to it: that is a beacon.
+// CheckLinks says which links deck probes. "own" (the default) probes the entries in the person's own file, loopback
+// addresses and the public routes found on the current cluster, "all" also probes links from annotations and the catalog,
+// "off" probes none. A link from an annotation or the catalog is an address someone else chose, and a probe sends a request
+// to it: that is a beacon.
 func (f *File) CheckLinks() string {
 	switch f.Settings.CheckLinks {
 	case CheckLinksAll, CheckLinksOff:

@@ -680,8 +680,9 @@ func (c *controller) Check(ctx context.Context) {
 }
 
 // probes says whether the link check may send a request for the entry. A link from a cluster annotation or the catalog is
-// an address someone else chose, so by default only the person's own entries and loopback addresses are probed
-// (settings.checkLinks "own"); "all" probes every link and "off" none.
+// an address someone else chose, so by default only the person's own entries, loopback addresses and the routes found on
+// the current cluster are probed (settings.checkLinks "own"): the kubeconfig chose that cluster, and the person already
+// trusts it with their access. "all" probes every link and "off" none.
 func (c *controller) probes(e entry.Entry) bool {
 	mode := config.CheckLinksOwn
 	c.mu.Lock()
@@ -695,7 +696,7 @@ func (c *controller) probes(e entry.Entry) bool {
 	case config.CheckLinksOff:
 		return false
 	}
-	return e.Source == entry.SourceFile || pagecheck.Loopback(e.URL)
+	return e.Source == entry.SourceFile || e.Source == entry.SourceRoute || pagecheck.Loopback(e.URL)
 }
 
 // OpenRepository opens the repository address, which is set at build time beside the version.

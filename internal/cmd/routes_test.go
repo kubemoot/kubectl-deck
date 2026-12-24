@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func routeBookOf(*cluster.Pinned) *routes.Book {
 	return routes.NewBook(dyn, fake.NewSimpleClientset())
 }
 
-// checkAll is the settings file with checkLinks "all": routes of the cluster are looked at.
+// checkAll is the settings file with checkLinks "all".
 func checkAll(t *testing.T, h *harness) {
 	t.Helper()
 	if err := os.WriteFile(h.cfg, []byte(`{"settings":{"checkLinks":"all"}}`), 0o600); err != nil {
@@ -278,7 +279,7 @@ func routeController(t *testing.T, report portcheck.Inspector) *controller {
 	return routeControllerWith(t, report, true)
 }
 
-// routeControllerWith is a menu whose settings let routes of the cluster be looked at (all) or leave the default (own).
+// routeControllerWith is a menu whose settings check every link (all) or leave the default (own).
 func routeControllerWith(t *testing.T, report portcheck.Inspector, all bool) *controller {
 	t.Helper()
 	h := newHarness(t, tableEntries()...)
@@ -422,9 +423,36 @@ func TestViaWordsAndRouteNoteAreSanitized(t *testing.T) {
 	}
 }
 
-func TestWithTheDefaultLinkCheckARouteOfTheClusterIsFoundAndNeverLookedAt(t *testing.T) {
+// checkMode writes the settings file with this checkLinks value; "" writes none, the default.
+func checkMode(t *testing.T, h *harness, mode string) {
+	t.Helper()
+	if mode == "" {
+		return
+	}
+	if err := os.WriteFile(h.cfg, []byte(`{"settings":{"checkLinks":"`+mode+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenChecksARouteFoundOnTheClusterByDefaultAndWithAll(t *testing.T) {
+	for _, mode := range []string{"", config.CheckLinksOwn, config.CheckLinksAll} {
+		var sent atomic.Int32
+		h := newHarness(t, tableEntries()...)
+		checkMode(t, h, mode)
+		h.app.routeBook, h.app.publicInspect = routeBookOf, counting(t, &sent)
+		if err := h.run(t, "open", "Grafana"); err != nil {
+			t.Fatal(err)
+		}
+		if len(h.br.opened) != 1 || h.br.opened[0] != publicURL || sent.Load() == 0 {
+			t.Errorf("checkLinks %q: %d requests sent, opened %v", mode, sent.Load(), h.br.opened)
+		}
+	}
+}
+
+func TestOpenAndListLookAtNoRouteWithTheLinkCheckOff(t *testing.T) {
 	var sent atomic.Int32
 	h := newHarness(t, tableEntries()...)
+	checkMode(t, h, config.CheckLinksOff)
 	h.app.routeBook, h.app.publicInspect = routeBookOf, counting(t, &sent)
 	if err := openUntilBrowser(t, h, "Grafana"); err != nil {
 		t.Fatal(err)
@@ -432,54 +460,99 @@ func TestWithTheDefaultLinkCheckARouteOfTheClusterIsFoundAndNeverLookedAt(t *tes
 	if len(h.br.opened) != 1 || !strings.HasPrefix(h.br.opened[0], "http://grafana.localhost:") {
 		t.Fatalf("the forward opens: %v", h.br.opened)
 	}
-	if got := h.errOut.String(); !strings.Contains(got, "public route "+publicURL+" found, not checked") {
-		t.Fatalf("stderr %q", got)
-	}
-	if sent.Load() != 0 {
-		t.Fatalf("%d requests sent", sent.Load())
-	}
-}
-
-func TestListShowsARouteNotCheckedByDefaultAndSendsNothing(t *testing.T) {
-	var sent atomic.Int32
 	h2 := newHarness(t, tableEntries()...)
+	checkMode(t, h2, config.CheckLinksOff)
 	h2.app.routeBook, h2.app.publicInspect = routeBookOf, counting(t, &sent)
 	if err := h2.run(t, "list", "-o", "wide"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(h2.out.String(), "found, not checked: https://") || sent.Load() != 0 {
+	if strings.Contains(h2.out.String(), "ROUTES") || sent.Load() != 0 {
 		t.Fatalf("%d requests sent\n%s", sent.Load(), h2.out.String())
 	}
-	h3 := newHarness(t, tableEntries()...)
-	h3.app.routeBook, h3.app.publicInspect = routeBookOf, counting(t, &sent)
-	if err := h3.run(t, "list", "-o", "json"); err != nil || !strings.Contains(h3.out.String(), "not checked (checkLinks)") || sent.Load() != 0 {
-		t.Fatalf("%v %d\n%s", err, sent.Load(), h3.out.String())
-	}
 }
 
-func TestTheMenuKeepsTheForwardAndShowsTheRouteNotCheckedByDefault(t *testing.T) {
-	c := routeControllerWith(t, answered(t), false)
-	waitRoutes(t, c)
-	row := grafanaRow(t, c)
-	if row.Public != "" || len(row.Routes) != 1 || row.Routes[0].State != routes.StateSkipped || row.Routes[0].Working {
-		t.Fatalf("%+v", row)
-	}
-	if _, err := c.Open(context.Background(), grafanaAt(t, c)); err != nil {
+func TestListShowsARouteCheckedByDefault(t *testing.T) {
+	var sent atomic.Int32
+	h := newHarness(t, tableEntries()...)
+	h.app.routeBook, h.app.publicInspect = routeBookOf, counting(t, &sent)
+	if err := h.run(t, "list", "-o", "wide"); err != nil {
 		t.Fatal(err)
 	}
-	if c.s.RunningForwards() != 1 {
-		t.Fatal("Enter keeps the forward when no route answered the check")
+	if !strings.Contains(h.out.String(), publicURL) || strings.Contains(h.out.String(), "not checked") || sent.Load() == 0 {
+		t.Fatalf("%d requests sent\n%s", sent.Load(), h.out.String())
 	}
 }
 
-func TestARouteOfAnEntryFromThePersonsOwnFileIsNeverLookedAtByDefault(t *testing.T) {
+// The default checks routes of the cluster only: a link the catalog or an annotation named still needs checkLinks "all".
+func TestCatalogAndAnnotationAddressesAreNotCheckedByDefault(t *testing.T) {
+	h := newHarness(t,
+		entry.Entry{Name: "Catalog", Kind: entry.KindURL, URL: "https://catalog.example", Source: entry.SourceCatalog},
+		entry.Entry{Name: "Annotated", Kind: entry.KindURL, URL: "https://annotated.example", Source: entry.SourceService},
+		entry.Entry{Name: "Grafana", Kind: entry.KindForward, Namespace: "mon", Target: "svc/grafana", RemotePort: "http", Source: entry.SourceCatalog},
+	)
+	c := editController(t, h, func(string) string { return "" })
+	c.host = nil
+	var sent atomic.Int32
+	var mu sync.Mutex
+	var reached []string
+	c.bookFor, c.public = routeBookOf, counting(t, &sent)
+	c.reach = func(_ context.Context, link string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		reached = append(reached, link)
+		return http.StatusOK
+	}
+	c.Check(context.Background())
+	waitRoutes(t, c)
+	if len(reached) != 0 {
+		t.Errorf("checked by default: %v", reached)
+	}
+	if row := grafanaRow(t, c); row.Public != publicURL || sent.Load() == 0 {
+		t.Errorf("the route of the cluster is checked: %d requests sent: %+v", sent.Load(), row)
+	}
+}
+
+func TestTheMenuChecksARouteOfTheClusterByDefault(t *testing.T) {
+	c := routeControllerWith(t, answered(t), false)
+	waitRoutes(t, c)
+	if row := grafanaRow(t, c); row.Public != publicURL || len(row.Routes) != 1 || row.Routes[0].State != routes.StateWorking {
+		t.Fatalf("%+v", row)
+	}
+}
+
+// A check already running when the person turns the link check off sends nothing more and says the route was not checked.
+func TestARouteLookedUpAfterTheLinkCheckIsTurnedOffIsNotChecked(t *testing.T) {
+	var sent atomic.Int32
+	c := routeControllerWith(t, counting(t, &sent), false)
+	book := c.currentBook()
+	if book == nil {
+		t.Fatal("no book")
+	}
+	c.m.File.Settings.CheckLinks = config.CheckLinksOff
+	c.checkRoutes(context.Background(), book, c.snapshot(), nil)
+	row := grafanaRow(t, c)
+	if sent.Load() != 0 || row.Public != "" || len(row.Routes) != 1 || row.Routes[0].State != routes.StateSkipped {
+		t.Fatalf("%d requests sent: %+v", sent.Load(), row)
+	}
+	var note, table strings.Builder
+	found, _ := book.Lookup("Grafana")
+	routeNote(&note, found)
+	if !strings.Contains(note.String(), publicURL+" found, not checked") {
+		t.Errorf("%q", note.String())
+	}
+	if err := printRoutes(&table, routeRows(found), outputTable); err != nil || !strings.Contains(table.String(), routeUnchecked) {
+		t.Errorf("%v %q", err, table.String())
+	}
+}
+
+func TestARouteOfAnEntryFromThePersonsOwnFileIsCheckedByDefault(t *testing.T) {
 	h := newHarness(t, entry.Entry{Name: "Grafana", Kind: entry.KindForward, Namespace: "mon", Target: "svc/grafana", RemotePort: "http", Source: entry.SourceFile})
 	c := editController(t, h, func(string) string { return "" })
 	c.host = nil
 	var sent atomic.Int32
 	c.bookFor, c.public = routeBookOf, counting(t, &sent)
 	waitRoutes(t, c)
-	if row := c.Rows()[0]; row.Public != "" || len(row.Routes) != 1 || row.Routes[0].State != routes.StateSkipped || sent.Load() != 0 {
+	if row := c.Rows()[0]; row.Public != publicURL || len(row.Routes) != 1 || sent.Load() == 0 {
 		t.Fatalf("%d requests sent: %+v", sent.Load(), row)
 	}
 }

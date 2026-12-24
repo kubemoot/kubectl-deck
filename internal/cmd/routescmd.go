@@ -35,9 +35,9 @@ func (a *app) routesCmd() *cobra.Command {
 (annotated or not), the Istio VirtualServices that route to it and its LoadBalancer address. Each row has the address, the
 kind and name of the object and the state of the check. It only reads the cluster.
 
-The routes are found and checked as for kubectl deck list -o wide and the detail pane: deck sends a request to a route from
-the cluster only with checkLinks "all" in the settings (a loopback address needs no setting); any other route reads "found,
-not checked". With checkLinks "off" no route is looked at. A kind your account may not list is named on standard error.
+The routes are found and checked as for kubectl deck list -o wide and the detail pane: deck sends a request to a route found
+on the current cluster under the default checkLinks ("own") and with "all". With checkLinks "off" no route is looked at. A
+kind your account may not list is named on standard error.
 -o json prints the routes with their notes, such as why a page may not load.
 An entry that comes from an HTTPRoute or an Ingress stands for the Service that object sends traffic to.
 

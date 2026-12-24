@@ -10,11 +10,11 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
 
-// routeLink is the address of a route as a link that came from the cluster: its source is never the person's file, because
-// the person chose the entry and not the host of the route. The link-check rule judges it as it judges any link.
+// routeLink is the address of a route that route discovery found on the current cluster, as a link marked so: the link-check
+// rule allows it under the default, unlike an address a catalog or an annotation named. Only lookAtRoute builds one.
 func routeLink(e entry.Entry, address string) entry.Entry {
 	link := e
-	link.Kind, link.URL, link.Source = entry.KindURL, address, entry.SourceService
+	link.Kind, link.URL, link.Source = entry.KindURL, address, entry.SourceRoute
 	return link
 }
 
