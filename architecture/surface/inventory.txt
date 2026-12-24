@@ -45,6 +45,7 @@ flag	deck status	--output	-o
 flag	deck status	--timeout	
 flag	deck status	--wait	
 flag	deck stop	--all	
+flag	deck stop	--force	
 flag	deck stop	--yes	
 flag	deck up	--output	-o
 flag	deck up	--tag	
