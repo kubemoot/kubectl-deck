@@ -53,11 +53,13 @@ required: a script must never act on whatever context is current.
 
 up waits for the state of each forward (up or failed), then prints one line per entry on standard output, with its name,
 address and state separated by tabs, and a last line "ready". A script waits for that line. -o json prints the same as one
-JSON object per line. A forward another deck already holds is used as it is. A link entry is only printed, and a command
+JSON object per line. A forward another deck already holds is used as it is; when that deck ends, up takes the forward
+over, on the same local port when it is free, and says so on standard error. A link entry is only printed, and a command
 entry is not run. Changes of a forward's state after "ready" go to standard error.
 
 Exit status: 0 after a clean stop, 1 when a forward failed to start (the others stay up until you stop up; when none
-started, up ends at once), 2 for a usage error, 3 when nothing matched.`,
+started, up ends at once) or one could not be taken over (up ends at once), 2 for a usage error, 3 when nothing
+matched.`,
 		Example: `  kubectl deck up grafana --context homelab
   kubectl deck up --tag lab --context homelab -o json
   kubectl deck up grafana prometheus --context staging -n monitoring`,
@@ -125,7 +127,12 @@ func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON bool) error
 	if failed != nil && s.RunningForwards() == 0 {
 		return failed
 	}
-	watchUp(ctx, cmd.ErrOrStderr(), s, entries, last)
+	following := followHeld(ctx, s, entries, lines)
+	lost := watchUp(ctx, cmd.ErrOrStderr(), s, entries, last, following)
+	following.stop() // a take over that is under way ends before the forwards are stopped
+	if lost != nil {
+		failed = lost
+	}
 	return a.endUp(cmd, s, failed)
 }
 
@@ -180,14 +187,9 @@ func (a *app) upEntries(errOut io.Writer, m *session.Menu, names, tags []string)
 // startAll starts the entries and returns their lines in the order given. Entries that share a forward start one after
 // another, so the second finds the first; the others start together.
 func startAll(ctx context.Context, s *session.Session, entries []entry.Entry) []upLine {
-	groups := map[string][]int{}
-	for i, e := range entries {
-		key := strings.Join([]string{e.Namespace, e.Target, string(e.RemotePort), fmt.Sprint(e.LocalPort)}, "\x00")
-		groups[key] = append(groups[key], i)
-	}
 	lines := make([]upLine, len(entries))
 	var wg sync.WaitGroup
-	for _, group := range groups {
+	for _, group := range groupsByForward(entries) {
 		wg.Add(1)
 		safego.Go(func() {
 			defer wg.Done()
@@ -199,6 +201,31 @@ func startAll(ctx context.Context, s *session.Session, entries []entry.Entry) []
 	wg.Wait()
 	return lines
 }
+
+// groupsByForward are the positions of the entries, those that share a forward together.
+func groupsByForward(entries []entry.Entry) [][]int {
+	byKey := map[string]int{}
+	var groups [][]int
+	for i, e := range entries {
+		key := strings.Join([]string{e.Namespace, e.Target, string(e.RemotePort), fmt.Sprint(e.LocalPort)}, "\x00")
+		at, ok := byKey[key]
+		if !ok {
+			at, byKey[key] = len(groups), len(groups)
+			groups = append(groups, nil)
+		}
+		groups[at] = append(groups[at], i)
+	}
+	return groups
+}
+
+// forUp is the entry as up starts it: with no login, which it never reads.
+func forUp(e entry.Entry) entry.Entry {
+	e.Credential, e.LoginHint, e.User = nil, "", ""
+	return e
+}
+
+// keepClosed is up's gate: it opens no browser.
+func keepClosed(context.Context, string) session.Verdict { return session.Verdict{} }
 
 // startOneUp starts the forward of one entry. It opens no browser and reads no credential.
 func startOneUp(ctx context.Context, s *session.Session, e entry.Entry) upLine {
@@ -214,8 +241,7 @@ func startOneUp(ctx context.Context, s *session.Session, e entry.Entry) upLine {
 		line.State, line.Error = upSkipped, "a command entry is not run by up"
 		return line
 	}
-	e.Credential, e.LoginHint, e.User = nil, "", ""
-	res, err := s.OpenGated(ctx, e, func(context.Context, string) session.Verdict { return session.Verdict{} })
+	res, err := s.OpenGated(ctx, forUp(e), keepClosed)
 	switch {
 	case err != nil:
 		line.State, line.Error = upFailed, err.Error()
@@ -261,19 +287,33 @@ func statuses(s *session.Session, entries []entry.Entry) []forward.Status {
 	return out
 }
 
-// watchUp says on w when the state of a forward changes, until the context ends.
-func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, last []forward.Status) {
+// watchUp says on w when the state of a forward changes, and when one held by another deck passes to this one or to
+// another, until the context ends. It returns why a forward could not be taken over.
+func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, last []forward.Status, f *following) error {
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return nil
+		case ev := <-f.events:
+			if ev.err != nil {
+				return ev.err
+			}
+			_, _ = fmt.Fprintf(w, "%s: %s\n", sanitize.Line(entries[ev.group[0]].Name), sanitize.Line(ev.words))
+			if ev.taken {
+				f.takenOver(ev.group, entries, s, last)
+			}
 		case <-s.Changes():
 		}
-		for i, e := range entries {
-			if st := s.Status(e); st != last[i] {
-				last[i] = st
-				_, _ = fmt.Fprintf(w, "%s: %s\n", sanitize.Line(e.Name), statusLine(st))
-			}
+		sayChanges(w, s, entries, last, f.held)
+	}
+}
+
+// sayChanges writes the state of each forward that changed; a forward another deck holds has none here.
+func sayChanges(w io.Writer, s *session.Session, entries []entry.Entry, last []forward.Status, held map[int]bool) {
+	for i, e := range entries {
+		if st := s.Status(e); !held[i] && st != last[i] {
+			last[i] = st
+			_, _ = fmt.Fprintf(w, "%s: %s\n", sanitize.Line(e.Name), statusLine(st))
 		}
 	}
 }

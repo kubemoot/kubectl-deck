@@ -333,8 +333,15 @@ It starts the entries named and the entries the tags match; a name is an entry's
 forward is up or has failed it prints one line per entry on standard output (name, address and state, separated by tabs;
 with `-o json` one object with `name`, `address`, `state` and `error`), then a line `ready` (`{"state":"ready"}`).
 States are `up`, `up (held by another deck)`, `link` (printed only), `skipped` (a command entry is never run) and
-`failed`. A forward another deck holds is used as it is and ends with that deck. Its own forwards write lock records, so
-`list --forwards` and `stop` see them. Notes and later state changes go to standard error.
+`failed`. Its own forwards write lock records, so `list --forwards` and `stop` see them. Notes and later state changes go
+to standard error.
+
+A forward another deck holds is used as it is, and `up` watches that deck's lock, which the operating system releases
+when the deck ends, however it ends. `up` then takes the forward over: it starts its own on the same local port when that
+is free, and says so in one line on standard error (`Grafana: the deck that held it is gone; took over the forward at
+http://grafana.localhost:24213`). When another deck got there first, `up` says so and watches that one. When it cannot
+take the forward over, it says why and exits 1. So `kubectl deck stop` of such a forward ends the deck that holds it and
+`up` takes it over; to end it for good, stop `up` first, or run `stop` again.
 
 When a forward fails to start, the others stay up until you stop `up`, which then exits 1; when none started it ends
 at once. See [exit codes](#exit-codes).
