@@ -70,13 +70,12 @@ func runDown(t *testing.T, a *app, settings, address string, args []string) (str
 }
 
 // assertEndsAtOnce fails unless the command ends with the server, the reason and the status of a failure.
-func assertEndsAtOnce(t *testing.T, args []string, address, reason string) {
+func assertEndsAtOnce(t *testing.T, args []string, address string, reasons ...string) {
 	t.Helper()
 	a, settings := downApp(t)
 	shown, err := runDown(t, a, settings, address, args)
-	want := downContext + ": cannot reach " + address + ": " + reason
-	if err == nil || err.Error() != want || exitStatus(err) != 1 {
-		t.Fatalf("got %v, want %q with status 1", err, want)
+	if err == nil || exitStatus(err) != 1 || !slices.Contains(reasonLines(downContext+": cannot reach "+address, reasons), err.Error()) {
+		t.Fatalf("got %v, want one of the reasons %q with status 1", err, reasons)
 	}
 	if !strings.Contains(shown, "connecting to down (Ctrl+C cancels)") || !strings.HasSuffix(shown, " \r") {
 		t.Fatalf("the connecting state shows and is erased: %q", shown)
@@ -89,11 +88,24 @@ func TestACommandThatNeedsTheClusterEndsAtOnceWhenItRefuses(t *testing.T) {
 	}
 }
 
+// droppedReasons are the ways a server that hangs up shows to the client: the end of the stream, or a reset when the close
+// arrives while the request is unread. Which one depends on timing; both are the same refusal.
+var droppedReasons = []string{"the connection was closed", "connection reset"}
+
+// reasonLines is the line for each reason, after its lead.
+func reasonLines(lead string, reasons []string) []string {
+	out := make([]string, len(reasons))
+	for i, r := range reasons {
+		out[i] = lead + ": " + r
+	}
+	return out
+}
+
 func TestACommandThatNeedsTheClusterAsksADroppingServerOnce(t *testing.T) {
 	for name, args := range clusterCommands() {
 		t.Run(name, func(t *testing.T) {
 			address, seen := hangUp(t)
-			assertEndsAtOnce(t, args, address, "the connection was closed")
+			assertEndsAtOnce(t, args, address, droppedReasons...)
 			if n := seen.Load(); n > attempts(name) {
 				t.Fatalf("asked %d times", n)
 			}
@@ -137,7 +149,7 @@ func TestTheMenuStartsWithTheLinksAndTheWarningWhileTheClusterIsDown(t *testing.
 	ran := false
 	a.openTUI = func(ctx context.Context, s *session.Session, m *session.Menu, _ uiConfig) error {
 		ran = true
-		assertDownMenu(ctx, t, &controller{s: s, m: m}, downContext+": cannot reach "+address, "the connection was closed")
+		assertDownMenu(ctx, t, &controller{s: s, m: m}, downContext+": cannot reach "+address, droppedReasons...)
 		return nil
 	}
 	if _, err := runDown(t, a, settings, address, nil); err != nil || !ran {
@@ -150,14 +162,19 @@ func TestTheMenuStartsWithTheLinksAndTheWarningWhileTheClusterIsDown(t *testing.
 	}
 }
 
-// assertDownMenu fails unless the menu has the settings entries and the warning, and a forward fails with it.
-func assertDownMenu(ctx context.Context, t *testing.T, c *controller, server, reason string) {
+// downReason fails unless the notes are the server and one of the reasons, and returns that reason.
+func downReason(t *testing.T, notes []string, server string, reasons []string) string {
 	t.Helper()
-	want := []string{server, "reason: " + reason}
-	if notes := c.Notes(); !slices.Equal(notes, want) {
-		t.Fatalf("notes %q, want %q", notes, want)
+	if len(notes) != 2 || notes[0] != server || !slices.Contains(reasonLines("reason", reasons), notes[1]) {
+		t.Fatalf("notes %q, want %q and one of the reasons %q", notes, server, reasons)
 	}
-	warning := server + ": " + reason
+	return strings.TrimPrefix(notes[1], "reason: ")
+}
+
+// assertDownMenu fails unless the menu has the settings entries and the warning, and a forward fails with it.
+func assertDownMenu(ctx context.Context, t *testing.T, c *controller, server string, reasons ...string) {
+	t.Helper()
+	warning := server + ": " + downReason(t, c.Notes(), server, reasons)
 	rows := c.Rows()
 	if len(rows) != 2 {
 		t.Fatalf("%+v", rows)

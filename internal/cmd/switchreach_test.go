@@ -64,14 +64,22 @@ func refusedAddress() string {
 	return srv.URL
 }
 
-// assertRefused switches to the context and fails unless it is refused with the line that names the server and reason.
-func assertRefused(t *testing.T, address, reason string) {
+// assertRefused switches to the context and fails unless it is refused with the line that names the server and one of
+// the reasons. A server that hangs up shows to the client as the end of the stream or as a reset, depending on whether
+// the close arrives before the request is written; both are the same refusal.
+func assertRefused(t *testing.T, address string, reasons ...string) {
 	t.Helper()
 	c := realController(t, downContext, address)
 	_, err := c.SwitchContext(context.Background(), downContext)
-	want := downContext + ": cannot reach " + address + ": " + reason + "; still on " + startContext
-	if err == nil || err.Error() != want {
-		t.Fatalf("got %v, want %q", err, want)
+	if err == nil {
+		t.Fatal("the switch to a context that is down succeeded")
+	}
+	matched := false
+	for _, reason := range reasons {
+		matched = matched || err.Error() == downContext+": cannot reach "+address+": "+reason+"; still on "+startContext
+	}
+	if !matched {
+		t.Fatalf("got %v, want one of the reasons %q", err, reasons)
 	}
 	if c.Header().Context != startContext {
 		t.Fatal("the old context stays")
@@ -84,7 +92,7 @@ func TestARefusedContextIsToldWithItsReasonAndTheOldContextStays(t *testing.T) {
 
 func TestAContextThatDropsTheConnectionIsAskedOnce(t *testing.T) {
 	address, seen := hangUp(t)
-	assertRefused(t, address, "the connection was closed")
+	assertRefused(t, address, droppedReasons...)
 	if n := seen.Load(); n != 1 {
 		t.Fatalf("asked %d times: a dropped connection must end the attempt", n)
 	}
