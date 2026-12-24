@@ -93,6 +93,18 @@ func (s Store) Recorded(stem string) bool {
 	return err == nil
 }
 
+// EndWatch cancels a watch started by Watch and returns once its channel has closed, so nothing of the watch outlives
+// the caller. A nil channel (no watch was started) returns at once.
+func EndWatch(cancel context.CancelFunc, changes <-chan struct{}) {
+	cancel()
+	if changes == nil {
+		return
+	}
+	for range changes {
+		// Discard the signals still queued; the loop ends when Watch closes the channel.
+	}
+}
+
 // Watch signals when anything in the folder changes, from the operating system's file events, until the context ends;
 // the channel then closes. Signals that nobody has taken yet are merged. A lost event is signalled too, so the reader
 // looks again.
