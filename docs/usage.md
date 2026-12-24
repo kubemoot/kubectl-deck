@@ -29,7 +29,7 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `g`, `G`, Home, End, PgUp, PgDn | the first row, the last row, a screenful up or down. The pickers and the forwards panel take the same keys (in a picker's filter `g`, `G`, `j` and `k` are text, and PgUp, PgDn, Home and End still move) |
 | `h` | hide the entry, or unhide it when hidden rows are shown; saved to the settings file |
 | `a` | show or hide the hidden entries |
-| `:` | a command line: type a command as after `kubectl deck` (`open`, `routes`, `status`, `annotate` or `stop`), Enter runs it and the output shows in a panel that scrolls; up and down walk the history of this run; Esc cancels (see [CLI and menu](#cli-and-menu)) |
+| `:` | a command line: type a command as after `kubectl deck` (`open`, `routes`, `status`, `annotate` or `stop`), Enter runs it and the output shows in a panel that scrolls; the line starts as `open "<entry>" `; Ctrl+U clears it, Ctrl+W deletes the previous word, Home and End move the cursor, and typing `routes`, `status`, `annotate`, `stop` or `open` and a space replaces that filled line; up and down walk the history of this run; Esc cancels (see [CLI and menu](#cli-and-menu)) |
 | `@` | the annotations of the selected entry's Service, as `annotate` prints them |
 | `/` | filter the page by name, group or description (fuzzy), and by tag with `tag:<t>` words; Enter keeps the filter, Esc clears it |
 | a hotkey | the letter or digit an entry's `key` names opens that entry |

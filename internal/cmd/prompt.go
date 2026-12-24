@@ -22,7 +22,7 @@ import (
 )
 
 // promptCommands are the subcommands the menu's prompt runs.
-var promptCommands = []string{"open", "routes", "status", "annotate", "stop"}
+var promptCommands = tui.PromptCommands
 
 // menuHold is what a command run from the menu's prompt has in place of its own session and terminal.
 type menuHold struct {
