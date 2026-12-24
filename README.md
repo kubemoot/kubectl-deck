@@ -52,7 +52,7 @@ come from the catalog (Observability, Kubernetes, Delivery and so on).
 Context prod-east                             enter Open           h Hide               q Quit                   ╥──┐┐┐ ╥──┐┐┐ ╓──┐┐┐ ╥╥┌┌┌
 Cluster k8s.example.org:6443                  ^↵ o Favorite        d Delete                                      ║║║│││ ╟───   ║║║    ╟─┴┐┐┐
 User    admin                                 / Filter             s Settings                                    ╨──┘┘┘ ╨──┘┘┘ ╙──┘┘┘ ╨╨╨┴┴┴
-K8s     v1.35.1                               ↑↓ j/k Select        m Mouse on                                    v0.1.0
+K8s     v1.35.1                               ↑↓ j/k Select        m Mouse on                                    vX.Y.Z
 Page    Entries                               J/K ⇧↑↓ Reorder      ? Help
 ─ Entries [5]  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Observability                                                │ Grafana

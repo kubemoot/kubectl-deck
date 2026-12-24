@@ -2,13 +2,13 @@
 title: "Roadmap"
 linkTitle: "Roadmap"
 weight: 110
-description: "What comes after 0.1.0, with no dates."
+description: "What may come next, with no dates."
 aliases: ["/roadmap.html"]
 ---
 
 # Roadmap
 
-What comes after 0.1.0, with no dates. An item moves when someone needs it.
+What may come next, with no dates. An item moves when someone needs it.
 
 ## Next
 
@@ -24,7 +24,6 @@ What comes after 0.1.0, with no dates. An item moves when someone needs it.
 - Run a command after the forwards start, and stop the forwards when it exits.
 - UDP.
 - A header-injection proxy, so logins need no clipboard.
-- An optional extra catalog file that a team can share.
 
 ## Not planned
 
