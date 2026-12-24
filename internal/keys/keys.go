@@ -33,7 +33,7 @@ const (
 	Details    = "space"
 	Report     = "!"
 	Command    = ":"
-	Annotate   = "A"
+	Annotate   = "@"
 )
 
 // Labels the key lines look up.

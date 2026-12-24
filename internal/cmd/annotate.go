@@ -120,7 +120,7 @@ func serviceAnnotations(ctx context.Context, s *session.Session, ns, name string
 // Service (catalog or annotations) gives the name, group, description, port and path; else the port is chosen the way
 // open chooses. The port is then looked at once.
 func (a *app) learn(ctx context.Context, s *session.Session, m *session.Menu, ref resource.Ref) (annotate.Suggestion, []string, error) {
-	plan, _, err := a.buildResource(ctx, io.Discard, s, m, ref)
+	plan, err := a.buildResource(ctx, io.Discard, s, m, ref)
 	if err != nil {
 		return annotate.Suggestion{}, nil, err
 	}

@@ -139,14 +139,22 @@ func (l *Loader) fetchLayer(ctx context.Context, address string) Layer {
 	}
 	got, err := l.fetch(ctx, address, had, cached)
 	switch {
-	case err == nil:
-		return l.keep(address, got, had)
-	case cached:
-		out := layerOf(address, had.Body)
-		out.Notes = append(out.Notes, fmt.Sprintf("shared %s could not be fetched (%v); using the copy of the last good fetch", address, err))
-		return out
+	case err != nil && cached:
+		return lastGood(address, had, "could not be fetched", err)
+	case err != nil:
+		return failed(address, err)
 	}
-	return failed(address, err)
+	if _, _, perr := Parse(got.Body); perr != nil && cached {
+		return lastGood(address, had, "answered something that is not a shared file", perr)
+	}
+	return l.keep(address, got, had)
+}
+
+// lastGood is the cached copy, with a note that says why it is used.
+func lastGood(address string, had Cached, what string, cause error) Layer {
+	out := layerOf(address, had.Body)
+	out.Notes = append(out.Notes, fmt.Sprintf("shared %s %s (%v); using the copy of the last good fetch", address, what, cause))
+	return out
 }
 
 // keep caches a new answer that parses.

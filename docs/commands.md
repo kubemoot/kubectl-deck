@@ -358,6 +358,9 @@ kubectl deck status svc/vllm -n models -o json
 kubectl deck status svc/api --wait --timeout 5m
 ```
 
+The name is read as `open` reads it: an entry with exactly that name wins over `kind/name`, and `svc/<name>` of a Service
+the menu lists is read as that entry.
+
 It prints the readiness line, the endpoints of a Service, each pod with its phase, ready state and restarts (the first
 four, the ones not ready first), the probes and the latest probe failure. A plain name that is no entry is read as the
 Service of that name.

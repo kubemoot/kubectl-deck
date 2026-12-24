@@ -67,7 +67,7 @@ that cannot be read, is a problem.`,
 
 // reportShared prints what is wrong with the shared files and fails when anything is.
 func reportShared(w io.Writer, f *config.File) error {
-	notes := f.SharedNotes()
+	notes := f.SharedNotes(nil)
 	for _, n := range notes {
 		if _, err := fmt.Fprintln(w, n); err != nil {
 			return err

@@ -12,13 +12,44 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/shared"
 )
 
-// SharedNotes say what of the shared files could not be read or was left out.
-func (f *File) SharedNotes() []string {
+// SharedNotes say what of the shared files is not applied: what could not be read, the fields they may not set, the
+// tags that are no tags and the new names another entry has. discovered are the entries of the cluster; nil, when no
+// cluster was read, takes every name a file overrides as discovered.
+func (f *File) SharedNotes(discovered []entry.Entry) []string {
 	var out []string
 	for _, l := range f.Layers {
 		out = append(out, l.Notes...)
 	}
-	return out
+	_, renames := f.sharedRenames(discovered)
+	return append(append(out, f.sharedTagNotes()...), renames...)
+}
+
+func (f *File) sharedTagNotes() []string {
+	var notes leftOut
+	for _, l := range f.Layers {
+		for _, o := range l.File.Overrides {
+			if _, ignored := sharedTags(o.Tags); ignored > 0 {
+				notes.add("shared %s: %d tags of %q are ignored: a tag is up to %d of a-z, 0-9 and -, and an entry has at most %d", l.Source, ignored, o.Name, entry.MaxTagLen, entry.MaxTags)
+			}
+		}
+	}
+	return notes.list()
+}
+
+// sharedTags are the tags that are kept, and how many are not.
+func sharedTags(given []string) ([]string, int) {
+	var tags []string
+	ignored := 0
+	for _, t := range given {
+		switch {
+		case slices.Contains(tags, t):
+		case entry.ValidTag(t) && len(tags) < entry.MaxTags:
+			tags = append(tags, t)
+		default:
+			ignored++
+		}
+	}
+	return tags, ignored
 }
 
 // SharedValues are what the shared files set on the entry discovered under the name, in the order they apply.
@@ -51,15 +82,21 @@ func valuesOf(o shared.Override, source string) []SharedValue {
 	return out
 }
 
-// applyShared puts what the shared files say on a discovered entry, one file after another, each found by the name the
-// entry was discovered under.
-func (f *File) applyShared(d entry.Entry, renames map[string]string) entry.Entry {
+// sharedByName indexes the overrides of the shared files by the name they change, in the order they apply.
+func (f *File) sharedByName() map[string][]shared.Override {
+	out := map[string][]shared.Override{}
 	for _, l := range f.Layers {
 		for _, o := range l.File.Overrides {
-			if o.Name == d.Key {
-				d = sharedLabels(d, o)
-			}
+			out[o.Name] = append(out[o.Name], o)
 		}
+	}
+	return out
+}
+
+// applyShared puts what the shared files say on a discovered entry, one file after another.
+func applyShared(d entry.Entry, overrides []shared.Override, renames map[string]string) entry.Entry {
+	for _, o := range overrides {
+		d = sharedLabels(d, o)
 	}
 	if name, ok := renames[d.Key]; ok {
 		d.Name = name
@@ -77,69 +114,74 @@ func sharedLabels(d entry.Entry, o shared.Override) entry.Entry {
 	if o.Hide != nil {
 		d.Hide = *o.Hide
 	}
-	var tags []string
-	for _, t := range o.Tags {
-		if entry.ValidTag(t) && len(tags) < entry.MaxTags && !slices.Contains(tags, t) {
-			tags = append(tags, t)
-		}
-	}
-	if len(tags) > 0 {
+	if tags, _ := sharedTags(o.Tags); len(tags) > 0 {
 		d.Tags = tags
 	}
 	return d
 }
 
-// sharedRenames are the new names, by discovered name, and a note for each one left out.
+// sharedRenames are the new names, by discovered name, and a note for each one left out. No new name may be the name,
+// or the plain name before a clash, of another entry, nor one the person's own settings give.
 func (f *File) sharedRenames(discovered []entry.Entry) (map[string]string, []string) {
 	r := renaming{owner: map[string]string{}, names: map[string]string{}}
 	known := map[string]bool{}
 	for _, d := range discovered {
 		known[d.Name] = true
-		r.owner[strings.ToLower(d.Name)] = d.Name
+		r.reserve(d.Name, d.Name)
+		r.reserve(d.Base, d.Name)
 	}
 	for _, e := range f.Entries {
-		r.owner[strings.ToLower(e.Name)] = ""
+		r.reserve(e.Name, "")
+	}
+	for _, o := range f.Overrides {
+		r.reserve(o.Rename, o.Name)
 	}
 	for _, l := range f.Layers {
 		for _, o := range l.File.Overrides {
-			if o.Rename != "" && known[o.Name] {
+			if o.Rename != "" && (discovered == nil || known[o.Name]) {
 				r.claim(o, l.Source)
 			}
 		}
 	}
-	return r.names, r.notes
+	return r.names, r.notes.list()
 }
 
-// SharedRenameNotes say which new names of the shared files are left out because another entry has the name.
-func (f *File) SharedRenameNotes(discovered []entry.Entry) []string {
-	_, notes := f.sharedRenames(discovered)
-	return notes
+// sharedOrder is the order the shared files give: the groups, and in each the place of each name.
+type sharedOrder struct {
+	groups []string
+	places map[string]map[string]int
 }
 
-// sharedGroups are the groups of the shared files, in order, each once.
-func (f *File) sharedGroups() []shared.Group {
-	var out []shared.Group
+// order indexes the groups of the shared files once; a later file orders a group anew.
+func (f *File) order() sharedOrder {
+	var groups []string
+	byGroup := map[string]map[string]int{}
 	for _, l := range f.Layers {
 		for _, g := range l.File.Groups {
-			i := slices.IndexFunc(out, func(x shared.Group) bool { return strings.EqualFold(x.Name, g.Name) })
-			if i < 0 {
-				out = append(out, g)
-				continue
+			key := strings.ToLower(g.Name)
+			if _, had := byGroup[key]; !had {
+				groups = append(groups, g.Name)
 			}
-			out[i] = g // a later file orders the group anew
+			places := make(map[string]int, len(g.Entries))
+			for i, name := range g.Entries {
+				if _, twice := places[name]; !twice {
+					places[name] = i
+				}
+			}
+			byGroup[key] = places
 		}
 	}
-	return out
+	return sharedOrder{groups: groups, places: byGroup}
 }
 
-// sharedRank is where the shared files list an entry in its group, after every entry the person's own list holds.
-func (f *File) sharedRank(e entry.Entry) int {
-	for _, g := range f.sharedGroups() {
-		if strings.EqualFold(g.Name, GroupOf(e)) {
-			if i := slices.IndexFunc(g.Entries, e.Called); i >= 0 {
-				return sharedAfter + i
-			}
+// rank is where the shared files list an entry in its group, after every entry the person's own list holds.
+func (o sharedOrder) rank(e entry.Entry) int {
+	places := o.places[strings.ToLower(GroupOf(e))]
+	at := unordered
+	for _, name := range []string{e.Name, e.Key} {
+		if i, ok := places[name]; ok {
+			at = min(at, sharedAfter+i)
 		}
 	}
-	return unordered
+	return at
 }

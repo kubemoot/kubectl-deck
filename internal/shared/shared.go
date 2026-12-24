@@ -20,6 +20,17 @@ const MaxBytes = 1 << 20
 // maxText bounds a name, a group and a description.
 const maxText = 253
 
+// The most of each thing one shared file may give.
+const (
+	maxOverrides    = 1000
+	maxGroups       = 100
+	maxGroupEntries = 1000
+	maxTagWords     = 64
+	// maxNotes is how many fields left out are named; maxKey is how much of a field's name a note repeats.
+	maxNotes = 20
+	maxKey   = 64
+)
+
 // Override changes a discovered entry, found by its discovered name.
 type Override struct {
 	Name        string
@@ -59,28 +70,56 @@ const (
 // errNotObject says the file is not a JSON object.
 var errNotObject = errors.New("it is not a JSON object with overrides and groups")
 
-// problems collects what was left out, one line for each field, however often it occurs.
-type problems struct{ seen map[string]bool }
+// problems collects what was left out, one line for each field, however often it occurs, up to maxNotes lines.
+type problems struct {
+	seen map[string]bool
+	more bool
+}
 
 func (p *problems) add(format string, args ...any) {
 	if p.seen == nil {
 		p.seen = map[string]bool{}
 	}
-	p.seen[fmt.Sprintf(format, args...)] = true
+	line := fmt.Sprintf(format, args...)
+	switch {
+	case p.seen[line]:
+	case len(p.seen) == maxNotes:
+		p.more = true
+	default:
+		p.seen[line] = true
+	}
 }
 
 func (p *problems) list() []string {
-	out := make([]string, 0, len(p.seen))
+	out := make([]string, 0, len(p.seen)+1)
 	for s := range p.seen {
 		out = append(out, s)
 	}
 	sort.Strings(out)
+	if p.more {
+		out = append(out, "more was left out than is listed")
+	}
 	return out
 }
 
 func (p *problems) refused(key string) {
+	if len(key) > maxKey {
+		key = key[:maxKey] + "..."
+	}
 	p.add("%q is not allowed in a shared file and is ignored", key)
 }
+
+// capped keeps the first items of a list, saying so when there are more.
+func capped[T any](items []T, most int, key string, p *problems) []T {
+	if len(items) <= most {
+		return items
+	}
+	p.add("%q holds more than %d; the rest is ignored", key, most)
+	return items[:most]
+}
+
+// unset says whether a field holds null, which is the same as leaving it out.
+func unset(raw json.RawMessage) bool { return string(raw) == "null" }
 
 // Parse reads a shared file. ignored names each thing that was left out; err says the file gives nothing at all.
 func Parse(data []byte) (file File, ignored []string, err error) {
@@ -96,9 +135,9 @@ func Parse(data []byte) (file File, ignored []string, err error) {
 		switch key {
 		case keySchema:
 		case keyOverrides:
-			file.Overrides = parseList(top[key], key, &p, parseOverride)
+			file.Overrides = parseList(top[key], key, maxOverrides, &p, parseOverride)
 		case keyGroups:
-			file.Groups = parseList(top[key], key, &p, parseGroup)
+			file.Groups = parseList(top[key], key, maxGroups, &p, parseGroup)
 		default:
 			p.refused(key)
 		}
@@ -116,14 +155,14 @@ func sortedKeys(m map[string]json.RawMessage) []string {
 }
 
 // parseList reads a list of objects, keeping those that name what they are about.
-func parseList[T any](raw json.RawMessage, key string, p *problems, one func(map[string]json.RawMessage, *problems) (T, bool)) []T {
+func parseList[T any](raw json.RawMessage, key string, most int, p *problems, one func(map[string]json.RawMessage, *problems) (T, bool)) []T {
 	var items []map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &items); err != nil {
 		p.add("%q is not a list of objects and is ignored", key)
 		return nil
 	}
 	var out []T
-	for _, item := range items {
+	for _, item := range capped(items, most, key, p) {
 		if v, ok := one(item, p); ok {
 			out = append(out, v)
 		}
@@ -136,12 +175,13 @@ func parseOverride(m map[string]json.RawMessage, p *problems) (Override, bool) {
 	texts := map[string]*string{keyName: &o.Name, keyRename: &o.Rename, keyGroup: &o.Group, keyDescription: &o.Description}
 	for _, key := range sortedKeys(m) {
 		switch {
+		case unset(m[key]):
 		case texts[key] != nil:
 			*texts[key] = text(m[key], key, p)
 		case key == keyHide:
 			o.Hide = flag(m[key], p)
 		case key == keyTags:
-			o.Tags = words(m[key], key, p)
+			o.Tags = capped(words(m[key], key, p), maxTagWords, key, p)
 		default:
 			p.refused(key)
 		}
@@ -155,11 +195,12 @@ func parseOverride(m map[string]json.RawMessage, p *problems) (Override, bool) {
 func parseGroup(m map[string]json.RawMessage, p *problems) (Group, bool) {
 	var g Group
 	for _, key := range sortedKeys(m) {
-		switch key {
-		case keyName:
+		switch {
+		case unset(m[key]):
+		case key == keyName:
 			g.Name = text(m[key], key, p)
-		case keyEntries:
-			g.Entries = words(m[key], key, p)
+		case key == keyEntries:
+			g.Entries = capped(words(m[key], key, p), maxGroupEntries, key, p)
 		default:
 			p.refused(key)
 		}

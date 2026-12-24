@@ -149,14 +149,14 @@ func TestAFailedCommandShowsItsError(t *testing.T) {
 
 func TestTheAnnotateKeyShowsTheAnnotationsOrSaysWhyNot(t *testing.T) {
 	m, c := promptModel(t)
-	m, cmd := press(m, "A")
+	m, cmd := press(m, "@")
 	m = finish(t, m, cmd)
 	if !slices.Equal(c.ran, []string{"annotate svc/a -n mon"}) || m.output == nil {
 		t.Fatalf("%q", c.ran)
 	}
 	m, _ = press(m, "esc")
 	c.annotate = errors.New("alpha has no Service")
-	m, cmd = press(m, "A")
+	m, cmd = press(m, "@")
 	if m.output != nil || !strings.Contains(m.message, "no Service") {
 		t.Fatalf("%q %v", m.message, cmd)
 	}
@@ -191,5 +191,13 @@ func TestTheOutputPanelScrolls(t *testing.T) {
 	m = m.outputWheel(tea.MouseWheelMsg{Button: tea.MouseWheelUp}, tea.Mouse{Button: tea.MouseWheelUp})
 	if m.output.top >= 2 {
 		t.Fatal(m.output.top)
+	}
+}
+
+func TestANameThatStartsWithADashGoesAfterTwoDashes(t *testing.T) {
+	for name, want := range map[string]string{"a": "open a ", "-x": "open -- -x ", "-a b": `open -- "-a b" `} {
+		if got := openLine(name); got != want {
+			t.Errorf("%q: %q", name, got)
+		}
 	}
 }

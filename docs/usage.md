@@ -30,7 +30,7 @@ started. Under it is the menu, one line per entry: name, group, kind, where it g
 | `h` | hide the entry, or unhide it when hidden rows are shown; saved to the settings file |
 | `a` | show or hide the hidden entries |
 | `:` | a command line: type a command as after `kubectl deck` (`open`, `routes`, `status`, `annotate` or `stop`), Enter runs it and the output shows in a panel that scrolls; up and down walk the history of this run; Esc cancels (see [CLI and menu](#cli-and-menu)) |
-| `A` | the annotations of the selected entry's Service, as `annotate` prints them |
+| `@` | the annotations of the selected entry's Service, as `annotate` prints them |
 | `/` | filter the page by name, group or description (fuzzy), and by tag with `tag:<t>` words; Enter keeps the filter, Esc clears it |
 | a hotkey | the letter or digit an entry's `key` names opens that entry |
 | `f` | open a panel over the menu listing every forward that is up, in any terminal (see [Live forwards](#live-forwards)) |
@@ -495,7 +495,7 @@ Every task has a way from the command line and a way in the menu. The menu's `:`
 | Hold several forwards for a script | `up` | none: the menu holds the forwards you open |
 | Readiness of the pods | `status <target>` | space, or `:status <target>` |
 | Public routes of a Service | `routes <svc/name>` | space, or `:routes <svc/name>` |
-| Annotations for a Service | `annotate <svc/name>` | `A`, or `:annotate <svc/name>` |
+| Annotations for a Service | `annotate <svc/name>` | `@`, or `:annotate <svc/name>` |
 | Forwards that are up | `list --forwards` | `f` |
 | Stop a forward | `stop <target>` | `s` in the `f` panel, or `:stop <target> --yes` |
 | Switch the context | `--context` | `x` |

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -82,7 +83,7 @@ func TestASharedNameThatIsTakenIsLeftOut(t *testing.T) {
 	if byKey(t, es, grafanaName).Name != grafanaName || byKey(t, es, lokiName).Name != lokiName {
 		t.Fatalf("%+v", es)
 	}
-	if notes := f.SharedRenameNotes(found()); len(notes) != 2 {
+	if notes := f.SharedNotes(found()); len(notes) != 2 {
 		t.Fatalf("%q", notes)
 	}
 }
@@ -154,5 +155,61 @@ func TestTheCacheFolder(t *testing.T) {
 	got, err = CacheDir(func(string) string { return "" })
 	if err != nil || !strings.HasSuffix(got, filepath.Join(cacheSubPath, appDir)) {
 		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestASharedNameMayNotBeAnyNameOrPlainName(t *testing.T) {
+	discovered := []entry.Entry{
+		{Name: "Grafana (a)", Base: grafanaName}, {Name: "Grafana (b)", Base: grafanaName}, {Name: lokiName}, {Name: "Tempo"},
+	}
+	for name, rename := range map[string]string{
+		"a plain name":            "grafana",
+		"an invisible character":  "Lo\u200bki",
+		"a direction mark":        "New\u202e",
+		"a trailing space":        "New ",
+		"the person's own rename": "Traces",
+	} {
+		st := sharedStore(t, `{"shared":["a.json"],"overrides":[{"name":"Tempo","rename":"Traces"}]}`, map[string]string{
+			"a.json": `{"overrides":[{"name":"Loki","rename":"` + rename + `"}]}`,
+		})
+		f, err := st.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := byKey(t, f.Merge(discovered, "c"), lokiName); got.Name != lokiName {
+			t.Errorf("%s: renamed to %q", name, got.Name)
+		}
+		if notes := f.SharedNotes(discovered); len(notes) != 1 {
+			t.Errorf("%s: %q", name, notes)
+		}
+	}
+}
+
+func TestSharedTagsThatAreNotAppliedAreReported(t *testing.T) {
+	tags := `"ok","Bad"`
+	for i := range entry.MaxTags {
+		tags += `,"t` + strconv.Itoa(i) + `"`
+	}
+	f, err := sharedStore(t, `{"shared":["a.json"]}`, map[string]string{"a.json": `{"overrides":[{"name":"Grafana","tags":[` + tags + `]}]}`}).Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := f.SharedNotes(nil)
+	if len(notes) != 1 || !strings.Contains(notes[0], `2 tags of "Grafana"`) {
+		t.Fatalf("%q", notes)
+	}
+}
+
+func TestManyNamesLeftOutGiveABoundedList(t *testing.T) {
+	var items []string
+	for i := range 500 {
+		items = append(items, `{"name":"n`+strconv.Itoa(i)+`","rename":"Same"}`)
+	}
+	f, err := sharedStore(t, `{"shared":["a.json"]}`, map[string]string{"a.json": `{"overrides":[` + strings.Join(items, ",") + `]}`}).Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notes := f.SharedNotes(nil); len(notes) != maxApplyNotes+1 {
+		t.Fatalf("%d", len(notes))
 	}
 }
