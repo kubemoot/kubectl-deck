@@ -20,6 +20,7 @@ import (
 	"k8s.io/client-go/rest"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
 
@@ -50,6 +51,9 @@ type Pinned struct {
 	Identity string
 	// IdentityNote says why the identity is weaker than usual; empty when the UID was read.
 	IdentityNote string
+	// Down is why the server could not be reached when this was pinned; nil once it was read. While it is set, Identity is
+	// the server address alone and nothing has been asked about it.
+	Down error
 	// Config and Client are built from the pinned context and never rebuilt.
 	Config *rest.Config
 	Client kubernetes.Interface
@@ -61,6 +65,11 @@ type Pinned struct {
 type ContextInfo struct {
 	Name, Cluster, User, Namespace string
 }
+
+// Down is what a Check returns to pin a server that did not answer: nothing more is asked of it.
+type Down struct{ Why error }
+
+func (d Down) Error() string { return d.Why.Error() }
 
 // Check looks at the server of a connection before anything else is asked of it; its error ends the pin. It may change
 // how every client of the pin connects.
@@ -92,16 +101,15 @@ func Pin(ctx context.Context, flags *genericclioptions.ConfigFlags, checks ...Ch
 		return nil, fmt.Errorf("connecting with context %s: %w", name, err)
 	}
 	ns := namespaceOf(flags, raw.Contexts[name])
-	for _, check := range checks {
-		if err := check(ctx, cfg, normalizeServer(cfg.Host)); err != nil {
-			return nil, err
-		}
+	down, err := runChecks(ctx, checks, cfg)
+	if err != nil {
+		return nil, err
 	}
 	client, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
-	p := PinWith(ctx, name, ns, cfg, client)
+	p := pinned(ctx, name, ns, cfg, client, down)
 	p.User = raw.Contexts[name].AuthInfo
 	p.ClusterName = raw.Contexts[name].Cluster
 	for n, c := range raw.Contexts {
@@ -119,6 +127,30 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// runChecks runs the checks and returns why the server is down, when one of them said so.
+func runChecks(ctx context.Context, checks []Check, cfg *rest.Config) (down, err error) {
+	for _, check := range checks {
+		err := check(ctx, cfg, normalizeServer(cfg.Host))
+		var d Down
+		switch {
+		case errors.As(err, &d):
+			down = d.Why
+		case err != nil:
+			return nil, err
+		}
+	}
+	return down, nil
+}
+
+// pinned is the Pinned of a connection; one that is down is not asked for its identity.
+func pinned(ctx context.Context, name, namespace string, cfg *rest.Config, client kubernetes.Interface, down error) *Pinned {
+	if down == nil {
+		return PinWith(ctx, name, namespace, cfg, client)
+	}
+	server := normalizeServer(cfg.Host)
+	return &Pinned{Context: name, Namespace: namespace, Config: cfg, Client: client, Server: server, Identity: server, Down: down}
 }
 
 // PinWith builds a Pinned from an existing connection and reads the cluster's identity. Tests use it
@@ -191,13 +223,37 @@ func answerWithin(ctx context.Context, wait time.Duration, ask func(context.Cont
 // Identify returns the cluster's identity: server#uid, or the server alone with a note when the
 // kube-system namespace cannot be read.
 func Identify(ctx context.Context, client kubernetes.Interface, server string) (identity, note string) {
+	identity, note, _ = identify(ctx, client, server)
+	return identity, note
+}
+
+func identify(ctx context.Context, client kubernetes.Interface, server string) (identity, note string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, identityTimeout)
 	defer cancel()
 	ns, err := client.CoreV1().Namespaces().Get(ctx, systemNamespace, metav1.GetOptions{})
 	if err != nil || ns.UID == "" {
-		return server, "the kube-system namespace could not be read, so the cluster is identified by its API server address alone"
+		return server, "the kube-system namespace could not be read, so the cluster is identified by its API server address alone", err
 	}
-	return server + "#" + string(ns.UID), ""
+	return server + "#" + string(ns.UID), "", nil
+}
+
+// Identified is the pin with the cluster's identity read, for a pin made while the server was down: the same identity a
+// deck that started with the cluster up has. While the server still does not answer the error is Down's reason, and
+// any other failure to reach it is the error itself.
+func (p *Pinned) Identified(ctx context.Context) (*Pinned, error) {
+	if p.Down == nil {
+		return p, nil
+	}
+	identity, note, err := identify(ctx, p.Client, p.Server)
+	switch kubeerr.Reachability(err) {
+	case kubeerr.NoAnswer:
+		return nil, p.Down
+	case kubeerr.Broken:
+		return nil, err
+	}
+	now := *p
+	now.Identity, now.IdentityNote, now.Down = identity, note, nil
+	return &now, nil
 }
 
 func normalizeServer(host string) string {

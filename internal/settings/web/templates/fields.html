@@ -13,7 +13,7 @@
 <div class="kindfield" data-field="host" {{.Off "host"}}><label>Opens on <select name="host" id="f-host" aria-describedby="hint-host" {{.Disabled "host"}}>{{range .HostChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{if .Value}}{{template "hostLabel" .Value}}{{else}}Its own address, name.localhost (default){{end}}</option>{{end}}</select></label>{{with index .Errors "host"}}<span class="err" id="err-host">{{.}}</span>{{end}}<small class="hint" id="hint-host">Each forward gets its own address, so dashboards keep their own cookies. Choose plain localhost for an application that pins its origin to it</small></div>
 <div class="kindfield" data-field="via" {{.Off "via"}}><label>Reaches the page through <select name="via" id="f-via" aria-describedby="hint-via" {{.Disabled "via"}}>{{range .ViaChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{template "viaLabel" .Value}}</option>{{end}}</select></label>{{with index .Errors "via"}}<span class="err" id="err-via">{{.}}</span>{{end}}<small class="hint" id="hint-via">The service proxy needs get on services/proxy instead of create on pods/portforward, and carries only HTTP and HTTPS ports</small></div>
 <div class="kindfield" data-field="command" {{.Off "command"}}><label>Command, one argument per line {{.Star "command"}}
-<textarea name="command" id="f-command" {{desc .Errors "command" "hint-command"}} {{.Required "command"}} {{.Disabled "command"}} rows="3" spellcheck="false">{{.Command}}</textarea></label>{{with index .Errors "command"}}<span class="err" id="err-command">{{.}}</span>{{end}}<small class="hint" id="hint-command">When you save, deck asks you in its terminal to allow this command, so a web page can never add one on its own.</small></div>
+<textarea name="command" id="f-command" {{desc .Errors "command" "hint-command"}} {{.Required "command"}} {{.Disabled "command"}} rows="3" spellcheck="false">{{.Command}}</textarea></label>{{with index .Errors "command"}}<span class="err" id="err-command">{{.}}</span>{{end}}<small class="hint" id="hint-command">{{template "commandHint"}}</small></div>
 <label>Group <select name="group" id="f-group" aria-describedby="hint-group">{{range .GroupChoices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label><small class="hint" id="hint-group">The group this entry sits in</small>
 <label>Name of the new group, when you chose New group <input type="text" name="groupNew" id="f-groupNew"></label>
 <label>Description <input type="text" name="description" id="f-description" value="{{.Description}}"></label>
@@ -26,6 +26,7 @@
 {{template "credFields" .Cred}}
 {{range .Other}}<p class="err">{{.}}</p>{{end}}
 {{end}}
+{{define "commandHint"}}When you save, deck asks you in its terminal to allow this command, so a web page can never add one on its own.{{end}}
 {{define "viaLabel"}}{{if eq . "proxy"}}The service proxy of the Kubernetes API{{else if eq . "forward"}}A port-forward only{{else}}A port-forward, or the service proxy when the cluster refuses it (default){{end}}{{end}}
 {{define "hostLabel"}}{{if eq . "localhost"}}Plain localhost{{else}}Its own address, name.localhost{{end}}{{end}}
 {{define "credFields"}}<fieldset class="group"{{if .Error}} aria-describedby="err-credential"{{end}}><legend>Credential {{template "info" (infoArgs "credential" "About Credential" "A credential says where deck reads a password or token when you open this entry. deck copies it to your clipboard for you to paste, and clears it after a while. The value is never stored in this file.")}}</legend>
@@ -37,6 +38,6 @@
 <label>Secret key <input type="text" name="credKey" id="f-credKey" value="{{.Key}}"></label>
 <label>Environment variable name <input type="text" name="credVariable" id="f-credVariable" value="{{.Variable}}"></label>
 <label>Credential command, one argument per line
-<textarea name="credCommand" id="f-credCommand" aria-describedby="hint-credCommand" rows="2" spellcheck="false">{{.Command}}</textarea></label><small class="hint" id="hint-credCommand">When you save, deck asks you in its terminal to allow this command, so a web page can never add one on its own.</small>
+<textarea name="credCommand" id="f-credCommand" aria-describedby="hint-credCommand" rows="2" spellcheck="false">{{.Command}}</textarea></label><small class="hint" id="hint-credCommand">{{template "commandHint"}}</small>
 {{if .Error}}<span class="err" id="err-credential">{{.Error}}</span>{{end}}
 </fieldset>{{end}}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"strings"
 	"testing"
@@ -99,5 +100,33 @@ func TestAClosedOrResetConnectionIsAnUnreachableCluster(t *testing.T) {
 	}
 	if kind, _ := Explain(io.EOF); kind == Unreachable {
 		t.Error("an end of file that is no request's is not the cluster's")
+	}
+}
+
+func TestOneAnswerDecidesWhetherTheClusterIsThere(t *testing.T) {
+	gr := schema.GroupResource{Resource: "namespaces"}
+	for name, c := range map[string]struct {
+		err  error
+		want Answer
+	}{
+		"nothing wrong": {nil, Heard},
+		"401":           {apierrors.NewUnauthorized("x"), Heard},
+		"403":           {apierrors.NewForbidden(gr, "kube-system", errors.New("x")), Heard},
+		"404":           {apierrors.NewNotFound(gr, "kube-system"), Heard},
+		"dial":          {&net.OpError{Op: "dial", Err: errors.New("x")}, NoAnswer},
+		"name lookup":   {errors.New("dial tcp: lookup k: no such host"), NoAnswer},
+		"end of file":   {&url.Error{Op: "Get", Err: io.EOF}, NoAnswer},
+		"idle closed":   {&url.Error{Op: "Get", Err: errors.New("http: server closed idle connection")}, NoAnswer},
+		"gone":          {errors.New("net/http: HTTP/1.x transport connection broken: x"), NoAnswer},
+		"told":          {&NoAnswerError{Text: "down"}, NoAnswer},
+		"silence":       {context.DeadlineExceeded, NoAnswer},
+		"x509":          {errors.New("x509: certificate has expired"), Broken},
+		"tls":           {errors.New("remote error: tls: bad certificate"), Broken},
+		"plugin":        {errors.New("getting credentials: exec: executable kubelogin failed with exit code 1"), Broken},
+		"canceled":      {context.Canceled, Broken},
+	} {
+		if got := Reachability(c.err); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
 	}
 }
