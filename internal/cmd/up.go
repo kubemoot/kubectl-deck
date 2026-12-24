@@ -109,7 +109,7 @@ func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON bool) error
 	for _, n := range m.Notes {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "note: %s\n", n)
 	}
-	entries, err := a.upEntries(m, names, tags)
+	entries, err := a.upEntries(cmd.ErrOrStderr(), m, names, tags)
 	if err != nil {
 		return err
 	}
@@ -147,7 +147,7 @@ func failedStart(lines []upLine) error {
 
 // upEntries are the named entries, then the entries that have every tag and are not hidden. A name that matches no
 // entry, and nothing matching at all, end up before anything is started.
-func (a *app) upEntries(m *session.Menu, names, tags []string) ([]entry.Entry, error) {
+func (a *app) upEntries(errOut io.Writer, m *session.Menu, names, tags []string) ([]entry.Entry, error) {
 	var out []entry.Entry
 	add := func(e entry.Entry) {
 		if !slices.ContainsFunc(out, func(x entry.Entry) bool { return x.Name == e.Name }) {
@@ -163,6 +163,7 @@ func (a *app) upEntries(m *session.Menu, names, tags []string) ([]entry.Entry, e
 		if err != nil {
 			return nil, err
 		}
+		sayRenamed(errOut, name, e)
 		add(e)
 	}
 	if len(tags) > 0 {

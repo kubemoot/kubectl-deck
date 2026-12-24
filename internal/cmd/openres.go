@@ -111,7 +111,7 @@ func (a *app) entryMatches(s *session.Session, m *session.Menu, name string) boo
 
 func hasEntryNamed(entries []entry.Entry, name string) bool {
 	for _, e := range entries {
-		if e.Name == name {
+		if e.Called(name) {
 			return true
 		}
 	}
