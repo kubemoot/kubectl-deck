@@ -86,6 +86,7 @@ func fromHTTPRoute(u *unstructured.Unstructured, _ *app) entry.Entry {
 			href = "https://" + hosts[0] + joinedPath(o, &e)
 		}
 	}
+	fromRoute(&e, "HTTPRoute", routeBackends(u))
 	return linkEntry(e, href)
 }
 
@@ -97,6 +98,7 @@ func fromIngress(u *unstructured.Unstructured, _ *app) entry.Entry {
 	if href == "" {
 		href = ingressHost(u, joinedPath(o, &e))
 	}
+	fromRoute(&e, "Ingress", ingressBackends(u))
 	return linkEntry(e, href)
 }
 

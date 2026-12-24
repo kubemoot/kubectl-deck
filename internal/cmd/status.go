@@ -48,6 +48,8 @@ name. The namespace is -n, else the context's namespace, else default.
 --wait waits for a ready pod by watching the pods, as open does. --timeout is only a safety net; when it ends the message
 says what was last seen.
 
+An entry that comes from an HTTPRoute or an Ingress is read as the Service that object sends traffic to.
+
 Exit status: 0 when a pod is ready, 1 when none is, 2 for a usage error, 3 when the object is not found.`,
 		Example: `  kubectl deck status grafana
   kubectl deck status svc/vllm -n models
@@ -148,7 +150,31 @@ func (a *app) statusTargetOf(ctx context.Context, errOut io.Writer, s *session.S
 		return objectTarget(m, namespace, got.ref)
 	}
 	sayRenamed(errOut, name, got.entry)
+	if fromARoute(got.entry) {
+		return routeTarget(m, got.entry)
+	}
 	return entryTarget(got.entry)
+}
+
+// fromARoute says the entry is the link an HTTPRoute or an Ingress publishes.
+func fromARoute(e entry.Entry) bool { return e.Kind == entry.KindURL && e.RouteKind != "" }
+
+// backendOf is the Service an entry's route sends traffic to; what names what deck cannot do without one.
+func backendOf(e entry.Entry, what string) (string, error) {
+	if e.Backend == "" {
+		return "", fmt.Errorf("%s comes from %s %s/%s, which has no Service backend in its namespace, so %s",
+			sanitize.Line(e.Name), e.RouteKind, sanitize.Line(e.Namespace), sanitize.Line(e.Object), what)
+	}
+	return e.Backend, nil
+}
+
+// routeTarget is the target of an entry made from a route: the route's backend Service.
+func routeTarget(m *session.Menu, e entry.Entry) (statusTarget, error) {
+	name, err := backendOf(e, "there are no pods to report")
+	if err != nil {
+		return statusTarget{}, err
+	}
+	return objectTarget(m, e.Namespace, entry.Ref{Kind: entry.ResService, Name: name})
 }
 
 // objectTarget is the target of a kind/name; a Service the menu lists is read as its entry, as open opens it.

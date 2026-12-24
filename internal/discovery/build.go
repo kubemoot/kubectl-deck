@@ -129,6 +129,17 @@ func pathFrom(o object, e *entry.Entry) {
 	e.Path = p
 }
 
+// fromRoute records what published the entry and the first Service it sends traffic to in the object's namespace.
+func fromRoute(e *entry.Entry, routeKind string, backends []string) {
+	e.RouteKind = routeKind
+	for _, key := range backends {
+		if name, ok := strings.CutPrefix(key, ServiceKey(e.Namespace, "")); ok {
+			e.Backend = name
+			return
+		}
+	}
+}
+
 // linkEntry makes a url entry from an href, or refuses it.
 func linkEntry(e entry.Entry, href string) entry.Entry {
 	e.Kind = entry.KindURL

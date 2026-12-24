@@ -336,8 +336,8 @@ States are `up`, `up (held by another deck)`, `link` (printed only), `skipped` (
 `failed`. A forward another deck holds is used as it is and ends with that deck. Its own forwards write lock records, so
 `list --forwards` and `stop` see them. Notes and later state changes go to standard error.
 
-Exit status: 0 after a clean stop; 1 when a forward failed to start (the others stay up until you stop `up`; when none
-started it ends at once); 2 for a usage error; 3 when a name or the tags match nothing.
+When a forward fails to start, the others stay up until you stop `up`, which then exits 1; when none started it ends
+at once. See [exit codes](#exit-codes).
 
 ```sh
 mkfifo lines
@@ -373,7 +373,8 @@ Service of that name.
 | `--wait` | wait until a pod is ready, watching the pods as `open` does |
 | `--timeout` | with `--wait`, give up after this long (default 2m, a safety net); the message says what was last seen |
 
-Exit status: 0 ready, 1 not ready, 2 usage error, 3 not found.
+An entry that comes from an HTTPRoute or an Ingress is read as the first Service that object sends traffic to in its
+own namespace; when it names none, `status` says so. See [exit codes](#exit-codes).
 
 ## `kubectl deck routes <svc/name | entry>`
 
@@ -393,7 +394,18 @@ The table has ADDRESS, KIND, NAME and STATE. The routes are found and checked as
 
 When there are none, standard error names the Service and the kinds deck looked at. A kind your account may not list is
 named there too ("could not read HTTPRoute: ..."), and "read only in namespace ..." means a route in another namespace
-may be missed. A name that is neither an entry nor `svc/<name>` is an error, as is a Service that does not exist.
+may be missed. A name that is neither an entry nor `svc/<name>` is an error, as is a Service that does not exist. An
+entry that comes from an HTTPRoute or an Ingress lists the routes of the first Service that object sends traffic to in
+its own namespace; when it names none, `routes` says so. See [exit codes](#exit-codes).
+
+## Exit codes
+
+| Code | `routes` | `status` | `up` | `stop` |
+|------|----------|----------|------|--------|
+| 0 | the routes were listed, none included | a pod is ready | stopped by Ctrl-C or SIGTERM | every chosen forward stopped, `--all` with nothing up, or you answered no |
+| 1 | a problem with what was found: not a Service, no Service backend, an ambiguous name, a failed read | no pod is ready, or the same problems | a forward failed to start, or one held by another deck could not be taken over | no forward of the name is up, the name is ambiguous, or a forward was not stopped |
+| 2 | usage error | usage error | usage error | usage error, or no terminal and no `--yes` |
+| 3 | the entry or Service is not found | the entry or object is not found | a name or the tags match nothing | not used |
 
 ## `kubectl deck annotate <svc/name>`
 
