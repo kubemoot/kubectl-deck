@@ -199,3 +199,22 @@ func TestStatusAndOpenReadANameTheSameWay(t *testing.T) {
 		t.Fatalf("%+v %v", target, err)
 	}
 }
+
+func TestTheMenusNamespaceDoesNotFilterStop(t *testing.T) {
+	for line, stopped := range map[string]bool{
+		"stop Grafana --yes":          true,
+		"stop --all --yes":            true,
+		"stop Grafana --yes -n other": false,
+	} {
+		h := newHarness(t, sample()...)
+		s := menuSession(t, h)
+		if got := h.app.runPrompt(context.Background(), s, "open Grafana"); got.Failed != "" {
+			t.Fatal(got.Failed)
+		}
+		s.Namespaces = []string{"elsewhere"}
+		got := h.app.runPrompt(context.Background(), s, line)
+		if (s.RunningForwards() == 0) != stopped {
+			t.Errorf("%s: %+v", line, got)
+		}
+	}
+}
