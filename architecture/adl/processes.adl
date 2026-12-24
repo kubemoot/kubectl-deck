@@ -13,5 +13,6 @@ NEVER [signals-only-a-verified-deck] deck signals a process it has not verified 
 NEVER [signals-only-a-verified-deck/signals-outside-the-stopper] a source outside the stopper package calls one of the signal calls, as a method or through a package such as syscall
 ASSERT [signals-only-a-verified-deck/signal-zero-is-a-liveness-check] a call of Signal whose argument is syscall.Signal(0) delivers nothing and is allowed anywhere, and the conversion syscall.Signal(0) is not a call that signals
 NEVER [signals-only-a-verified-deck/terminates-without-verifying] a function calls the terminate call on a process without calling the verification function earlier in its own source text
-NEVER [signals-only-a-verified-deck/verification-skips-the-program] the verification function does not call each of the program checks, or there is no verification function
+NEVER [signals-only-a-verified-deck/verification-skips-the-program] the verification function does not call each of the program checks
 NEVER [signals-only-a-verified-deck/verification-skips-the-port] the verification function does not call the port check function, or the port check function does not call the port reader
+NEVER [signals-only-a-verified-deck/no-verification-function] the stopper package has no verification function, so nothing is checked before a signal: verification-skips-the-program and verification-skips-the-port, which judge what that function does, are not judged, and terminates-without-verifying still judges every terminate call
