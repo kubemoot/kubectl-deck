@@ -404,10 +404,7 @@ func (s *Session) openOrStart(ctx context.Context, c Connection, e entry.Entry, 
 	if err := s.checkBeforeWaiting(ctx, c, e); err != nil {
 		return Opened{}, err
 	}
-	start, want, busy := s.localPortFor(e)
-	if prefer > 0 && e.LocalPort == 0 && s.portFree(prefer) {
-		start, busy = prefer, false
-	}
+	start, want, busy := s.startPort(e, prefer)
 	l, err := s.startForward(ctx, c, e, key, start)
 	if err != nil && e.LocalPort == 0 && start != 0 && strings.Contains(err.Error(), forward.ErrPortInUse.Error()) {
 		// the port was free when checked and taken before the bind (another forward of this command, say): take any free one
@@ -860,6 +857,15 @@ func (s *Session) portFree(port int) bool {
 		return s.PortFree(port)
 	}
 	return loopback.Available(port)
+}
+
+// startPort is localPortFor with a preferred port, taken when it is free and the entry sets none of its own.
+func (s *Session) startPort(e entry.Entry, prefer int) (start, preferred int, busy bool) {
+	start, preferred, busy = s.localPortFor(e)
+	if prefer > 0 && e.LocalPort == 0 && s.portFree(prefer) {
+		return prefer, preferred, false
+	}
+	return start, preferred, busy
 }
 
 func (s *Session) localPortFor(e entry.Entry) (start, preferred int, busy bool) {
