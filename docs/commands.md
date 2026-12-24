@@ -290,8 +290,9 @@ kubectl deck stop --all                 # every forward that is up
 ```
 
 The name is matched against the forwards that are up: an entry's name (exactly, then without regard to case), else the
-target. `-n` keeps one namespace, and a name that matches forwards in several namespaces is refused until you give it.
-`--context` keeps one context. `--all` takes no name. Nothing is read from or written to the cluster.
+target. An entry that was renamed, or whose name got its namespace added, is also found by the name it had before. `-n`
+keeps one namespace, and a name that matches forwards in several namespaces is refused until you give it. `--context`
+keeps one context. `--all` takes no name. Nothing is read from or written to the cluster.
 
 | Flag | Meaning |
 |------|---------|
@@ -478,8 +479,10 @@ browser is saved.
 | `settings edit` | open a copy in `$VISUAL` or `$EDITOR` (`vi`, or `notepad` on Windows), validate it, and put it in place only if it is valid |
 
 When the file has shared files, overrides or pages, `settings validate` reads the cluster, so it finds a new name that
-another entry has and an override that matches no entry. Without a cluster it says so and checks the rest. It exits with
-an error for an invalid file or a problem in a shared file, not for the other notes.
+another entry has and an override that matches no entry. It exits with an error for an invalid file or a problem in a
+shared file, not for the other notes. It waits 10 seconds for the cluster; when
+it cannot read all of it (unreachable, refused, too slow, or `-n`), it says that names are not checked against the
+cluster, leaves out the notes on overrides that match no entry, and judges the file without it.
 
 `settings edit` splits the editor command on spaces and runs it with no shell, so `EDITOR='code --wait'` works. When
 the edit is invalid, the file stays as it was and the error names the copy that holds your edit.

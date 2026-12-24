@@ -41,8 +41,9 @@ discovery alone. The files under "shared" are checked too: each field a shared f
 that cannot be read, is a problem.
 
 validate prints every note list and the menu report. When the file has shared files, overrides or pages it reads the
-cluster for that, so it also finds a new name another entry has and an override that matches no entry; without a
-cluster it says so and checks the rest. Only problems of the shared files make it fail.`,
+cluster for that, so it also finds a new name another entry has and an override that matches no entry. It waits 10
+seconds for the cluster; when it cannot read all of it (unreachable, refused, too slow, or -n) it says names are not
+checked, and judges the rest. Only problems of the shared files make it fail.`,
 		Example: "  kubectl deck settings validate\n  kubectl deck settings validate --settings ./team-deck.json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
