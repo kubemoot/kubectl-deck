@@ -228,8 +228,13 @@ looks like this:
 It may set only what runs and reveals nothing: in an override, `name` (the discovered name to change), `rename`,
 `group`, `description`, `hide` and `tags`; in a group, `name` and `entries`, which give the order. Every other field
 (a command, a credential, an address, a port, `via`, a hotkey, another `shared` list) is ignored. The rest of the file
-still applies, and each ignored field is reported once: in a note in the menu, on standard error by `list` and `up`,
-and by `settings validate`, which exits with an error.
+still applies, and each ignored field is reported once, by `list` and `up` on standard error, in the menu and by
+`settings validate`, which exits with an error.
+
+An override that matches no discovered entry, in your file or in a shared one, is reported the same way, but leaves the
+file valid. `list` and `up` wrap these notes on the shared files and overrides, print at most three lines of them and
+count the rest (`2 more: run kubectl deck settings validate`); a note longer than that prints whole. The menu shows one
+line with their count, and its help (`?`) lists them.
 
 The files apply in the order listed, a later one over an earlier one, and your own settings file over all of them: its
 `overrides` win field by field, and the order in its `groups` comes first. To show an entry a shared file hides, press

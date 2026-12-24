@@ -150,6 +150,7 @@ func (m *Model) helpScrollKey(k string) {
 // to the width with a hanging indent under its description.
 func (m Model) helpText() string {
 	var b strings.Builder
+	b.WriteString(m.settingsNoteHelp())
 	b.WriteString(m.keyHelp())
 	b.WriteString("\n")
 	b.WriteString("\n" + m.th.group.Render("Dots") + "\n")
@@ -165,6 +166,23 @@ func (m Model) helpText() string {
 		b.WriteString(hang("  ", "o opens it in the browser, v opens its releases", m.width) + "\n")
 	}
 	return b.String()
+}
+
+// settingsNoter is a controller with notes on the settings files, too long for the line above the menu.
+type settingsNoter interface{ SettingsNotes() []string }
+
+// settingsNoteHelp is the help's first section when there are such notes.
+func (m Model) settingsNoteHelp() string {
+	c, ok := m.ctl.(settingsNoter)
+	if !ok || len(c.SettingsNotes()) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(m.th.group.Render("Notes on shared files and overrides") + "\n")
+	for _, n := range c.SettingsNotes() {
+		b.WriteString(hang("  ", sanitize.Clean(n), m.width) + "\n")
+	}
+	return b.String() + "\n"
 }
 
 func (m Model) hotkeyLines() []string {

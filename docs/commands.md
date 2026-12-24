@@ -462,8 +462,12 @@ browser is saved.
 | Command | What it does |
 |---------|--------------|
 | `settings path` | print the settings file's path, whether or not the file exists |
-| `settings validate` | check the file against the schema and the rules a schema cannot state, and the [shared files](settings.md#shared-files) it lists; a missing file is valid |
+| `settings validate` | check the file against the schema and the rules a schema cannot state, and the [shared files](settings.md#shared-files) it lists, and print every note `list` and the menu report; a missing file is valid |
 | `settings edit` | open a copy in `$VISUAL` or `$EDITOR` (`vi`, or `notepad` on Windows), validate it, and put it in place only if it is valid |
+
+When the file has shared files, overrides or pages, `settings validate` reads the cluster, so it finds a new name that
+another entry has and an override that matches no entry. Without a cluster it says so and checks the rest. It exits with
+an error for an invalid file or a problem in a shared file, not for the other notes.
 
 `settings edit` splits the editor command on spaces and runs it with no shell, so `EDITOR='code --wait'` works. When
 the edit is invalid, the file stays as it was and the error names the copy that holds your edit.

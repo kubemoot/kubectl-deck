@@ -106,9 +106,7 @@ func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON bool) error
 	if err != nil {
 		return err
 	}
-	for _, n := range m.Notes {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "note: %s\n", n)
-	}
+	printNotes(cmd.ErrOrStderr(), m)
 	entries, err := a.upEntries(cmd.ErrOrStderr(), m, names, tags)
 	if err != nil {
 		return err

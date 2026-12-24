@@ -10,8 +10,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-
-	"github.com/kubemoot/kubectl-deck/internal/config"
 )
 
 func (a *app) settingsPathCmd() *cobra.Command {
@@ -40,7 +38,11 @@ func (a *app) settingsValidateCmd() *cobra.Command {
 of target: svc, deploy, rs, sts, ds or pod with a valid name, or a label selector). It prints every problem it
 finds and exits with an error when there is one. A missing file is valid: deck says there is no file and runs on
 discovery alone. The files under "shared" are checked too: each field a shared file may not set, and each file
-that cannot be read, is a problem.`,
+that cannot be read, is a problem.
+
+validate prints every note list and the menu report. When the file has shared files, overrides or pages it reads the
+cluster for that, so it also finds a new name another entry has and an override that matches no entry; without a
+cluster it says so and checks the rest. Only problems of the shared files make it fail.`,
 		Example: "  kubectl deck settings validate\n  kubectl deck settings validate --settings ./team-deck.json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -56,7 +58,8 @@ that cannot be read, is a problem.`,
 			if err != nil {
 				return err
 			}
-			if err := reportShared(cmd.ErrOrStderr(), f); err != nil {
+			notes, problems := a.checkedNotes(cmd.Context(), cmd.ErrOrStderr(), f)
+			if err := reportNotes(cmd.ErrOrStderr(), notes, problems); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s is valid (%d entries, %d overrides)\n", st.Path, len(f.Entries), len(f.Overrides))
@@ -65,16 +68,15 @@ that cannot be read, is a problem.`,
 	}
 }
 
-// reportShared prints what is wrong with the shared files and fails when anything is.
-func reportShared(w io.Writer, f *config.File) error {
-	notes := f.SharedNotes(nil)
+// reportNotes prints the notes and fails when the shared files have a problem; other notes leave the file valid.
+func reportNotes(w io.Writer, notes []string, problems int) error {
 	for _, n := range notes {
 		if _, err := fmt.Fprintln(w, n); err != nil {
 			return err
 		}
 	}
-	if len(notes) > 0 {
-		return fmt.Errorf("the shared files have %d problems", len(notes))
+	if problems > 0 {
+		return fmt.Errorf("the shared files have %d problems", problems)
 	}
 	return nil
 }
