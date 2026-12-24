@@ -222,14 +222,15 @@ func (r *run) reconcile() {
 }
 
 // resolveFailed records that the target could not be read. That says nothing about a forward that is running: an Up one
-// stays Up with the problem as its reason, and one still connecting reports it when it comes up.
+// stays Up with the problem as its reason, and one still connecting reports it when it comes up. A forward that is Lost or
+// refused waits for a change, and keeps its state and reason.
 func (r *run) resolveFailed(err error) {
 	warn := "cannot check the target: " + describe(err)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.resolveWarn = warn
 	switch {
-	case r.fwdCancel == nil:
+	case r.fwdCancel == nil && r.status.State != Lost && !r.status.Denied:
 		r.setLocked(Reconnecting, err.Error())
 	case r.status.State == Up:
 		r.setLocked(Up, "")
