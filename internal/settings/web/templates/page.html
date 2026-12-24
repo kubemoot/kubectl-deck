@@ -61,6 +61,7 @@
 <input type="hidden" name="name" value="{{.Name}}">
 <h3>Override of {{.Name}}</h3>
 {{with .Note}}<p class="card-note">{{.}}</p>{{end}}
+{{with .Shared}}<div class="card-note"><p>Shared files set these. What you save here wins.</p><dl>{{range .}}<dt>{{.Field}}</dt><dd>{{.Value}} <small>from {{.Source}}</small></dd>{{end}}</dl></div>{{end}}
 <label>Rename <input type="text" id="f-rename" name="rename" value="{{.Rename}}"></label>
 <label>Description <input type="text" name="description" value="{{.Description}}"></label>
 <label>Tags <input type="text" name="tags" id="f-tags" aria-describedby="hint-tags" value="{{.Tags}}"></label><small class="hint" id="hint-tags">These replace the discovered tags. Short words separated by commas</small>

@@ -19,6 +19,13 @@ const (
 	noPromptText = "this menu has no command prompt"
 )
 
+// Words the panels share.
+const (
+	keyBackspace = "backspace"
+	wordCancel   = "Cancel"
+	wordClose    = "Close"
+)
+
 // CommandOutput is what a command of the prompt printed; Failed is its error, or "".
 type CommandOutput struct {
 	Lines  []string
@@ -142,7 +149,7 @@ func (m Model) promptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.submitPrompt()
 	case keyUp, keyDown:
 		v = m.historyStep(v, k)
-	case "backspace":
+	case keyBackspace:
 		if r := []rune(v.text); len(r) > 0 {
 			v.text = string(r[:len(r)-1])
 		}
@@ -182,11 +189,37 @@ func (m Model) submitPrompt() (tea.Model, tea.Cmd) {
 	return m.runLine(r, line)
 }
 
+// hasPanel says whether the details, the command prompt or the output of a command is open.
+func (m Model) hasPanel() bool { return m.details != nil || m.prompt != nil || m.output != nil }
+
+// panelKey sends a key to the open panel: the details of an entry, the command prompt or the output of a command.
+func (m Model) panelKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case m.details != nil:
+		return m.detailsKey(msg.String())
+	case m.prompt != nil:
+		return m.promptKey(msg)
+	}
+	return m.outputKey(msg.String())
+}
+
+// commandEnded takes the output of a line run in the prompt, or the end of a command entry.
+func (m Model) commandEnded(msg tea.Msg) Model {
+	switch msg := msg.(type) {
+	case commandMsg:
+		return m.gotCommand(msg)
+	case commandDoneMsg:
+		m.busy = false
+		m.message = doneText(msg.err)
+	}
+	return m
+}
+
 func (m Model) promptPanel() panelSpec {
 	return panelSpec{
 		title:  promptTitle,
 		top:    []string{"", promptLead + m.prompt.text + "_", "", m.th.dim.Render("open, routes, status, annotate, stop")},
-		bottom: []string{m.keyLine(keyPair{"enter", "Run"}, keyPair{"↑↓", "History"}, keyPair{"esc", "Cancel"})},
+		bottom: []string{m.keyLine(keyPair{"enter", "Run"}, keyPair{"↑↓", "History"}, keyPair{"esc", wordCancel})},
 	}
 }
 
@@ -207,7 +240,7 @@ func (m Model) outputPanel() panelSpec {
 	if rows < len(text) {
 		shown = append(shown, m.th.dim.Render(scrollHint("lines", top+1, top+rows, len(text), top+rows < len(text))))
 	}
-	return panelSpec{title: promptLead + m.output.line, top: shown, bottom: []string{m.keyLine(keyPair{panelScrollKeys, scrollWord}, keyPair{"esc", "Close"})}}
+	return panelSpec{title: promptLead + m.output.line, top: shown, bottom: []string{m.keyLine(keyPair{panelScrollKeys, scrollWord}, keyPair{"esc", wordClose})}}
 }
 
 func (m Model) closeOutput() Model {

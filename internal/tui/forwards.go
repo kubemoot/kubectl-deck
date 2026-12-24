@@ -250,7 +250,7 @@ func (m Model) forwardsPanel() panelSpec {
 	if len(spec.bottom) > 0 {
 		spec.bottom = append(spec.bottom, "")
 	}
-	spec.bottom = append(spec.bottom, m.keyLine(keyPair{"↑↓ j/k", "Select"}, keyPair{panelScrollKeys, scrollWord}, keyPair{keyStopForward, "Stop"}, keyPair{"esc", "Close"}))
+	spec.bottom = append(spec.bottom, m.keyLine(keyPair{"↑↓ j/k", "Select"}, keyPair{panelScrollKeys, scrollWord}, keyPair{keyStopForward, "Stop"}, keyPair{"esc", wordClose}))
 	return spec
 }
 

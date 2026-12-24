@@ -46,43 +46,51 @@ type listRow struct {
 // printTable writes the rows as an aligned table. wide adds the columns of a person who wants more, headers says
 // whether the first line names the columns, and glyphs puts a dot before the state words.
 func printTable(w io.Writer, rows []listRow, wide, headers, glyphs bool) error {
-	cols := listColumns
-	if wide {
-		cols = listWideColumns
-	}
-	// The VIA column appears only when an entry says how its page is reached, so a list of entries that say nothing is
-	// laid out as it always was.
-	via := wide && anyVia(rows)
-	if via {
-		cols = append(slices.Clone(cols), "VIA")
-	}
-	tagged := wide && slices.ContainsFunc(rows, func(r listRow) bool { return len(r.Tags) > 0 })
-	if tagged {
-		cols = append(slices.Clone(cols), "TAGS")
-	}
-	// The ROUTES column is there when some listed Service has a public route, so a menu with none prints what it always did.
-	withRoutes := wide && anyRoutes(rows)
-	if withRoutes {
-		cols = append(append([]string(nil), cols...), listRoutesColumn)
-	}
+	extra := extraColumns(rows, wide)
 	var table [][]string
 	if headers {
+		cols := slices.Clone(listColumns)
+		if wide {
+			cols = slices.Clone(listWideColumns)
+		}
+		for _, c := range extra {
+			cols = append(cols, c.name)
+		}
 		table = append(table, cols)
 	}
 	for _, r := range rows {
 		cells := listCells(r, wide, glyphs)
-		if via {
-			cells = append(cells, cell(r.Via))
-		}
-		if tagged {
-			cells = append(cells, cell(strings.Join(r.Tags, ",")))
-		}
-		if withRoutes {
-			cells = append(cells, routesCell(r.Row))
+		for _, c := range extra {
+			cells = append(cells, c.cell(r))
 		}
 		table = append(table, cells)
 	}
 	return alignTable(w, table)
+}
+
+// extraColumn is a column of -o wide that appears only when some listed row has something in it.
+type extraColumn struct {
+	name string
+	cell func(listRow) string
+}
+
+// extraColumns are VIA, when an entry says how its page is reached, TAGS, when one has tags, and ROUTES, when a listed
+// Service has a public route, so a list that has none of them is laid out as it always was.
+func extraColumns(rows []listRow, wide bool) []extraColumn {
+	if !wide {
+		return nil
+	}
+	var out []extraColumn
+	if anyVia(rows) {
+		out = append(out, extraColumn{"VIA", func(r listRow) string { return cell(r.Via) }})
+	}
+	if slices.ContainsFunc(rows, func(r listRow) bool { return len(r.Tags) > 0 }) {
+		out = append(out, extraColumn{"TAGS", func(r listRow) string { return cell(strings.Join(r.Tags, ",")) }})
+	}
+	if anyRoutes(rows) {
+		out = append(out, extraColumn{listRoutesColumn, func(r listRow) string { return routesCell(r.Row) }})
+	}
+	return out
 }
 
 // anyVia says whether a row names the way its page is reached.

@@ -73,7 +73,7 @@ func (m Model) filterKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.clearFilter()
 	case keyEnter:
 		m.filtering = false
-	case "backspace":
+	case keyBackspace:
 		if r := []rune(m.query); len(r) > 0 {
 			m.query = string(r[:len(r)-1])
 		}

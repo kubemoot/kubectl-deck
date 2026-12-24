@@ -48,7 +48,7 @@ func (m Model) detailsPanel() panelSpec {
 	if rows < len(text) {
 		shown = append(shown, m.th.dim.Render(scrollHint("lines", top+1, top+rows, len(text), top+rows < len(text))))
 	}
-	return panelSpec{title: detailsTitle, top: shown, bottom: []string{m.keyLine(keyPair{panelScrollKeys, scrollWord}, keyPair{"esc", "Close"})}}
+	return panelSpec{title: detailsTitle, top: shown, bottom: []string{m.keyLine(keyPair{panelScrollKeys, scrollWord}, keyPair{"esc", wordClose})}}
 }
 
 // detailsKey handles a key while the panel has the screen.

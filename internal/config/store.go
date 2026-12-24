@@ -13,6 +13,8 @@ import (
 	"runtime"
 
 	"github.com/gofrs/flock"
+
+	"github.com/kubemoot/kubectl-deck/internal/shared"
 )
 
 // Environment names deck reads: only its own process environment, never a .envrc file.
@@ -58,6 +60,8 @@ type Store struct {
 	Insecure bool
 	// StateDir is the folder of deck's saved state (the page open last); see StateDir. Empty keeps no state.
 	StateDir string
+	// Shared reads the files the settings name under "shared"; nil reads none.
+	Shared *shared.Loader
 }
 
 // Load reads and validates the file. A missing file is an empty settings.
@@ -93,6 +97,7 @@ func (s Store) parse(data []byte) (*File, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("%s: %w", s.Path, err)
 	}
+	s.loadShared(&f, filepath.Dir(s.Path))
 	return &f, nil
 }
 

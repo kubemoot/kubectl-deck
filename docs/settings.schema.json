@@ -74,6 +74,13 @@
       "description": "Entries of the menu that are not discovered from the cluster.",
       "items": { "$ref": "#/$defs/entry" }
     },
+    "shared": {
+      "description": "Other people's files that change how discovered entries are listed, applied in order under this file: a path (relative to this file's folder) or an https address. They may set only a name, a group, an order, hiding, tags and a description.",
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 2048, "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]+$" }
+    },
     "overrides": {
       "type": "array",
       "description": "Changes to discovered entries, matched by the name they were discovered under.",

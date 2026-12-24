@@ -64,9 +64,7 @@ func (s *Server) hideDiscovered(w http.ResponseWriter, r *http.Request) {
 		if i < 0 {
 			return nil
 		}
-		o, ok := s.overrideIn(f, was)
-		hidden := ok && o.Hide != nil && *o.Hide
-		f.SetHidden(s.discovered()[i], !hidden)
+		f.SetHidden(s.discovered()[i], !s.hiddenNow(f, was))
 		return nil
 	})
 	s.finish(w, r, selection{cat: catDiscovered, item: was}, out, err, "hide changed")

@@ -445,7 +445,7 @@ browser is saved.
 | Command | What it does |
 |---------|--------------|
 | `settings path` | print the settings file's path, whether or not the file exists |
-| `settings validate` | check the file against the schema and the rules a schema cannot state; a missing file is valid |
+| `settings validate` | check the file against the schema and the rules a schema cannot state, and the [shared files](settings.md#shared-files) it lists; a missing file is valid |
 | `settings edit` | open a copy in `$VISUAL` or `$EDITOR` (`vi`, or `notepad` on Windows), validate it, and put it in place only if it is valid |
 
 `settings edit` splits the editor command on spaces and runs it with no shell, so `EDITOR='code --wait'` works. When

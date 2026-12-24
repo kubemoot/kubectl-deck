@@ -164,5 +164,5 @@ func TestPodsGoneDuringAWaitUpdateTheNoteAndKeepWaiting(t *testing.T) {
 	default:
 	}
 	cancel()
-	<-done
+	t.Log(<-done)
 }

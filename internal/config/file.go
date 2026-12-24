@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/shared"
 	"github.com/kubemoot/kubectl-deck/internal/weburl"
 )
 
@@ -173,6 +174,10 @@ type File struct {
 	Favorite  string           `json:"favorite,omitempty"`
 	Entries   []entry.Entry    `json:"entries,omitempty"`
 	Overrides []entry.Override `json:"overrides,omitempty"`
+	// Shared are other people's files, by path or https address, applied under the person's own settings.
+	Shared []string `json:"shared,omitempty"`
+	// Layers are what the shared files gave; they are never written to the file.
+	Layers []shared.Layer `json:"-"`
 }
 
 // ClipboardClear returns the configured clear time, or the default.
@@ -194,6 +199,7 @@ func (f *File) check() error {
 	problems = append(problems, pageProblems(f.Pages)...)
 	problems = append(problems, groupProblems(f.Groups)...)
 	problems = append(problems, f.hotkeyProblems()...)
+	problems = append(problems, f.sharedProblems()...)
 	if f.BannerLink != "" {
 		if _, err := weburl.Validate(f.BannerLink); err != nil {
 			problems = append(problems, "/bannerLink: "+err.Error())
@@ -428,13 +434,15 @@ func (f *File) applyOverrides(discovered []entry.Entry, context string) []entry.
 			fileTargets[k] = true
 		}
 	}
+	renames, _ := f.sharedRenames(discovered)
 	var out []entry.Entry
 	for _, d := range discovered {
 		if fileNames[d.Name] || (d.Source == entry.SourceCatalog && fileTargets[serviceOf(d)]) {
 			continue
 		}
 		d.Key = d.Name
-		if o, ok := byKey[d.Name]; ok {
+		d = f.applyShared(d, renames)
+		if o, ok := byKey[d.Key]; ok {
 			d = applyOverride(d, o)
 		}
 		out = append(out, d)
@@ -442,7 +450,11 @@ func (f *File) applyOverrides(discovered []entry.Entry, context string) []entry.
 	return out
 }
 
-const unordered = 1 << 30
+// The ranks of an entry inside its group: those the person's list holds, then those the shared files list, then the rest.
+const (
+	sharedAfter = 1 << 20
+	unordered   = 1 << 30
+)
 
 // serviceOf is the Service a forward entry targets, as namespace/name, or "". A catalog entry the file already
 // publishes under its own entry is dropped, so the person's entry wins.

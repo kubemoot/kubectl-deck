@@ -17,18 +17,17 @@ func (m Model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if m.forwards != nil {
 		return m.forwardsWheel(msg, at)
 	}
-	if m.prompt != nil {
-		return m, nil
-	}
-	if m.output != nil {
-		return m.outputWheel(msg, at), nil
-	}
-	if m.details != nil {
-		return m.detailsWheel(msg, at), nil
+	if m.prompt != nil || m.output != nil || m.details != nil {
+		return m.panelWheel(msg, at), nil
 	}
 	if m.help {
 		return m.helpClick(msg, at)
 	}
+	return m.menuMouse(msg, at)
+}
+
+// menuMouse is the mouse use on the menu itself: the wheel moves, the pointer hovers and a left click chooses.
+func (m Model) menuMouse(msg tea.MouseMsg, at tea.Mouse) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.MouseWheelMsg:
 		return m.wheel(at.Button), nil
@@ -41,6 +40,17 @@ func (m Model) mouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// panelWheel is the wheel over the details panel or the output of a command; the prompt takes no mouse.
+func (m Model) panelWheel(msg tea.MouseMsg, at tea.Mouse) Model {
+	switch {
+	case m.prompt != nil:
+		return m
+	case m.output != nil:
+		return m.outputWheel(msg, at)
+	}
+	return m.detailsWheel(msg, at)
 }
 
 // helpClick is the mouse use while the help is open: the wheel scrolls it, a click on the repository link opens it and
