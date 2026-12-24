@@ -69,6 +69,7 @@ On Windows the process is ended at once.`,
 			return a.runStop(cmd, name, yes)
 		},
 	}
+	cmd.SetFlagErrorFunc(usageFlagError)
 	cmd.Flags().BoolVar(&all, stopAllFlag, false, "stop every forward that is up, in every terminal")
 	cmd.Flags().BoolVar(&yes, stopYesFlag, false, "do not ask to confirm (for scripts)")
 	return cmd

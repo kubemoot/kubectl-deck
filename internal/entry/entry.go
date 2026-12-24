@@ -154,6 +154,10 @@ type Entry struct {
 	Key string `json:"-"`
 	// Object is the name of the Kubernetes object a discovered entry came from; the entry's own name may differ.
 	Object string `json:"-"`
+	// RouteKind is HTTPRoute or Ingress for an entry discovery made from one, and Backend the first Service that object
+	// sends traffic to in its own namespace, empty when it names none.
+	RouteKind string `json:"-"`
+	Backend   string `json:"-"`
 	// Base is the name before a clash with another entry added the namespace to Name; empty when it was not qualified.
 	Base string `json:"-"`
 	// Cluster is the identity of the cluster a discovered entry came from.
