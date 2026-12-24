@@ -98,6 +98,8 @@ type run struct {
 	gen       int
 	podWatch  context.CancelFunc
 	watchWarn string
+	// resolveWarn says why the target could not be read the last time, and is empty after a read that worked.
+	resolveWarn string
 	// notReady is true while the chosen pod is Running but not Ready: the forward is Up with that as its reason.
 	notReady bool
 	// denied is true while the last thing that went wrong was the cluster refusing this account (Forbidden).
@@ -146,7 +148,9 @@ func (r *run) set(state State, reason string) {
 // setLocked records and publishes a state; the caller holds mu. A change that depends on what the run looked like a
 // moment ago makes its check and this call under one lock, so a stale report never lands after a newer one.
 func (r *run) setLocked(state State, reason string) {
-	if state == Up && r.watchWarn != "" {
+	if state == Up && r.resolveWarn != "" {
+		reason = r.resolveWarn
+	} else if state == Up && r.watchWarn != "" {
 		reason = r.watchWarn
 	} else if state == Up && r.notReady {
 		reason = "pod " + r.current + " is not Ready; forwarding to it as chosen"
@@ -212,8 +216,23 @@ func (r *run) reconcile() {
 		r.deny(bad.denied)
 		r.set(Lost, bad.reason)
 	default:
-		r.set(Reconnecting, err.Error())
+		r.resolveFailed(err)
 		time.AfterFunc(r.c.retryDelay(), r.poke)
+	}
+}
+
+// resolveFailed records that the target could not be read. That says nothing about a forward that is running: an Up one
+// stays Up with the problem as its reason, and one still connecting reports it when it comes up.
+func (r *run) resolveFailed(err error) {
+	warn := "cannot check the target: " + describe(err)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.resolveWarn = warn
+	switch {
+	case r.fwdCancel == nil:
+		r.setLocked(Reconnecting, err.Error())
+	case r.status.State == Up:
+		r.setLocked(Up, "")
 	}
 }
 
@@ -231,6 +250,7 @@ func (r *run) ensureForward(pk pick, notReady bool) {
 	r.mu.Lock()
 	same := r.fwdCancel != nil && r.current == pk.Pod && r.currentPrt == pk.Port
 	r.notReady = notReady
+	r.resolveWarn = ""
 	refused := r.refused != nil && *r.refused == pk
 	r.mu.Unlock()
 	if refused {

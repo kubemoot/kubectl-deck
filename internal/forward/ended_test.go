@@ -27,6 +27,7 @@ func (e *hookedError) Error() string {
 
 // A wake that arrives while an ended forward is being reported must not let that report overwrite the next forward.
 // The test drives reconcile itself, with no loop, so the order is fixed.
+// It does not catch a report split into separate locked steps after the error is read: its wake lands only at that read.
 func TestTheReportOfAnEndedForwardNeverOverwritesTheNextOne(t *testing.T) {
 	cs := fake.NewSimpleClientset(service(httpPort()), slice("s1", "http", 8080, endpoint{"pod-a", yes(), nil}))
 	be := newFakeBackend()
