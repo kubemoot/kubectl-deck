@@ -3,7 +3,11 @@ package cmd
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -95,12 +99,13 @@ func TestUpTakesOverAForwardWhoseHolderGoesAway(t *testing.T) {
 }
 
 func TestUpThatCannotTakeOverSaysWhyAndExitsOne(t *testing.T) {
-	_, _, goes, _, done, _ := followingUp(t, errors.New("no way through"))
+	h, _, goes, _, done, _ := followingUp(t, errors.New("no way through"))
 	goes()
 	err := <-done
 	if err == nil || exitStatus(err) != 1 || !strings.Contains(err.Error(), "Grafana: the deck that held it is gone") || !strings.Contains(err.Error(), "no way through") {
 		t.Fatalf("%v", err)
 	}
+	assertNothingLeft(t, h)
 }
 
 func TestUpFollowingAnotherDeckEndsCleanly(t *testing.T) {
@@ -109,6 +114,7 @@ func TestUpFollowingAnotherDeckEndsCleanly(t *testing.T) {
 	if err := <-done; err != nil || asked.Load() != 0 {
 		t.Fatalf("%v %d %q", err, asked.Load(), h.errOut)
 	}
+	assertNothingLeft(t, h)
 }
 
 // slowListener is a forwarder whose forward comes up after a moment and then answers on its port, so a second deck that
@@ -233,4 +239,85 @@ func listenPort(t *testing.T) int {
 	}
 	t.Cleanup(func() { _ = l.Close() })
 	return l.Addr().(*net.TCPAddr).Port
+}
+
+// assertNothingLeft fails when something of up is still running after it returned, or still writes into the folder.
+func assertNothingLeft(t *testing.T, h *harness) {
+	t.Helper()
+	stacks := make([]byte, 1<<20)
+	for deadline := time.After(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		running := string(stacks[:runtime.Stack(stacks, true)])
+		if !strings.Contains(running, "internal/cmd.(*following)") && !strings.Contains(running, "internal/lock.Store.") {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("still running after up returned:\n%s", running)
+		default:
+		}
+	}
+	before := fileNames(t, h.dir)
+	time.Sleep(10 * time.Millisecond)
+	if after := fileNames(t, h.dir); !slices.Equal(before, after) {
+		t.Fatalf("written after up returned: %v, then %v", before, after)
+	}
+}
+
+func fileNames(t *testing.T, dir string) []string {
+	t.Helper()
+	var names []string
+	err := filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+		names = append(names, path)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return names
+}
+
+// The re-check of a healthy holder reads its record and probes its lock: a connection to a forward's port would open a
+// stream into the pod each time.
+func TestTheRecheckOfAHolderMakesNoConnection(t *testing.T) {
+	h := upHarness(t)
+	e := tagged()[0]
+	key := lock.Key{Cluster: fakeIdentity, Namespace: e.Namespace, Target: e.Target, RemotePort: string(e.RemotePort), LocalPort: e.LocalPort}
+	port, connections := countingListener(t)
+	held, err := (lock.Store{Dir: h.dir + "/run"}).Acquire(key, lock.Info{LocalPort: port, Started: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- h.runCtx(ctx, t, "up", "Grafana", "--context", "c") }()
+	h.out.waitFor("ready")
+	time.Sleep(followRecheck) // the connections of the first open are accepted
+	before := connections.Load()
+	time.Sleep(4 * followRecheck)
+	if after := connections.Load(); after != before {
+		t.Errorf("%d connections before, %d after four re-checks", before, after)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func countingListener(t *testing.T) (int, *atomic.Int64) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	count := &atomic.Int64{}
+	go func() {
+		for c, err := l.Accept(); err == nil; c, err = l.Accept() {
+			count.Add(1)
+			_ = c.Close()
+		}
+	}()
+	return l.Addr().(*net.TCPAddr).Port, count
 }

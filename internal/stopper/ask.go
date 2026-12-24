@@ -17,8 +17,8 @@ const DefaultAnswer = 5 * time.Second
 // deck has it. It returns a result for each record in the order given. Nothing is signalled.
 func (s Stopper) Ask(ctx context.Context, records []lock.Record) []Result {
 	wait, cancel := context.WithTimeout(ctx, s.answerWait())
-	defer cancel()
 	changes := s.watch(wait) // before the requests, so no answer is missed
+	defer endWatch(cancel, changes)
 	now := s.Locks.List(ctx)
 	out := make([]Result, len(records))
 	var waiting []int
@@ -30,6 +30,16 @@ func (s Stopper) Ask(ctx context.Context, records []lock.Record) []Result {
 	}
 	s.awaitAnswers(wait, changes, waiting, out)
 	return out
+}
+
+// endWatch ends the watch of the folder and returns when it is gone, so nothing of Ask outlives it.
+func endWatch(cancel context.CancelFunc, changes <-chan struct{}) {
+	cancel()
+	if changes == nil {
+		return
+	}
+	for range changes {
+	}
 }
 
 func (s Stopper) answerWait() time.Duration {
