@@ -17,14 +17,14 @@ func upHarness(t *testing.T) *harness {
 	return newHarness(t, tagged()...)
 }
 
-// runUpUntil runs up, waits for the text on standard output, then ends the run as a signal does.
-func runUpUntil(t *testing.T, h *harness, text string, args ...string) error {
+// runUpUntil runs up, waits for the ready line on standard output, then ends the run as a signal does.
+func runUpUntil(t *testing.T, h *harness, args ...string) error {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- h.runCtx(ctx, t, args...) }()
-	h.out.waitFor(text)
+	h.out.waitFor("ready")
 	cancel()
 	return <-done
 }
@@ -43,15 +43,15 @@ func (f refusingForwarder) Start(ctx context.Context, spec forward.Spec) (forwar
 }
 
 func (h *harness) failTarget(target string) {
-	real := h.app.newSession
-	h.app.newSession = h.sessionWith(real, func(s *session.Session) {
+	build := h.app.newSession
+	h.app.newSession = h.sessionWith(build, func(s *session.Session) {
 		s.Forwarder = refusingForwarder{fakeForwarder: fakeForwarder{h: h.handle}, bad: target}
 	})
 }
 
 func TestUpHoldsTheForwardsAndPrintsALinePerEntryThenReady(t *testing.T) {
 	h := upHarness(t)
-	if err := runUpUntil(t, h, "ready", "up", "--context", "c", "--tag", "lab"); err != nil {
+	if err := runUpUntil(t, h, "up", "--context", "c", "--tag", "lab"); err != nil {
 		t.Fatal(err)
 	}
 	out := h.out.String()
@@ -66,7 +66,7 @@ func TestUpHoldsTheForwardsAndPrintsALinePerEntryThenReady(t *testing.T) {
 
 func TestUpJSONIsOneObjectPerLine(t *testing.T) {
 	h := upHarness(t)
-	if err := runUpUntil(t, h, "ready", "up", "Grafana", "--context", "c", "-o", "json"); err != nil {
+	if err := runUpUntil(t, h, "up", "Grafana", "--context", "c", "-o", "json"); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
@@ -100,7 +100,7 @@ func TestUpServesTheRestAndExitsOneWhenAForwardFails(t *testing.T) {
 	es[1].Name, es[1].Target = "Broken", "svc/broken"
 	h := newHarness(t, es...)
 	h.failTarget("svc/broken")
-	err := runUpUntil(t, h, "ready", "up", "--context", "c", "--tag", "lab")
+	err := runUpUntil(t, h, "up", "--context", "c", "--tag", "lab")
 	if !errors.Is(err, errUpFailed) || exitStatus(err) != 1 {
 		t.Fatalf("%v", err)
 	}
@@ -147,7 +147,7 @@ func TestUpRefusals(t *testing.T) {
 func TestUpThatIsToldToEndStopsItsForwardsAndSaysSo(t *testing.T) {
 	h := upHarness(t)
 	h.app.terminated = func() bool { return true }
-	if err := runUpUntil(t, h, "ready", "up", "Grafana", "--context", "c"); err != nil {
+	if err := runUpUntil(t, h, "up", "Grafana", "--context", "c"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(h.errOut.String(), "kubectl deck stop") && !strings.Contains(h.errOut.String(), "stopped") {

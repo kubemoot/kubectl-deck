@@ -83,7 +83,7 @@ func clone(f *config.File) (*config.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out config.File
+	out := config.File{Layers: f.Layers}
 	return &out, json.Unmarshal(data, &out)
 }
 

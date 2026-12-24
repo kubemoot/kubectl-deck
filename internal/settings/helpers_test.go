@@ -15,6 +15,7 @@ import (
 
 	"github.com/kubemoot/kubectl-deck/internal/config"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/shared"
 )
 
 // fakeClock is a clock tests move by hand: After fires when Advance passes its time.
@@ -90,7 +91,7 @@ func newRig(t *testing.T, discovered ...entry.Entry) *rig {
 func newRigIn(t *testing.T, contexts []string, pinned string, discovered ...entry.Entry) *rig {
 	t.Helper()
 	dir := t.TempDir()
-	store := config.Store{Path: filepath.Join(dir, "settings.json"), StateDir: filepath.Join(dir, "state")}
+	store := config.Store{Path: filepath.Join(dir, "settings.json"), StateDir: filepath.Join(dir, "state"), Shared: &shared.Loader{}}
 	clock := newClock()
 	s := New(Options{Store: store, Discovered: discovered, Clock: clock, Contexts: contexts, Pinned: pinned})
 	ctx, cancel := context.WithCancel(context.Background())

@@ -34,6 +34,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/proxy"
 	"github.com/kubemoot/kubectl-deck/internal/routes"
 	"github.com/kubemoot/kubectl-deck/internal/session"
+	"github.com/kubemoot/kubectl-deck/internal/shared"
 	"github.com/kubemoot/kubectl-deck/internal/stopper"
 )
 
@@ -80,6 +81,8 @@ type app struct {
 	routeBook func(pin *cluster.Pinned) *routes.Book
 	// publicInspect looks at the address of a public route; the zero value is the real look, and tests give it a connection.
 	publicInspect portcheck.Inspector
+	// shared reads the files the settings share; sharedLoader builds it.
+	shared *shared.Loader
 	// menu is set for a command run from the menu's prompt.
 	menu *menuHold
 	// forward is --forward of open: the forward even when a public route answers.
@@ -128,7 +131,18 @@ func (a *app) store(warn io.Writer) (config.Store, error) {
 	if err != nil {
 		return config.Store{}, err
 	}
-	return config.Store{Path: path, Warn: warn, Insecure: a.insecure, StateDir: state}, nil
+	return config.Store{Path: path, Warn: warn, Insecure: a.insecure, StateDir: state, Shared: a.sharedLoader()}, nil
+}
+
+// sharedLoader is the run's one reader of shared files, so an address is fetched once in a run.
+func (a *app) sharedLoader() *shared.Loader {
+	if a.shared == nil {
+		a.shared = &shared.Loader{}
+		if dir, err := config.CacheDir(a.getenv); err == nil {
+			a.shared.Cache = config.SharedCache{Dir: dir}
+		}
+	}
+	return a.shared
 }
 
 // realSession connects to the cluster and wires every part to its real implementation.

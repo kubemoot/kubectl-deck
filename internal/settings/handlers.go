@@ -674,6 +674,16 @@ var textFields = []struct {
 	{"context", func(e *entry.Entry) *string { return &e.Context }, true},
 }
 
+// mergeLabels lays the posted hiding and tags over the entry.
+func mergeLabels(e *entry.Entry, form url.Values) {
+	if form.Has("hide") {
+		e.Hide = checked(form, "hide")
+	}
+	if form.Has(fieldTags) {
+		e.Tags = entry.SplitTags(form.Get(fieldTags))
+	}
+}
+
 // mergeEntry lays the posted fields over base. A field the form did not post keeps base's value, so a save cannot
 // drop what the form does not show (context, order) or move an entry's credential to another cluster by omission.
 func mergeEntry(base entry.Entry, form url.Values) entry.Entry {
@@ -696,12 +706,7 @@ func mergeEntry(base entry.Entry, form url.Values) entry.Entry {
 	if form.Has(fieldCommand) {
 		e.Argv = lines(form.Get(fieldCommand))
 	}
-	if form.Has("hide") {
-		e.Hide = checked(form, "hide")
-	}
-	if form.Has(fieldTags) {
-		e.Tags = entry.SplitTags(form.Get(fieldTags))
-	}
+	mergeLabels(&e, form)
 	if form.Has("credSource") {
 		e.Credential = credentialFromForm(form)
 	}

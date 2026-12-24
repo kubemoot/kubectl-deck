@@ -64,6 +64,20 @@ different program. The built-in catalog and the annotations the cluster holds ne
 a Secret or token in the object's own namespace, and the catalog supplies none at all. An annotation credential stays in its
 object's namespace even when an override changes the entry's namespace or target.
 
+## Shared files
+
+The files listed under `shared` are written by other people, so they are not trusted as the settings file is. They can
+set only a name, a group, an order, hiding, tags and a description of a discovered entry; a command, a credential, an
+address or a port in one is ignored and reported. The architecture rule `shared-settings-run-nothing` holds that line.
+What such a file can do is mislead: rename, hide or regroup entries. Check what the detail line says an entry opens,
+and list only files whose authors you trust with the look of your menu.
+
+An address must be `https`. deck sends a `GET` with no cookie, login or kubeconfig credential, follows only `https`
+redirects, reads at most 1 MiB and gives up after 5 seconds. The server learns your machine's network address and when
+you run deck. The last good answer is kept, with its `ETag`, in `$XDG_CACHE_HOME/kubectl-deck` (default
+`~/.cache/kubectl-deck`) with mode `0600`, and is used, with a note, when the fetch fails. An address that carries a
+token in its path or query is stored in your settings file and shown in notes, so do not use one.
+
 ## Protections
 
 - **Least privilege.** deck uses your kubeconfig as kubectl does. It lists object metadata first and fetches
@@ -248,7 +262,8 @@ These are not fixed by deck. You can reduce them.
 ## What deck does not do
 
 It does not store credentials, ask the cluster for more access than you have, keep a daemon running, contact any
-service other than your API server, the links the link check is set to probe (see What deck is) and the browser you
+service other than your API server, the links the link check is set to probe (see What deck is), the addresses you list
+under `shared` and the browser you
 choose, or follow a context change while it runs.
 
 ## Operator actions

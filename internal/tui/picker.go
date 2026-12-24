@@ -145,7 +145,7 @@ func (p *picker) edit(msg tea.KeyPressMsg, shown, page int) {
 		p.cursor = max(0, p.cursor-1)
 	case "ctrl+n":
 		p.cursor = max(0, min(shown-1, p.cursor+1))
-	case "backspace":
+	case keyBackspace:
 		if r := []rune(p.query); len(r) > 0 {
 			p.query = string(r[:len(r)-1])
 		}

@@ -34,3 +34,22 @@ NEVER [settings-cookie-path-scoped/cookie-not-same-site-strict] a settings cooki
 NEVER [settings-cookie-path-scoped/cookie-set-from-a-variable] a settings source sets a cookie with something other than a cookie literal, so its fields cannot be read
 NEVER [settings-cookie-path-scoped/route-outside-the-prefix] the server's handler does not pass through the function that serves only the prefix
 NEVER [settings-cookie-path-scoped/prefix-not-enforced] the function that serves only the prefix does not call each of the prefix functions, so a path outside it would reach a route
+
+DEFINE COMPONENT shared-settings
+DESCRIPTION A settings file that other people write can change how entries are listed, and nothing else
+# A shared file comes from a clone or an address. A command, a credential, an address or a port in it would run or reveal something on this machine.
+DEFINE PATH shared-package AS internal/shared
+DEFINE PATH shared-format AS internal/shared/shared.go
+DEFINE PATH shared-apply AS internal/config/sharedapply.go
+DEFINE PATH settings-file AS internal/config/file.go
+DEFINE NAME shared-format-types AS Override Group File
+DEFINE NAME shared-format-fields AS Name Rename Group Description Hide Tags Entries Overrides Groups
+DEFINE NAME shared-entry-fields AS Name Group Description Hide Tags
+NEVER [shared-settings-run-nothing] a shared settings file runs or reveals something: its format holds only fields that list an entry, one file applies it to the entries and sets only those fields, and what it gave is never written to the person's settings
+NEVER [shared-settings-run-nothing/imports-the-entries-or-settings] a source of the shared package imports the entry package or the config package of this module, so it could build an entry or a setting
+NEVER [shared-settings-run-nothing/format-holds-another-field] one of the format types in the format file declares a field whose name is not one of the format fields, or a format type is missing from that file
+NEVER [shared-settings-run-nothing/sets-another-field] a line of the apply file assigns to a field, written as a name, a dot, a field and an assignment, and it is not the value d with one of the entry fields
+NEVER [shared-settings-run-nothing/reads-layers-elsewhere] a source outside the shared package and the apply file reads the overrides or the groups of what a shared file gave, written as .File.Overrides or .File.Groups
+NEVER [shared-settings-run-nothing/layers-are-written] the Layers field of the settings file type is not tagged json:"-", so a save would write what other people's files gave
+ASSERT [shared-settings-run-nothing/other-types-are-not-judged] a struct of the format file that is not one of the format types declares any field, so format-holds-another-field never judges it
+ASSERT [shared-settings-run-nothing/a-comparison-is-not-an-assignment] a field compared with == or !=, or read, in the apply file is not assigned, so sets-another-field never judges it

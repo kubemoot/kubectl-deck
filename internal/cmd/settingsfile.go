@@ -3,12 +3,15 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/kubemoot/kubectl-deck/internal/config"
 )
 
 func (a *app) settingsPathCmd() *cobra.Command {
@@ -36,7 +39,8 @@ func (a *app) settingsValidateCmd() *cobra.Command {
 		Long: `Check the file against the JSON Schema and the rules a schema cannot state (unique names, a known kind
 of target: svc, deploy, rs, sts, ds or pod with a valid name, or a label selector). It prints every problem it
 finds and exits with an error when there is one. A missing file is valid: deck says there is no file and runs on
-discovery alone.`,
+discovery alone. The files under "shared" are checked too: each field a shared file may not set, and each file
+that cannot be read, is a problem.`,
 		Example: "  kubectl deck settings validate\n  kubectl deck settings validate --settings ./team-deck.json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -52,10 +56,27 @@ discovery alone.`,
 			if err != nil {
 				return err
 			}
+			if err := reportShared(cmd.ErrOrStderr(), f); err != nil {
+				return err
+			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s is valid (%d entries, %d overrides)\n", st.Path, len(f.Entries), len(f.Overrides))
 			return err
 		},
 	}
+}
+
+// reportShared prints what is wrong with the shared files and fails when anything is.
+func reportShared(w io.Writer, f *config.File) error {
+	notes := f.SharedNotes()
+	for _, n := range notes {
+		if _, err := fmt.Fprintln(w, n); err != nil {
+			return err
+		}
+	}
+	if len(notes) > 0 {
+		return fmt.Errorf("the shared files have %d problems", len(notes))
+	}
+	return nil
 }
 
 func (a *app) settingsEditCmd() *cobra.Command {

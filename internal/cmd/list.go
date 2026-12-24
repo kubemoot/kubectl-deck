@@ -60,10 +60,7 @@ a stable array. A record whose deck ended is counted on standard error and never
 				return err
 			}
 			if forwards {
-				if other := listFlagsOtherThanForwards(all, allContexts, a.page, tags); other != "" {
-					return fmt.Errorf("--forwards lists live forwards and cannot be combined with %s", other)
-				}
-				return a.runListForwards(cmd, output, !noHeaders)
+				return a.listForwardsOnly(cmd, listFlagsOtherThanForwards(all, allContexts, a.page, tags), output, !noHeaders)
 			}
 			s, err := a.newSession(cmd.Context(), cmd.ErrOrStderr())
 			if err != nil {
@@ -148,4 +145,12 @@ func (a *app) printRows(w io.Writer, rows []listRow, format string, headers bool
 func (a *app) listGlyphs(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	return ok && isTerminal(f) && !a.noColor && a.getenv("NO_COLOR") == "" && a.getenv("TERM") != "dumb"
+}
+
+// listForwardsOnly is list --forwards; other names a flag given with it that it cannot be combined with.
+func (a *app) listForwardsOnly(cmd *cobra.Command, other, output string, headers bool) error {
+	if other != "" {
+		return fmt.Errorf("--forwards lists live forwards and cannot be combined with %s", other)
+	}
+	return a.runListForwards(cmd, output, headers)
 }

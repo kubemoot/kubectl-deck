@@ -156,6 +156,8 @@ type overrideView struct {
 	Errors                                                      []string
 	// Note says in words what the form was started with, when the text UI started it.
 	Note string
+	// Shared is what the shared files set on the entry, shown and never edited.
+	Shared []config.SharedValue
 }
 
 // credForm is what the credential fields of a form show, the same for an entry and for an override of one.
@@ -606,6 +608,7 @@ func (s *Server) discoveredView(v *view, f *config.File, sel selection) {
 		o, ok := s.overrideIn(f, names[at])
 		hide := o.Hide != nil && *o.Hide
 		ov := overrideView{Name: names[at], Rename: o.Rename, Group: o.Group, Description: o.Description, Hotkey: o.Hotkey, Path: o.Path, Host: o.Host, Via: o.Via, LocalPort: o.LocalPort, Tags: tagsText(o.Tags), Hide: hide, Exists: ok}
+		ov.Shared = f.SharedValues(names[at])
 		ov.HostChoices = hostOptions(entry.OverrideHosts, o.Host)
 		ov.ViaChoices = hostOptions(entry.Vias, o.Via)
 		ov.ShowIn = s.newShowIn(o.ShowIn)
@@ -651,7 +654,7 @@ func (s *Server) offerHide(v *view, f *config.File, names []string, known map[st
 			continue
 		}
 		word := "Hide"
-		if o, ok := s.overrideIn(f, names[i]); ok && o.Hide != nil && *o.Hide {
+		if s.hiddenNow(f, names[i]) {
 			word = "Unhide"
 		}
 		v.Items[i].Acts = &itemActs{Noun: nounEntry, Label: names[i], DupHref: dupHref(names[i]), NoMove: true, NoDelete: true,
@@ -671,6 +674,16 @@ func (s *Server) offerStars(v *view, f *config.File, names []string, known map[s
 		}
 		v.Items[i].Acts.Stars = s.starsOf(f, merged[ix], catDiscovered, names[i], pageFocus(sel.focus, i == at))
 	}
+}
+
+// hiddenNow says whether the discovered entry is hidden, by the person's override or else by a shared file.
+func (s *Server) hiddenNow(f *config.File, name string) bool {
+	if o, ok := s.overrideIn(f, name); ok && o.Hide != nil {
+		return *o.Hide
+	}
+	merged := f.Merge(s.discovered(), s.viewed())
+	i := slices.IndexFunc(merged, func(e entry.Entry) bool { return e.Key == name })
+	return i >= 0 && merged[i].Hide
 }
 
 // overrideIn is the override of the discovered entry that applies in the context the page views.

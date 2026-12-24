@@ -100,7 +100,7 @@ func (m Model) reportChoicePanel() panelSpec {
 	return panelSpec{
 		title:  "Report to the kubectl deck repository",
 		top:    []string{"Report a bug (" + keyBug + ") or request a feature (" + keyFeature + ")?"},
-		bottom: []string{m.keyLine(keyPair{keyBug, "Bug"}, keyPair{keyFeature, "Feature"}, keyPair{"esc", "Cancel"})},
+		bottom: []string{m.keyLine(keyPair{keyBug, "Bug"}, keyPair{keyFeature, "Feature"}, keyPair{"esc", wordCancel})},
 	}
 }
 

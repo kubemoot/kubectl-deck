@@ -392,14 +392,8 @@ func (m Model) keyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.forwards != nil {
 		return m.forwardsKey(msg.String())
 	}
-	if m.details != nil {
-		return m.detailsKey(msg.String())
-	}
-	if m.prompt != nil {
-		return m.promptKey(msg)
-	}
-	if m.output != nil {
-		return m.outputKey(msg.String())
+	if m.hasPanel() {
+		return m.panelKey(msg)
 	}
 	if m.filtering && !m.busy && !m.help && !m.pendingDel {
 		return m.filterKey(msg)
@@ -428,11 +422,8 @@ func (m Model) refreshed(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.forwardsRead(msg)
 	case replicaMsg:
 		return msg.apply(m)
-	case commandMsg:
-		return m.gotCommand(msg), nil
-	case commandDoneMsg:
-		m.busy = false
-		m.message = doneText(msg.err)
+	case commandMsg, commandDoneMsg:
+		return m.commandEnded(msg), nil
 	}
 	return m, nil
 }

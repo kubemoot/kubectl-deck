@@ -208,6 +208,7 @@ type Menu struct {
 // setNotes builds Notes from the found notes and the file's page warnings.
 func (m *Menu) setNotes() {
 	m.Notes = append(append([]string(nil), m.found...), pages.Warnings(m.File, groupsOf(m.Entries))...)
+	m.Notes = append(append(m.Notes, m.File.SharedNotes()...), m.File.SharedRenameNotes(m.Discovered)...)
 }
 
 // Load discovers the cluster's entries and merges them with the settings file.

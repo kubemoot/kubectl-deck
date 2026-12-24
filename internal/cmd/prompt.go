@@ -103,34 +103,45 @@ func promptArgs(line string) ([]string, error) {
 
 // splitCommandLine splits a line at spaces, keeping a quoted part, with single or double quotes, as one argument.
 func splitCommandLine(line string) ([]string, error) {
-	var args []string
-	var word strings.Builder
-	quote, started := rune(0), false
-	end := func() {
-		if started {
-			args = append(args, word.String())
-		}
-		word.Reset()
-		started = false
-	}
+	var l lineSplit
 	for _, r := range line {
-		switch {
-		case quote != 0 && r == quote:
-			quote = 0
-		case quote == 0 && (r == '"' || r == '\''):
-			quote, started = r, true
-		case quote == 0 && unicode.IsSpace(r):
-			end()
-		default:
-			word.WriteRune(r)
-			started = true
-		}
+		l.take(r)
 	}
-	if quote != 0 {
+	if l.quote != 0 {
 		return nil, errors.New("a quote is not closed")
 	}
-	end()
-	return args, nil
+	l.end()
+	return l.args, nil
+}
+
+// lineSplit is the state of splitting a line.
+type lineSplit struct {
+	args    []string
+	word    strings.Builder
+	quote   rune
+	started bool
+}
+
+func (l *lineSplit) end() {
+	if l.started {
+		l.args = append(l.args, l.word.String())
+	}
+	l.word.Reset()
+	l.started = false
+}
+
+func (l *lineSplit) take(r rune) {
+	switch {
+	case l.quote != 0 && r == l.quote:
+		l.quote = 0
+	case l.quote == 0 && (r == '"' || r == '\''):
+		l.quote, l.started = r, true
+	case l.quote == 0 && unicode.IsSpace(r):
+		l.end()
+	default:
+		l.word.WriteRune(r)
+		l.started = true
+	}
 }
 
 // lockedBuffer collects what a command prints on both its streams.

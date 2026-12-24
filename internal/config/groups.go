@@ -85,6 +85,11 @@ func (f *File) GroupNames(es []entry.Entry) []string {
 	for _, g := range f.Groups {
 		out = append(out, g.Name)
 	}
+	for _, g := range f.sharedGroups() {
+		if indexFold(out, g.Name) < 0 {
+			out = append(out, g.Name)
+		}
+	}
 	var extra []string
 	for _, e := range es {
 		g := GroupOf(e)
@@ -128,7 +133,7 @@ func (f *File) entryRank(e entry.Entry) int {
 			return i
 		}
 	}
-	return unordered
+	return f.sharedRank(e)
 }
 
 // SetGroup puts an entry in a group: a file entry sets its own group, a discovered entry gets an override. The entry

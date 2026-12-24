@@ -73,6 +73,11 @@ Programs other than browsers may not resolve a `*.localhost` name (`curl` and mo
 deck never uses the name itself: its checks dial `127.0.0.1` or `::1`. For a port that does not speak HTTP, deck prints
 `localhost:<port>`.
 
+## The cache of shared files
+
+A [shared file](settings.md#shared-files) fetched by address is kept in `$XDG_CACHE_HOME/kubectl-deck`, or
+`~/.cache/kubectl-deck`, on every platform. Deleting the folder only means the next run fetches again.
+
 ## Lock files
 
 A forward is recorded in `$XDG_RUNTIME_DIR/kubectl-deck/` when that is set, and otherwise in a private folder under

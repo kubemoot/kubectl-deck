@@ -63,6 +63,7 @@ shows up at once. Text fields refuse control characters.
 | `showAll` | `false` leaves out the All tab that is added last when pages exist (default `true`) |
 | `entries` | entries you add to the menu |
 | `overrides` | changes to discovered entries |
+| `shared` | other people's files, by path or `https` address, that change how entries are listed; see [Shared files](#shared-files) |
 
 ## Pages, Groups and Entries
 
@@ -204,6 +205,41 @@ values are checked by the rules entries follow: a target is `svc/<name>`, `deplo
 or `https` address and a `path` starts with one slash.
 
 Reordering and hiding a discovered entry write an override. Deleting the override from the file puts the entry back.
+
+## Shared files
+
+A team can keep one file that names, groups and tags its dashboards, and each person lists it under `shared`:
+
+```json
+{ "shared": ["../team/deck.json", "https://example.org/team/deck.json"] }
+```
+
+A path is read from disk; a relative one starts at the folder of the settings file; `~` is not expanded. A file in
+a git repository is a path inside your clone, or the raw `https` address of the file: deck runs no git. A shared file
+looks like this:
+
+```json
+{
+  "overrides": [{ "name": "grafana", "rename": "Team Grafana", "group": "Observability", "tags": ["team"] }],
+  "groups": [{ "name": "Observability", "entries": ["Team Grafana"] }]
+}
+```
+
+It may set only what runs and reveals nothing: in an override, `name` (the discovered name to change), `rename`,
+`group`, `description`, `hide` and `tags`; in a group, `name` and `entries`, which give the order. Every other field
+(a command, a credential, an address, a port, `via`, a hotkey, another `shared` list) is ignored. The rest of the file
+still applies, and each ignored field is reported once: in a note in the menu, on standard error by `list` and `up`,
+and by `settings validate`, which exits with an error.
+
+The files apply in the order listed, a later one over an earlier one, and your own settings file over all of them: its
+`overrides` win field by field, and the order in its `groups` comes first. To show an entry a shared file hides, press
+Unhide on the settings page, or set `"hide": false` in your override. A shared file changes discovered entries only,
+not the entries in your file, and a new name that another entry has is ignored. The settings page shows what the shared
+files set on an entry, with the file it comes from, and never edits them. Moving an entry up or down in a group writes
+that group's whole order to your file, which then wins over the shared order.
+
+A file fetched by address is read once in each run of deck. See [Security](security.md#shared-files) for what the fetch
+sends and keeps.
 
 ## Upgrade notes
 

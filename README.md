@@ -147,6 +147,8 @@ What comes next, and what deck leaves out, is in [docs/roadmap.md](docs/roadmap.
 - Credentials are held in memory only long enough to copy them, never logged or written to a file, and cleared
   from the clipboard after a time if the clipboard still holds them.
 - Commands never run through a shell.
+- A settings file shared by a team can only name, group, order, hide, tag and describe entries, never add a command,
+  a credential, an address or a port.
 
 The threat model, what the clipboard cannot protect, and what to do about it are in
 [docs/security.md](docs/security.md). Report a vulnerability as [SECURITY.md](SECURITY.md) describes.

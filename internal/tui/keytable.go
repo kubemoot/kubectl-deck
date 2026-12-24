@@ -89,7 +89,7 @@ func (m Model) keyLine(pairs ...keyPair) string {
 func (p *picker) keyPairs() []keyPair {
 	enter := firstNonEmpty(p.enter, "Choose")
 	selectKeys := tableKeys(labelSelect)
-	cancel := keyPair{named(tableKeys("Cancel")), "Cancel"}
+	cancel := keyPair{named(tableKeys(wordCancel)), wordCancel}
 	scroll := keyPair{panelScrollKeys, scrollWord}
 	if p.filtering {
 		selectKeys = strings.Fields(selectKeys)[0]
