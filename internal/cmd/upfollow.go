@@ -64,7 +64,10 @@ func (f *following) stop() {
 func (f *following) takenOver(group []int, entries []entry.Entry, s *session.Session, last []forward.Status) {
 	for _, i := range group {
 		delete(f.held, i)
-		last[i] = s.Status(entries[i])
+		// Only a forward that is up is taken as said: any other state it already has is still to be told.
+		if st := s.Status(entries[i]); st.State == forward.Up {
+			last[i] = st
+		}
 	}
 }
 
@@ -75,8 +78,8 @@ func (f *following) tell(ctx context.Context, ev upEvent) {
 	}
 }
 
-// followRecheck is how often a deck that found the forward locked but not yet answering looks again, should a change of
-// the lock folder be missed. A safety net: the folder's events and the lock are what normally wake it.
+// followRecheck is how often a waiting deck looks again, should a change of the lock folder be missed. A safety net: the
+// folder's events and the lock are what normally wake it.
 const followRecheck = time.Second
 
 // holderWait is the wait for a reason to try a held forward again.
@@ -85,45 +88,74 @@ type holderWait struct {
 	e       entry.Entry
 	changes <-chan struct{}
 	gone    <-chan error
-	// starting is set while another deck has the lock and nothing answers yet: its record is what to watch then.
-	starting bool
+	// known is the holder last seen answering.
+	known holderID
 }
 
-func newHolderWait(ctx context.Context, s *session.Session, e entry.Entry) *holderWait {
+// holderID tells one holder of a forward from the next.
+type holderID struct {
+	pid, port int
+	started   time.Time
+}
+
+func idOf(r lock.Record) holderID { return holderID{r.PID, r.LocalPort, r.Started} }
+
+// newHolderWait starts the wait for the holder that was reported on the port. Another one that is there by now is news.
+func newHolderWait(ctx context.Context, s *session.Session, e entry.Entry, port int) *holderWait {
 	changes, err := s.Locks.Watch(ctx)
 	if err != nil {
 		changes = nil // the interval stands in
 	}
-	return &holderWait{s: s, e: e, changes: changes}
+	w := &holderWait{s: s, e: e, changes: changes}
+	if r, ok := s.Holder(ctx, e); ok && r.LocalPort == port {
+		w.known = idOf(r)
+	}
+	return w
 }
 
-// next blocks until the holder lets go of the lock or, while another deck is starting, until its record changes. It
-// returns false when the context ended.
+// next blocks until there is a reason to try the forward: its lock was let go of, or its record shows no holder or a new
+// one that answers. Every change of the lock folder is looked at, since a holder that follows another can have the lock
+// again before this deck wakes on it. It returns false when the context ended.
 func (w *holderWait) next(ctx context.Context) (bool, error) {
-	if w.gone == nil {
-		w.gone = w.s.HolderGone(w.e)
+	for ctx.Err() == nil {
+		if w.gone == nil {
+			w.gone = w.s.HolderGone(w.e)
+		}
+		select {
+		case <-ctx.Done():
+		case err := <-w.gone:
+			w.gone = nil
+			return true, err
+		case <-w.changes:
+		case <-time.After(followRecheck):
+		}
+		if ctx.Err() == nil && w.changed(ctx) {
+			return true, nil
+		}
 	}
-	var changes <-chan struct{}
-	var again <-chan time.Time
-	if w.starting {
-		changes, again = w.changes, time.After(followRecheck)
-	}
-	select {
-	case <-ctx.Done():
-		return false, nil
-	case err := <-w.gone:
-		w.gone = nil
-		return true, err
-	case <-changes:
-	case <-again:
-	}
-	return ctx.Err() == nil, nil
+	return false, nil
 }
 
-// follow waits for the holder of the forward to let go of its lock, then takes the forward over. Another deck that got
-// there first is followed in its place, once its forward answers.
+// changed says the record shows that nobody holds the forward, or that another deck does and answers.
+func (w *holderWait) changed(ctx context.Context) bool {
+	r, ok := w.s.Holder(ctx, w.e)
+	return !ok || r.State == lock.Stale || r.State == lock.Up && idOf(r) != w.known
+}
+
+// seen notes the holder that answers now, and says whether it is another than the one known.
+func (w *holderWait) seen(ctx context.Context) bool {
+	r, ok := w.s.Holder(ctx, w.e)
+	if !ok || idOf(r) == w.known {
+		return false
+	}
+	w.known = idOf(r)
+	return true
+}
+
+// follow waits for the holder of the forward to let go of it, then takes the forward over. Another deck that got there
+// first is followed in its place, once its forward answers.
 func (f *following) follow(ctx context.Context, s *session.Session, e entry.Entry, group []int, port int) {
-	wait := newHolderWait(ctx, s, e)
+	wait := newHolderWait(ctx, s, e, port)
 	for {
 		more, err := wait.next(ctx)
 		if !more {
@@ -133,17 +165,18 @@ func (f *following) follow(ctx context.Context, s *session.Session, e entry.Entr
 		if err == nil {
 			res, err = s.TakeOver(ctx, e, port, keepClosed)
 		}
-		wait.starting = errors.Is(err, lock.ErrHeld) || errors.Is(err, session.ErrHolderStarting)
 		switch {
 		case ctx.Err() != nil:
 			return
-		case wait.starting:
+		case errors.Is(err, lock.ErrHeld), errors.Is(err, session.ErrHolderStarting):
 		case err != nil:
 			f.tell(ctx, upEvent{group: group, err: fmt.Errorf("%s: the deck that held it is gone and up could not take it over: %w", sanitize.Line(e.Name), err)})
 			return
 		case res.Reused:
-			f.tell(ctx, upEvent{group: group, words: "another deck holds it now, at " + res.Address})
-			port = portOf(res.Address)
+			if wait.seen(ctx) {
+				f.tell(ctx, upEvent{group: group, words: "another deck holds it now, at " + res.Address})
+				port = portOf(res.Address)
+			}
 		default:
 			f.tell(ctx, upEvent{group: group, words: "the deck that held it is gone; took over the forward at " + res.Address, taken: true})
 			return

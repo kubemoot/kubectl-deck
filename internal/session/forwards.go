@@ -110,3 +110,14 @@ func (s *Session) HeldElsewhere(ctx context.Context) func(entry.Entry) bool {
 		return e.Kind == entry.KindForward && stems[forwardKey(identity, e).Name()]
 	}
 }
+
+// Holder is the record of the entry's forward, read without trying any lock; false when there is none.
+func (s *Session) Holder(ctx context.Context, e entry.Entry) (lock.Record, bool) {
+	stem := s.Stem(e)
+	for _, r := range s.Locks.Peek(ctx) {
+		if r.Stem == stem {
+			return r, true
+		}
+	}
+	return lock.Record{}, false
+}

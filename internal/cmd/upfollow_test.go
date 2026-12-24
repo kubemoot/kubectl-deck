@@ -197,3 +197,40 @@ func TestOfTwoFollowersOneTakesOverAndTheOtherSaysSoAndFollowsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A winner can take the lock again before a waiting deck wakes on it, so the new holder has to be seen from its record
+// while the lock is never seen free.
+func TestAFollowerSeesANewHolderWhoseLockItNeverSawFree(t *testing.T) {
+	h := upHarness(t)
+	e := tagged()[0]
+	key := lock.Key{Cluster: fakeIdentity, Namespace: e.Namespace, Target: e.Target, RemotePort: string(e.RemotePort), LocalPort: e.LocalPort}
+	first, second := listenPort(t), listenPort(t)
+	held, err := (lock.Store{Dir: h.dir + "/run"}).Acquire(key, lock.Info{LocalPort: first, Started: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- h.runCtx(ctx, t, "up", "Grafana", "--context", "c") }()
+	h.out.waitFor("ready")
+	if err := held.Update(lock.Info{LocalPort: second, Started: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	h.errOut.waitFor("another deck holds it now, at http://grafana.localhost:" + strconv.Itoa(second))
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func listenPort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	return l.Addr().(*net.TCPAddr).Port
+}
