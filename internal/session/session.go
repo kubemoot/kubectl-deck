@@ -82,7 +82,11 @@ type Session struct {
 	// switched is true once Switch changed the context.
 	switched bool
 	running  map[string]*started
-	changes  chan struct{}
+	// stopWatch ends the watch for stop requests, which runs while this deck has held a forward; stopNotes are the
+	// forwards other terminals stopped, not yet told.
+	stopWatch context.CancelFunc
+	stopNotes []StopNote
+	changes   chan struct{}
 }
 
 type started struct {
@@ -532,6 +536,7 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 	s.running[key.Name()] = st
 	s.mu.Unlock()
 	safego.Go(func() { s.pump(st) })
+	s.watchStops()
 	return launch{port: up, via: via, warn: warn}, nil
 }
 
@@ -730,6 +735,10 @@ func (s *Session) Close() {
 	s.mu.Lock()
 	all := s.running
 	s.running = nil
+	if s.stopWatch != nil {
+		s.stopWatch()
+		s.stopWatch = nil
+	}
 	s.mu.Unlock()
 	for _, st := range all {
 		stopStarted(st)

@@ -303,15 +303,33 @@ func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []ent
 				f.takenOver(ev.group, entries, s, last)
 			}
 		case <-s.Changes():
+			// The last forward was stopped elsewhere and none is watched: there is nothing left to stay up for.
+			if sayStopped(w, s, entries, last) && s.RunningForwards() == 0 && len(f.held) == 0 {
+				return nil
+			}
 		}
 		sayChanges(w, s, entries, last, f.held)
 	}
 }
 
+// sayStopped writes a line for each forward another terminal stopped, and says whether there was one.
+func sayStopped(w io.Writer, s *session.Session, entries []entry.Entry, last []forward.Status) bool {
+	notes := s.TakeStopNotes()
+	for _, n := range notes {
+		_, _ = fmt.Fprintln(w, sanitize.Line(n.Words()))
+		for i, e := range entries {
+			if s.Stem(e) == n.Stem {
+				last[i] = forward.Status{}
+			}
+		}
+	}
+	return len(notes) > 0
+}
+
 // sayChanges writes the state of each forward that changed; a forward another deck holds has none here.
 func sayChanges(w io.Writer, s *session.Session, entries []entry.Entry, last []forward.Status, held map[int]bool) {
 	for i, e := range entries {
-		if st := s.Status(e); !held[i] && st != last[i] {
+		if st := s.Status(e); !held[i] && st.State != "" && st != last[i] {
 			last[i] = st
 			_, _ = fmt.Fprintf(w, "%s: %s\n", sanitize.Line(e.Name), statusLine(st))
 		}

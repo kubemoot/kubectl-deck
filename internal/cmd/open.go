@@ -372,7 +372,11 @@ func holdForward(ctx context.Context, cmd *cobra.Command, s *session.Session, e 
 		case <-ctx.Done():
 			return nil
 		case <-s.Changes():
-			if st := s.Status(e); st != last {
+			if stopped := s.TakeStopNotes(); len(stopped) > 0 {
+				_, _ = fmt.Fprintln(w, sanitize.Line(stopped[0].Words()))
+				return nil // open holds this one forward
+			}
+			if st := s.Status(e); st.State != "" && st != last {
 				last = st
 				_, _ = fmt.Fprintln(w, statusLine(st))
 				if stopOnLost && st.State == forward.Lost {

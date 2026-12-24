@@ -22,6 +22,8 @@ import (
 const (
 	stopAllFlag = "all"
 	stopYesFlag = "yes"
+	// stopForceFlag ends the whole deck when it does not answer, without asking.
+	stopForceFlag = "force"
 	// maxConfirm bounds the answer read from standard input.
 	maxConfirm = 16
 	// confirmWord is the long form of the yes the question takes.
@@ -31,7 +33,7 @@ const (
 )
 
 func (a *app) stopCmd() *cobra.Command {
-	var all, yes bool
+	var all, yes, force bool
 	cmd := &cobra.Command{
 		Use:   "stop <entry | kind/name>",
 		Short: "Stop forwards that are up, in this or another terminal",
@@ -40,11 +42,13 @@ svc/grafana, deploy/api or pod/web-0 as kubectl deck list --forwards shows it; -
 match to a namespace, and is needed when the name matches forwards in more than one; --context limits it to the forwards
 of that context. No call goes to the cluster.
 
-deck asks before it stops anything; --yes answers for a script, and with no terminal and no --yes it refuses. It signals
-only a process it has verified: the record's lock is held, the process runs kubectl-deck and it listens on the port of
-one of its records. A record whose lock no deck holds is removed, and nothing is signalled. A deck that is signalled stops
-all its forwards and exits (a menu says why in its terminal), and the confirmation names the others that stop with it.
-On Windows the process is ended at once.`,
+deck asks before it stops anything; --yes answers for a script, and with no terminal and no --yes it refuses. Only the
+named forward stops: the deck that holds it is asked to stop it, keeps running with its other forwards and says so.
+
+A deck that does not answer (an older one, a hung process) can only be stopped as a whole. stop asks before it does,
+naming the forwards that stop with it; --yes does not answer this question, --force does. It signals only a process it
+has verified: the record's lock is held, the process runs kubectl-deck and it listens on the port of one of its records.
+A record whose lock no deck holds is removed, and nothing is signalled. On Windows the process is ended at once.`,
 		Example: `  kubectl deck stop grafana
   kubectl deck stop svc/headlamp -n headlamp
   kubectl deck stop pod/web-0 -n team --yes
@@ -66,11 +70,12 @@ On Windows the process is ended at once.`,
 			if !all {
 				name = args[0]
 			}
-			return a.runStop(cmd, name, yes)
+			return a.runStop(cmd, name, yes, force)
 		},
 	}
 	cmd.SetFlagErrorFunc(usageFlagError)
 	cmd.Flags().BoolVar(&all, stopAllFlag, false, "stop every forward that is up, in every terminal")
+	cmd.Flags().BoolVar(&force, stopForceFlag, false, "when a deck does not answer, end that whole deck without asking")
 	cmd.Flags().BoolVar(&yes, stopYesFlag, false, "do not ask to confirm (for scripts)")
 	return cmd
 }
@@ -86,7 +91,7 @@ func (a *app) completeForwards(cmd *cobra.Command) []string {
 }
 
 // runStop stops the forwards the name matches, or all of them when the name is empty.
-func (a *app) runStop(cmd *cobra.Command, name string, yes bool) error {
+func (a *app) runStop(cmd *cobra.Command, name string, yes, force bool) error {
 	ctx := cmd.Context()
 	locks := a.forwardSession().Locks
 	records := locks.List(ctx)
@@ -98,11 +103,43 @@ func (a *app) runStop(cmd *cobra.Command, name string, yes bool) error {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "no forward is up")
 		return nil
 	}
-	if !yes && !confirmStop(cmd.InOrStdin(), cmd.ErrOrStderr(), chosen, records) {
+	in := bufio.NewReader(cmd.InOrStdin())
+	if !yes && !confirmStop(in, cmd.ErrOrStderr(), chosen) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "nothing was stopped")
 		return nil
 	}
-	return reportStops(cmd.OutOrStdout(), a.stopForwards(ctx, locks, chosen))
+	results := a.stopForwards(ctx, locks, chosen)
+	ask := !yes && a.terminal()
+	results = a.endUnanswered(ctx, locks, results, func(silent []lock.Record) bool {
+		return force || ask && confirmWholeDeck(in, cmd.ErrOrStderr(), silent, records)
+	})
+	return reportStops(cmd.OutOrStdout(), results)
+}
+
+// endUnanswered offers to end the whole decks that did not answer for their forwards, and ends them when allowed says so.
+func (a *app) endUnanswered(ctx context.Context, locks lock.Store, results []stopper.Result, allowed func([]lock.Record) bool) []stopper.Result {
+	var answered []stopper.Result
+	var silent []lock.Record
+	for _, r := range results {
+		if r.Outcome == stopper.Unanswered {
+			silent = append(silent, r.Record)
+		} else {
+			answered = append(answered, r)
+		}
+	}
+	if len(silent) == 0 {
+		return results
+	}
+	if allowed(silent) {
+		return append(answered, a.newStopper(locks).Stop(ctx, silent)...)
+	}
+	for i := range results {
+		if results[i].Outcome == stopper.Unanswered {
+			results[i].Outcome = stopper.NotStopped
+			results[i].Why += "; pass --force to end that whole deck"
+		}
+	}
+	return results
 }
 
 // stopForwards stops the records. From the menu's prompt the menu ends its own forwards itself, since a deck never
@@ -123,7 +160,7 @@ func (a *app) stopForwards(ctx context.Context, locks lock.Store, chosen []lock.
 	if len(others) == 0 {
 		return done
 	}
-	return append(done, a.newStopper(locks).Stop(ctx, others)...)
+	return append(done, a.newAsker(locks).Ask(ctx, others)...)
 }
 
 // chooseForwards are the records the name means: all of them for an empty name, else those of the entry of that name,
@@ -196,29 +233,60 @@ func recordWords(r lock.Record) string {
 	return strings.Join(words, ", ")
 }
 
-// confirmStop lists what stops, the chosen forwards and the others their decks hold, and reads a yes. A stale record
-// stops nothing, so with only stale records there is nothing to ask.
-func confirmStop(in io.Reader, w io.Writer, chosen, all []lock.Record) bool {
+// confirmStop lists what stops and reads a yes. A stale record stops nothing, so with only stale records there is nothing
+// to ask.
+func confirmStop(in *bufio.Reader, w io.Writer, chosen []lock.Record) bool {
 	live := keepRecords(chosen, func(r lock.Record) bool { return r.State != lock.Stale })
 	if len(live) == 0 {
 		return true
 	}
 	_, _ = fmt.Fprintln(w, "Stop these forwards?")
-	for _, r := range live {
+	writeRecords(w, live)
+	return readYes(in, w)
+}
+
+// confirmWholeDeck says which decks did not answer and what else ends with them, and reads a yes.
+func confirmWholeDeck(in *bufio.Reader, w io.Writer, silent, all []lock.Record) bool {
+	_, _ = fmt.Fprintln(w, "The deck that holds these did not answer:")
+	writeRecords(w, silent)
+	if others := lock.AlsoHeld(all, silent); len(others) > 0 {
+		_, _ = fmt.Fprintln(w, "It also holds these, which stop with it:")
+		writeRecords(w, others)
+	}
+	_, _ = fmt.Fprintln(w, "Stop the whole deck?")
+	return readYes(in, w)
+}
+
+func writeRecords(w io.Writer, records []lock.Record) {
+	for _, r := range records {
 		_, _ = fmt.Fprintln(w, "  "+sanitize.Line(recordWords(r)))
 	}
-	if others := lock.AlsoHeld(all, chosen); len(others) > 0 {
-		_, _ = fmt.Fprintln(w, "The same deck also holds these, which stop with it:")
-		for _, r := range others {
-			_, _ = fmt.Fprintln(w, "  "+sanitize.Line(recordWords(r)))
-		}
-	}
+}
+
+// readYes prompts and reads one line of at most maxConfirm bytes.
+func readYes(in *bufio.Reader, w io.Writer) bool {
 	_, _ = fmt.Fprint(w, "y/N: ")
-	answer, err := bufio.NewReader(io.LimitReader(in, maxConfirm)).ReadString('\n')
+	answer, err := readLine(in, maxConfirm)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false
 	}
 	return isYes(answer)
+}
+
+// readLine reads up to the end of a line or limit bytes, leaving what follows for the next question.
+func readLine(in *bufio.Reader, limit int) (string, error) {
+	var line []byte
+	for len(line) < limit {
+		b, err := in.ReadByte()
+		if err != nil {
+			return string(line), err
+		}
+		line = append(line, b)
+		if b == '\n' {
+			break
+		}
+	}
+	return string(line), nil
 }
 
 func isYes(answer string) bool {
@@ -251,4 +319,11 @@ func reportStops(w io.Writer, results []stopper.Result) error {
 		return fmt.Errorf("%d of %d forwards were not stopped", left, len(results))
 	}
 	return nil
+}
+
+// asker is the stopper that asks, with its own short wait for an answer.
+func asker(locks lock.Store) stopper.Stopper {
+	s := stopper.New(locks)
+	s.Wait = stopper.DefaultAnswer
+	return s
 }

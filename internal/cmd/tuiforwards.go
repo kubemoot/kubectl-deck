@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/kubemoot/kubectl-deck/internal/lock"
+	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/stopper"
 	"github.com/kubemoot/kubectl-deck/internal/tui"
 )
@@ -30,18 +31,49 @@ func (c *controller) StopForward(id string) (string, error) {
 	return "forward stopped", nil
 }
 
-// StopOtherForward stops the forward with the id, which another deck holds, after the person said yes in the panel to the
-// deck with the pid and port.
+// StopOtherForward asks the deck that holds the forward with the id to stop it, after the person said yes in the panel to
+// the deck with the pid and port.
 func (c *controller) StopOtherForward(ctx context.Context, id string, pid, port int) (string, error) {
+	record, err := c.heldAs(ctx, id, pid, port)
+	if err != nil {
+		return "", err
+	}
+	results := c.newAsker(c.s.Locks).Ask(ctx, record)
+	if results[0].Outcome == stopper.Unanswered {
+		return "", fmt.Errorf("%w (pid %d)", tui.ErrNoAnswer, pid)
+	}
+	return stopSummary(results)
+}
+
+// StopOtherDeck ends the deck that holds the forward with the id, which did not answer.
+func (c *controller) StopOtherDeck(ctx context.Context, id string, pid, port int) (string, error) {
+	record, err := c.heldAs(ctx, id, pid, port)
+	if err != nil {
+		return "", err
+	}
+	return stopSummary(c.newStopper(c.s.Locks).Stop(ctx, record))
+}
+
+// heldAs is the record with the id, while the deck with the pid still holds it on the port.
+func (c *controller) heldAs(ctx context.Context, id string, pid, port int) ([]lock.Record, error) {
 	records := c.s.Locks.List(ctx)
 	i := slices.IndexFunc(records, func(r lock.Record) bool { return r.Stem == id })
 	if i < 0 {
-		return "", errors.New("that forward is no longer up")
+		return nil, errors.New("that forward is no longer up")
 	}
 	if records[i].PID != pid || records[i].LocalPort != port {
-		return "", errors.New("another deck holds that forward now, so nothing was stopped; press s again")
+		return nil, errors.New("another deck holds that forward now, so nothing was stopped; press s again")
 	}
-	return stopSummary(c.newStopper(c.s.Locks).Stop(ctx, records[i:i+1]))
+	return records[i : i+1], nil
+}
+
+// StoppedElsewhere says which forwards of this menu another terminal stopped since the last call.
+func (c *controller) StoppedElsewhere() []string {
+	var out []string
+	for _, n := range c.s.TakeStopNotes() {
+		out = append(out, sanitize.Line(n.Words()))
+	}
+	return out
 }
 
 // stopSummary is the panel's one line for the stop of a forward and of what its deck held with it; the first forward left

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -58,8 +59,14 @@ type ForwardLister interface {
 
 // OtherStopper is the part of a controller that can stop a forward another deck holds. The panel asks the person first.
 type OtherStopper interface {
+	// StopOtherForward asks the holder to stop that forward only; ErrNoAnswer says it did not.
 	StopOtherForward(ctx context.Context, id string, pid, port int) (string, error)
+	// StopOtherDeck ends the whole deck that holds the forward, for one that does not answer.
+	StopOtherDeck(ctx context.Context, id string, pid, port int) (string, error)
 }
+
+// ErrNoAnswer says the deck that holds a forward did not act on the request to stop it.
+var ErrNoAnswer = errors.New("the deck that holds it did not answer")
 
 // stopAction stops one forward and says what it did.
 type stopAction func(context.Context) (string, error)
@@ -73,36 +80,45 @@ type forwardsView struct {
 	loading bool
 	// stopping is true from the s that starts a stop until the list that follows it arrives: a second s is ignored.
 	stopping bool
-	// confirm is the forward of another deck whose stop waits for a y, or nil.
+	// confirm is the forward of another deck whose stop waits for a y, or nil; whole says the question is about ending
+	// its deck, which did not answer.
 	confirm *ForwardLine
+	whole   bool
 }
 
 // forwardsMsg delivers a list read in a command, with what to say about the stop that came before it.
 type forwardsMsg struct {
 	list   ForwardList
 	notice string
+	// offer is the forward whose deck did not answer, so the person is asked about ending the deck.
+	offer *ForwardLine
 }
 
 // forwardsCmd reads the list, after running stop when there is one. Reading the records dials each forward's port and
 // stopping waits for the forward to end, so both run in a command and the menu never waits for them.
-func (m Model) forwardsCmd(l ForwardLister, stop stopAction) tea.Cmd {
+func (m Model) forwardsCmd(l ForwardLister, stop stopAction, asked ...ForwardLine) tea.Cmd {
 	ctx := m.ctx
 	return tea.Cmd(safego.Cmd(func() tea.Msg {
-		notice := ""
+		msg := forwardsMsg{}
 		if stop != nil {
-			notice = stopNotice(ctx, stop)
+			var err error
+			msg.notice, err = stopNotice(ctx, stop)
+			if errors.Is(err, ErrNoAnswer) && len(asked) > 0 {
+				msg.offer = &asked[0]
+			}
 		}
-		return forwardsMsg{list: l.LiveForwards(ctx), notice: notice}
+		msg.list = l.LiveForwards(ctx)
+		return msg
 	}, func(error) tea.Msg { return forwardsMsg{notice: errorPrefix + "the forwards could not be read"} }))
 }
 
 // stopNotice stops the forward and says what happened.
-func stopNotice(ctx context.Context, stop stopAction) string {
+func stopNotice(ctx context.Context, stop stopAction) (string, error) {
 	text, err := stop(ctx)
 	if err != nil {
-		return errorPrefix + sanitize.Clean(err.Error())
+		return errorPrefix + sanitize.Clean(err.Error()), err
 	}
-	return sanitize.Clean(text)
+	return sanitize.Clean(text), nil
 }
 
 // openForwards opens the overlay of every live forward and reads the list in a command.
@@ -134,6 +150,9 @@ func (m Model) gotForwards(msg forwardsMsg) Model {
 	v.list, v.loading, v.stopping = msg.list, false, false
 	if msg.notice != "" {
 		v.notice = msg.notice
+	}
+	if msg.offer != nil {
+		v.confirm, v.whole = msg.offer, true
 	}
 	v.cursor = clampTo(v.cursor, len(v.list.Up))
 	m.forwards = &v
@@ -175,7 +194,7 @@ func (m *Model) stopSelected() tea.Cmd {
 	line := v.list.Up[clampTo(v.cursor, len(v.list.Up))]
 	if !line.Stoppable {
 		if _, can := m.ctl.(OtherStopper); can {
-			v.confirm, v.notice = &line, ""
+			v.confirm, v.whole, v.notice = &line, false, ""
 			return nil
 		}
 		v.notice = notHeldHereText(line)
@@ -190,7 +209,7 @@ const stoppingText = "stopping..."
 // answerStop takes the answer to the question: y stops the other deck's forward, any other key cancels.
 func (m *Model) answerStop(k string) tea.Cmd {
 	v := m.forwards
-	line := *v.confirm
+	line, whole := *v.confirm, v.whole
 	v.confirm = nil
 	l, lists := m.ctl.(ForwardLister)
 	other, can := m.ctl.(OtherStopper)
@@ -199,20 +218,29 @@ func (m *Model) answerStop(k string) tea.Cmd {
 		return nil
 	}
 	v.notice, v.stopping = stoppingText, true
+	stop := other.StopOtherForward
+	if whole {
+		stop = other.StopOtherDeck
+	}
 	return m.forwardsCmd(l, func(ctx context.Context) (string, error) {
-		return other.StopOtherForward(ctx, line.ID, line.PID, line.LocalPort)
-	})
+		return stop(ctx, line.ID, line.PID, line.LocalPort)
+	}, line)
 }
 
-// stopQuestion asks before another deck's forward is stopped, and says what stops with it.
+// stopQuestion asks before another deck's forward is stopped.
 func stopQuestion(line ForwardLine) string {
 	holder := "another terminal"
 	if line.ThisTerminal {
 		holder = "another deck in this terminal"
 	}
-	text := fmt.Sprintf("Stop the forward to %s held by %s (pid %d)? y/n", sanitize.Line(line.Target), holder, line.PID)
+	return fmt.Sprintf("Stop the forward to %s held by %s (pid %d)? y/n It stops only this forward.", sanitize.Line(line.Target), holder, line.PID)
+}
+
+// wholeDeckQuestion asks before the deck that did not answer is ended, and says what stops with the forward.
+func wholeDeckQuestion(line ForwardLine) string {
+	text := fmt.Sprintf("The deck with pid %d did not answer. Stop the whole deck? y/n", line.PID)
 	if line.StopsWith > 0 {
-		text += fmt.Sprintf(" Its deck ends, so the other forwards it holds stop too (%d).", line.StopsWith)
+		text += fmt.Sprintf(" The other forwards it holds stop too (%d).", line.StopsWith)
 	}
 	return text
 }
@@ -245,7 +273,11 @@ func (m Model) forwardsPanel() panelSpec {
 		spec.bottom = append(spec.bottom, m.th.message(v.notice).Render(v.notice))
 	}
 	if v.confirm != nil {
-		spec.bottom = append(spec.bottom, m.th.warn.Render(stopQuestion(*v.confirm)))
+		ask := stopQuestion
+		if v.whole {
+			ask = wholeDeckQuestion
+		}
+		spec.bottom = append(spec.bottom, m.th.warn.Render(ask(*v.confirm)))
 	}
 	if len(spec.bottom) > 0 {
 		spec.bottom = append(spec.bottom, "")

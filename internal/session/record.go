@@ -27,3 +27,10 @@ func (r *podRecord) follow(pod string) {
 	// A record that cannot be rewritten keeps the pod it had: the forward is not affected.
 	_ = r.held.Update(r.info)
 }
+
+// current is the record as it was written last.
+func (r *podRecord) current() lock.Info {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.info
+}

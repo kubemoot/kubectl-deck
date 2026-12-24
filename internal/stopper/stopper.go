@@ -1,5 +1,5 @@
-// Package stopper stops a forward that any kubectl deck on this machine holds, by asking that deck to end. It is the one
-// package that signals a process, and it signals only one it has verified: the record's lock is held, the process is
+// Package stopper stops a forward that any kubectl deck on this machine holds: by asking the deck to stop that forward
+// (Ask), or, when it does not answer, by ending the deck (Stop). It is the one package that signals a process, and it signals only one it has verified: the record's lock is held, the process is
 // alive, it runs kubectl-deck, and it listens on the port of a record that names it. The architecture rule signals-only-a-verified-deck
 // is checked against this package.
 package stopper
@@ -44,6 +44,8 @@ type Stopper struct {
 	Self int
 	Wait time.Duration
 	Poll time.Duration
+	// Watch signals changes of the lock folder; nil uses the folder's file events.
+	Watch func(ctx context.Context) (<-chan struct{}, error)
 }
 
 // New is the Stopper of this machine.
@@ -62,6 +64,8 @@ const (
 	Stale
 	// NotStopped means the forward was left as it is, and Why says why.
 	NotStopped
+	// Unanswered means the deck that holds the forward did not act on the request to stop it.
+	Unanswered
 )
 
 // Result is what happened to the forward of one record.

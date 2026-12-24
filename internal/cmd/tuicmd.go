@@ -58,7 +58,7 @@ func (a *app) runMenu(cmd *cobra.Command, _ []string) error {
 	if p, ok := s.Browser.(*printOpener); ok {
 		p.out = nil // the menu owns the screen: the address goes in its status line
 	}
-	err = a.openTUI(ctx, s, m, uiConfig{Getenv: a.getenv, NoBanner: a.noBanner, NoColor: a.noColor, NoMouse: a.noMouse, NoMotion: a.noMotion, Reporter: a.menuReporter(m), Clipboard: a.detectClipboard, ContextFlag: flagChoseContext, Routes: a.routeBook, Public: a.publicInspect, Stopper: a.newStopper, Run: a.runPrompt})
+	err = a.openTUI(ctx, s, m, uiConfig{Getenv: a.getenv, NoBanner: a.noBanner, NoColor: a.noColor, NoMouse: a.noMouse, NoMotion: a.noMotion, Reporter: a.menuReporter(m), Clipboard: a.detectClipboard, ContextFlag: flagChoseContext, Routes: a.routeBook, Public: a.publicInspect, Stopper: a.newStopper, Asker: a.newAsker, Run: a.runPrompt})
 	s.Close() // the forwards end before anything is said about them
 	a.sayTerminated(cmd.ErrOrStderr())
 	return err
@@ -66,7 +66,7 @@ func (a *app) runMenu(cmd *cobra.Command, _ []string) error {
 
 // runTUI runs the Bubble Tea program on the terminal.
 func runTUI(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfig) error {
-	ctl := &controller{s: s, m: m, getenv: ui.Getenv, host: newSettingsHost(s, m), reporter: ui.Reporter, clipboard: ui.Clipboard, contextFlag: ui.ContextFlag, bookFor: ui.Routes, public: ui.Public, newStopper: ui.Stopper, run: ui.Run}
+	ctl := &controller{s: s, m: m, getenv: ui.Getenv, host: newSettingsHost(s, m), reporter: ui.Reporter, clipboard: ui.Clipboard, contextFlag: ui.ContextFlag, bookFor: ui.Routes, public: ui.Public, newStopper: ui.Stopper, newAsker: ui.Asker, run: ui.Run}
 	defer ctl.host.close()
 	defer ctl.stopRoutes()
 	ctl.fetchServerVersion(ctx)
@@ -117,6 +117,8 @@ type controller struct {
 	public portcheck.Inspector
 	// newStopper builds what stops a forward another deck holds.
 	newStopper func(locks lock.Store) stopper.Stopper
+	// newAsker builds what asks another deck to stop one forward.
+	newAsker func(locks lock.Store) stopper.Stopper
 	// run runs a line of the menu's prompt.
 	run func(ctx context.Context, s *session.Session, line string) tui.CommandOutput
 }

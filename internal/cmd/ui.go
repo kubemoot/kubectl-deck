@@ -39,6 +39,8 @@ type uiConfig struct {
 	Public portcheck.Inspector
 	// Stopper builds what stops a forward another deck holds.
 	Stopper func(locks lock.Store) stopper.Stopper
+	// Asker builds what asks another deck to stop one forward.
+	Asker func(locks lock.Store) stopper.Stopper
 	// Run runs a line of the menu's command prompt.
 	Run func(ctx context.Context, s *session.Session, line string) tui.CommandOutput
 }

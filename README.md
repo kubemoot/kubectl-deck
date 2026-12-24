@@ -115,7 +115,7 @@ a certificate that ends soon, a login wall in front. See [how deck finds dashboa
 
 On a narrow terminal, a status line under the list says whether the selected forward's pods are ready, and Space opens a
 panel with its details. `f` lists every forward that is up, and `s` there stops one, in this terminal or, after a
-question, in another.
+question, in another (only that forward stops).
 
 Other commands: `kubectl deck list` (an aligned table, `-o wide` for more, `-o name` for scripts), `kubectl deck open grafana`,
 `kubectl deck open svc/myservice -n foo` (any Service, workload or Pod),
