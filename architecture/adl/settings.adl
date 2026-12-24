@@ -53,3 +53,4 @@ NEVER [shared-settings-run-nothing/reads-layers-elsewhere] a source outside the 
 NEVER [shared-settings-run-nothing/layers-are-written] the Layers field of the settings file type is not tagged json:"-", so a save would write what other people's files gave
 ASSERT [shared-settings-run-nothing/other-types-are-not-judged] a struct of the format file that is not one of the format types declares any field, so format-holds-another-field never judges it
 ASSERT [shared-settings-run-nothing/a-comparison-is-not-an-assignment] a field compared with == or !=, or read, in the apply file is not assigned, so sets-another-field never judges it
+WHEN the shared package has no Go source THEN [shared-settings-run-nothing/no-shared-package] the rule fails this case alone, because a rule about a package that is gone must not pass with nothing to read, and no other case is judged
