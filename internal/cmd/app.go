@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/metadata"
+	"k8s.io/client-go/rest"
 
 	"github.com/kubemoot/kubectl-deck/internal/auth"
 	"github.com/kubemoot/kubectl-deck/internal/browser"
@@ -51,6 +52,13 @@ type app struct {
 	noBrowser    bool
 	// copied remembers the credential deck last put on the clipboard, to clear it on a switch of context.
 	copied copyTracker
+	// need says how much of the command needs the cluster, so whether its server is asked before anything else is.
+	need clusterNeed
+	// down says why the cluster could not be reached, for a command that goes on without it; nil otherwise.
+	down error
+	// progress is where the connecting state shows before there is a menu: standard error when it is a terminal, else
+	// nil.
+	progress io.Writer
 	// terminal says whether standard input and output are both terminals; tests replace it.
 	terminal func() bool
 	page     string
@@ -99,6 +107,9 @@ type app struct {
 func newApp() *app {
 	a := &app{flags: genericclioptions.NewConfigFlags(false), getenv: os.Getenv}
 	a.newSession = a.realSession
+	if isTerminal(os.Stderr) {
+		a.progress = os.Stderr
+	}
 	a.newStopper = stopper.New
 	a.newAsker = asker
 	a.checkWait = checkWait
@@ -158,13 +169,16 @@ func (a *app) realSession(ctx context.Context, errOut io.Writer) (*session.Sessi
 	if err != nil {
 		return nil, err
 	}
-	pin, err := cluster.Pin(ctx, a.flags)
+	pin, err := cluster.Pin(ctx, a.flags, a.startChecks(store)...)
 	if err != nil {
 		return nil, err
 	}
 	conn, err := a.connection(pin, store)
 	if err != nil {
 		return nil, err
+	}
+	if a.down != nil {
+		withoutCluster(conn, a.down)
 	}
 	s := &session.Session{
 		Pin: pin, Store: store, Forwarder: conn.Forwarder, Proxy: conn.Proxy, Discover: conn.Discover, Auth: conn.Auth,
@@ -227,7 +241,11 @@ func (a *app) connectTo(ctx context.Context, store config.Store, name string) (*
 }
 
 // reachable refuses a context whose API server does not answer, and names the server.
-func reachable(ctx context.Context, client kubernetes.Interface, server string) error {
+func reachable(ctx context.Context, cfg *rest.Config, server string) error {
+	client, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
 	if err := cluster.Reach(ctx, client); err != nil {
 		return &serverError{server: server, err: err}
 	}

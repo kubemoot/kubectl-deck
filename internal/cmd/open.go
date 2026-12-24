@@ -145,7 +145,7 @@ func (a *app) completeNames(cmd *cobra.Command) []string {
 
 func (a *app) runOpen(cmd *cobra.Command, name string) error {
 	ctx := cmd.Context()
-	s, err := a.newSession(ctx, cmd.ErrOrStderr())
+	s, err := a.linkSession(ctx, cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
@@ -156,7 +156,7 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 		return err
 	}
 	plan, err := a.openTarget(ctx, cmd, s, m, name)
-	if err != nil {
+	if err = a.downFor(plan, err); err != nil {
 		explainNotReadyObject(ctx, cmd.ErrOrStderr(), s, err)
 		return err
 	}

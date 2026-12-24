@@ -301,9 +301,10 @@ type checkedMsg struct{}
 
 type spinMsg struct{}
 
-const spinEvery = 120 * time.Millisecond
+// SpinEvery is the time between two frames of the spinner.
+const SpinEvery = 120 * time.Millisecond
 
-func spinTick() tea.Cmd { return tea.Tick(spinEvery, func(time.Time) tea.Msg { return spinMsg{} }) }
+func spinTick() tea.Cmd { return tea.Tick(SpinEvery, func(time.Time) tea.Msg { return spinMsg{} }) }
 
 // checkCmd runs the reachability check of the links in a command, so the menu never waits for it. A failed check
 // shows a dot and nothing else.

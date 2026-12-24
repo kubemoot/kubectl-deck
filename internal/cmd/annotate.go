@@ -75,7 +75,7 @@ func (a *app) runAnnotate(cmd *cobra.Command, arg, output string) error {
 		return err
 	}
 	ctx := cmd.Context()
-	s, err := a.newSession(ctx, cmd.ErrOrStderr())
+	s, err := a.clusterSession(ctx, cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}

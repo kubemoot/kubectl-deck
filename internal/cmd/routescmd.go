@@ -64,7 +64,7 @@ Exit status: 0 when the routes were listed (there may be none), 1 for a problem 
 
 func (a *app) runRoutes(cmd *cobra.Command, name, output string) error {
 	ctx := cmd.Context()
-	s, err := a.newSession(ctx, cmd.ErrOrStderr())
+	s, err := a.clusterSession(ctx, cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}

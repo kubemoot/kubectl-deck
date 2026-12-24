@@ -107,7 +107,7 @@ func (t statusTarget) words() string {
 
 func (a *app) runStatus(cmd *cobra.Command, name string, o statusOptions) error {
 	ctx := cmd.Context()
-	s, err := a.newSession(ctx, cmd.ErrOrStderr())
+	s, err := a.clusterSession(ctx, cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
