@@ -297,6 +297,8 @@ type Opened struct {
 	// NotOpened is true when a Gate said not to open the browser; the forward is then held, and Address is where it
 	// answers. URL is empty.
 	NotOpened bool
+	// NoBrowser is true when NotOpened because the menu runs with --no-browser.
+	NoBrowser bool
 	// Address is the address of the forward when NotOpened.
 	Address string
 	// ViaNote says in a plain sentence that the page is served through the service proxy and why, when it is by

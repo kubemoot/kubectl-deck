@@ -198,7 +198,7 @@ func (a *app) hideUnopened(res *session.Opened) {
 	switch {
 	case !a.noBrowser:
 	case a.menu != nil && res.URL != "":
-		res.NotOpened, res.Address, res.URL = true, res.URL, ""
+		res.NotOpened, res.NoBrowser, res.Address, res.URL = true, true, res.URL, ""
 	default:
 		res.URL = ""
 	}
@@ -301,8 +301,11 @@ func reportOpen(w interface{ Write([]byte) (int, error) }, res session.Opened) {
 // addressLines say what the look found and where the page is; an empty line says nothing.
 func addressLines(res session.Opened) []string {
 	lines := []string{res.Probe}
-	if res.NotOpened {
-		lines = append(lines, "not opened; the forward answers at "+res.Address)
+	switch {
+	case res.NoBrowser:
+		lines = append(lines, "not opened (the menu runs with --no-browser): the page is at "+res.Address+proxiedWords(res, ", "))
+	case res.NotOpened:
+		lines = append(lines, "not opened; the forward answers at "+res.Address+proxiedWords(res, ", "))
 	}
 	words := proxiedWords(res, "")
 	switch {

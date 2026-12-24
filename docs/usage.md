@@ -504,7 +504,8 @@ Every task has a way from the command line and a way in the menu. The menu's `:`
 
 The prompt runs only `open`, `routes`, `status`, `annotate` and `stop`. It keeps the menu's context, kubeconfig and
 settings, so global flags other than `-n` are refused (`stop` also takes `--context` to choose among forwards). A
-forward that `:open` starts stays in the menu. A command entry runs with Enter, not from the prompt. There is no terminal
+forward that `:open` starts stays in the menu. `:open` opens the browser as Enter does and prints what the command line prints,
+`through the service proxy` included; when the menu itself runs with `--no-browser`, it prints the page's address. A command entry runs with Enter, not from the prompt. There is no terminal
 to answer a question, so `:stop` needs `--yes`, and `--pick` prints the pods and asks for `--pod`. Esc closes the panel
 and ends a command still running.
 
