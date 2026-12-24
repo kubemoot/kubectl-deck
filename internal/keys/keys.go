@@ -80,7 +80,7 @@ var Table = []Group{
 		{Context, "Context", "switch to another kubeconfig context for this run: the pages and entries follow it, the forwards of the old one keep running, and the kubeconfig is not changed", Context, false, Context},
 		{Forwards, "Forwards", "list every forward that is up in any terminal, in a panel over the menu; s stops one (for one another terminal holds it asks first), esc closes it", Forwards, false, Forwards},
 		{Replica, "Pod", "choose the pod the selected forward goes to, from the pods of its Service or workload; this run only, on the same local port, and a forward another terminal holds is not changed", Replica, false, Replica},
-		{Command, "Command", "type a command as after kubectl deck: open, routes, status, annotate or stop; its output shows in a panel; up and down walk the history of this run, esc cancels", Command, false, Command},
+		{Command, "Command", "type a command as after kubectl deck: open, routes, status, annotate or stop; its output shows in a panel; ctrl+u clears the line, ctrl+w deletes the previous word, home and end move the cursor, and typing another of these commands replaces the filled line; up and down walk the history of this run, esc cancels", Command, false, Command},
 		{Annotate, "Annotate", "show the annotations of the selected entry's Service, as kubectl deck annotate prints them", Annotate, false, Annotate},
 		{Settings, "Settings", "open the settings page in your browser", Settings, true, Settings},
 		{Refresh, "Check", "check the links again", Refresh, false, Refresh},

@@ -17,7 +17,18 @@ const (
 	maxCommand   = 256
 	runningLine  = "running... esc stops it"
 	noPromptText = "this menu has no command prompt"
+	promptEdits  = "ctrl+u clears, ctrl+w deletes a word, home/end move"
+	promptSwap   = "; type another of them to replace the line"
 )
+
+// The keys that edit the prompt's line.
+const (
+	keyClearLine  = "ctrl+u"
+	keyDeleteWord = "ctrl+w"
+)
+
+// PromptCommands are the subcommands the prompt runs.
+var PromptCommands = []string{"open", "routes", "status", "annotate", "stop"}
 
 // Words the panels share.
 const (
@@ -39,10 +50,64 @@ type CommandRunner interface {
 	AnnotateLine(i int) (string, error)
 }
 
-// promptView is the line being typed; at is the place in the history, len(history) when typing a new line.
+// promptView is the line being typed; at is the place in the history, len(history) when typing a new line. back is how
+// many runes follow the cursor, and filled the text the line was opened with, until it is replaced.
 type promptView struct {
-	text string
-	at   int
+	text   string
+	at     int
+	back   int
+	filled string
+}
+
+// split cuts the line at the cursor.
+func (v promptView) split() (before, after []rune) {
+	r := []rune(v.text)
+	i := len(r) - min(v.back, len(r))
+	return r[:i:i], r[i:]
+}
+
+// insert puts typed text at the cursor, when the line stays short enough.
+func (v promptView) insert(text string) promptView {
+	before, after := v.split()
+	if len(before)+len(after)+len([]rune(text)) <= maxCommand {
+		v.text = string(before) + text + string(after)
+	}
+	return v.replaceFilled(false)
+}
+
+// replaceFilled drops the filled line when what was typed after it starts another command: the command word followed by
+// a space, or on enter the word alone.
+func (v promptView) replaceFilled(entered bool) promptView {
+	typed, ok := strings.CutPrefix(v.text, v.filled)
+	if v.filled == "" || !ok {
+		return v
+	}
+	word, _, spaced := strings.Cut(typed, " ")
+	if (spaced || entered) && slices.Contains(PromptCommands, word) {
+		v.text, v.filled = typed, ""
+	}
+	return v
+}
+
+// edit applies a key that deletes or moves; other keys change nothing.
+func (v promptView) edit(k string) promptView {
+	before, after := v.split()
+	switch k {
+	case keyBackspace:
+		if len(before) > 0 {
+			v.text = string(before[:len(before)-1]) + string(after)
+		}
+	case keyDeleteWord:
+		kept := strings.TrimRight(string(before), " ")
+		v.text = kept[:strings.LastIndex(kept, " ")+1] + string(after)
+	case keyClearLine:
+		v.text, v.back = "", 0
+	case keyHome:
+		v.back = len([]rune(v.text))
+	case keyEnd:
+		v.back = 0
+	}
+	return v
 }
 
 // outputView is the panel of a command's output.
@@ -70,6 +135,7 @@ func (m Model) openPrompt() (tea.Model, tea.Cmd) {
 	m.prompt = &promptView{at: len(m.history)}
 	if i := m.current(); i >= 0 {
 		m.prompt.text = openLine(m.rows[i].Name)
+		m.prompt.filled = m.prompt.text
 	}
 	return m, nil
 }
@@ -158,14 +224,10 @@ func (m Model) promptKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.submitPrompt()
 	case keyUp, keyDown:
 		v = m.historyStep(v, k)
-	case keyBackspace:
-		if r := []rune(v.text); len(r) > 0 {
-			v.text = string(r[:len(r)-1])
-		}
+	case keyBackspace, keyDeleteWord, keyClearLine, keyHome, keyEnd:
+		v = v.edit(k)
 	default:
-		if text := sanitize.Clean(msg.Key().Text); len([]rune(v.text))+len([]rune(text)) <= maxCommand {
-			v.text += text
-		}
+		v = v.insert(sanitize.Clean(msg.Key().Text))
 	}
 	m.prompt = &v
 	return m, nil
@@ -178,7 +240,7 @@ func (m Model) historyStep(v promptView, k string) promptView {
 		step = -1
 	}
 	v.at = max(0, min(v.at+step, len(m.history)))
-	v.text = ""
+	v.text, v.back, v.filled = "", 0, ""
 	if v.at < len(m.history) {
 		v.text = m.history[v.at]
 	}
@@ -186,7 +248,7 @@ func (m Model) historyStep(v promptView, k string) promptView {
 }
 
 func (m Model) submitPrompt() (tea.Model, tea.Cmd) {
-	line := strings.TrimSpace(m.prompt.text)
+	line := strings.TrimSpace(m.prompt.replaceFilled(true).text)
 	m.prompt = nil
 	r, ok := m.ctl.(CommandRunner)
 	if line == "" || !ok {
@@ -225,9 +287,11 @@ func (m Model) commandEnded(msg tea.Msg) Model {
 }
 
 func (m Model) promptPanel() panelSpec {
+	before, after := m.prompt.split()
+	hint := strings.Join(PromptCommands, ", ") + promptSwap
 	return panelSpec{
 		title:  promptTitle,
-		top:    []string{"", promptLead + m.prompt.text + "_", "", m.th.dim.Render("open, routes, status, annotate, stop")},
+		top:    []string{"", promptLead + string(before) + "_" + string(after), "", m.th.dim.Render(hint), m.th.dim.Render(promptEdits)},
 		bottom: []string{m.keyLine(keyPair{"enter", "Run"}, keyPair{"↑↓", "History"}, keyPair{"esc", wordCancel})},
 	}
 }
