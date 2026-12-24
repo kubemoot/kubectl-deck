@@ -75,7 +75,7 @@ and list only files whose authors you trust with the look of your menu.
 An address must be `https`. deck sends a `GET` with no cookie, login or kubeconfig credential, follows only `https`
 redirects, reads at most 1 MiB and gives up after 5 seconds. The server learns your machine's network address and when
 you run deck. The last good answer is kept, with its `ETag`, in `$XDG_CACHE_HOME/kubectl-deck` (default
-`~/.cache/kubectl-deck`) with mode `0600`, and is used, with a note, when the fetch fails. An address that carries a
+`~/.cache/kubectl-deck`) with mode `0600`, and is used, with a note, when the fetch fails or answers something that is not a shared file. An address that carries a
 token in its path or query is stored in your settings file and shown in notes, so do not use one.
 
 ## Protections

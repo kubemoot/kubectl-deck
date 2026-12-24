@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/pflag"
+	"k8s.io/client-go/kubernetes/fake"
+
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
@@ -155,5 +158,44 @@ func TestALookAtAPortLeavesAForwardThatWasUp(t *testing.T) {
 	h.app.lookAtPort(context.Background(), s, grafana, "http")
 	if s.RunningForwards() != 1 {
 		t.Fatal("the look stopped a forward that was up")
+	}
+}
+
+func TestTheMenusNamespaceCarriesIntoThePrompt(t *testing.T) {
+	h := newHarness(t, sample()...)
+	s := menuSession(t, h)
+	s.Namespaces = []string{"mon"}
+	s.Current().Client = fake.NewSimpleClientset()
+	for line, want := range map[string]string{
+		"annotate svc/grafana":          "mon",
+		"annotate svc/grafana -n other": "other",
+	} {
+		got := h.app.runPrompt(context.Background(), s, line)
+		if text := got.Failed + strings.Join(got.Lines, "\n"); !strings.Contains(text, want) {
+			t.Errorf("%s: %q", line, text)
+		}
+	}
+}
+
+func TestStatusAndOpenReadANameTheSameWay(t *testing.T) {
+	slashed := entry.Entry{Name: "svc/x", Kind: entry.KindURL, URL: "https://x.example", Source: entry.SourceFile, Cluster: fakeIdentity}
+	h := newHarness(t, append(sample(), slashed)...)
+	s := menuSession(t, h)
+	m, err := s.Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := h.app.menuApp(s)
+	a.addFlags(pflag.NewFlagSet("t", pflag.ContinueOnError))
+	got, err := a.resolveName(s, m, "svc/x")
+	if err != nil || got.object {
+		t.Fatalf("the exact entry name wins: %+v %v", got, err)
+	}
+	if _, err := a.statusTargetOf(context.Background(), s, "svc/x"); err == nil || !strings.Contains(err.Error(), "not a forward") {
+		t.Fatalf("%v", err)
+	}
+	target, err := a.statusTargetOf(context.Background(), s, "svc/other")
+	if err != nil || target.source.Target != "svc/other" {
+		t.Fatalf("%+v %v", target, err)
 	}
 }

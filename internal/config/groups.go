@@ -85,9 +85,9 @@ func (f *File) GroupNames(es []entry.Entry) []string {
 	for _, g := range f.Groups {
 		out = append(out, g.Name)
 	}
-	for _, g := range f.sharedGroups() {
-		if indexFold(out, g.Name) < 0 {
-			out = append(out, g.Name)
+	for _, name := range f.order().groups {
+		if indexFold(out, name) < 0 {
+			out = append(out, name)
 		}
 	}
 	var extra []string
@@ -114,12 +114,13 @@ func (f *File) Arrange(es []entry.Entry) {
 	for i, g := range f.GroupNames(es) {
 		rank[strings.ToLower(g)] = i
 	}
+	theirs := f.order()
 	sort.SliceStable(es, func(i, j int) bool {
 		a, b := es[i], es[j]
 		if ga, gb := rank[strings.ToLower(GroupOf(a))], rank[strings.ToLower(GroupOf(b))]; ga != gb {
 			return ga < gb
 		}
-		if oa, ob := f.entryRank(a), f.entryRank(b); oa != ob {
+		if oa, ob := f.entryRank(a, theirs), f.entryRank(b, theirs); oa != ob {
 			return oa < ob
 		}
 		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
@@ -127,13 +128,13 @@ func (f *File) Arrange(es []entry.Entry) {
 }
 
 // entryRank is the position of an entry in the list of its group, or after every listed one.
-func (f *File) entryRank(e entry.Entry) int {
+func (f *File) entryRank(e entry.Entry, theirs sharedOrder) int {
 	if g, ok := f.FindGroup(GroupOf(e)); ok {
 		if i := slices.IndexFunc(g.Entries, e.Called); i >= 0 {
 			return i
 		}
 	}
-	return f.sharedRank(e)
+	return theirs.rank(e)
 }
 
 // SetGroup puts an entry in a group: a file entry sets its own group, a discovered entry gets an override. The entry

@@ -62,6 +62,10 @@ func (a *app) runPrompt(ctx context.Context, s *session.Session, line string) tu
 	root := newRoot(b, Streams{In: strings.NewReader(""), Out: &out, Err: &out})
 	// registering the global flags set their defaults, so the menu's own choices go in after it
 	b.noBrowser, b.insecure, b.settingsFlag = a.noBrowser, a.insecure, a.settingsFlag
+	// the namespace the menu was started for, unless the line names one
+	if len(s.Namespaces) > 0 {
+		*b.flags.Namespace = s.Namespaces[0]
+	}
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error { return menuFlags(cmd) }
 	root.SetArgs(args)
 	err = root.ExecuteContext(ctx)

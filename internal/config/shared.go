@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/shared"
 )
 
@@ -35,20 +36,64 @@ func (s Store) loadShared(f *File, base string) {
 // SharedValue is one field a shared file sets on an entry.
 type SharedValue struct{ Field, Value, Source string }
 
+// maxApplyNotes is how many names and tags left out are named.
+const maxApplyNotes = 20
+
 // renaming collects the new names the shared files give, refusing one that another entry has.
 type renaming struct {
-	// owner maps a name in lower case to the discovered name of the entry that has it; a person's entry has none.
+	// owner maps a name, as compared, to the discovered name of the entry that has it; "" when no shared file may
+	// give it to any entry.
 	owner map[string]string
 	names map[string]string
-	notes []string
+	notes leftOut
+}
+
+// leftOut are the notes on what of the shared files is not applied, up to maxApplyNotes of them.
+type leftOut struct {
+	lines []string
+	more  bool
+}
+
+func (l *leftOut) add(format string, args ...any) {
+	if len(l.lines) == maxApplyNotes {
+		l.more = true
+		return
+	}
+	l.lines = append(l.lines, fmt.Sprintf(format, args...))
+}
+
+func (l *leftOut) list() []string {
+	if l.more {
+		return append(l.lines, "more was left out of the shared files than is listed")
+	}
+	return l.lines
+}
+
+// compared is the form two names are compared in: as the screen shows them, without regard to case.
+func compared(name string) string { return strings.ToLower(sanitize.Line(name)) }
+
+// reserve marks a name as had by the entry; a name two entries have belongs to neither.
+func (r *renaming) reserve(name, by string) {
+	if name == "" {
+		return
+	}
+	key := compared(name)
+	if had, taken := r.owner[key]; taken && had != by {
+		by = ""
+	}
+	r.owner[key] = by
 }
 
 func (r *renaming) claim(o shared.Override, source string) {
-	lower := strings.ToLower(o.Rename)
-	if by, taken := r.owner[lower]; taken && by != o.Name {
-		r.notes = append(r.notes, fmt.Sprintf("shared %s: the name %q for %q is ignored: an entry has that name", source, o.Rename, o.Name))
+	if sanitize.Line(o.Rename) != o.Rename {
+		r.notes.add("shared %s: the new name for %q is ignored: it holds characters or spaces that do not show", source, o.Name)
 		return
 	}
-	r.owner[lower] = o.Name
+	key := compared(o.Rename)
+	if by, taken := r.owner[key]; taken && by != o.Name {
+		r.notes.add("shared %s: the name %q for %q is ignored: an entry has that name", source, o.Rename, o.Name)
+		return
+	}
+	r.owner[key] = o.Name
 	r.names[o.Name] = o.Rename
 }

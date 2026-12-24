@@ -234,7 +234,10 @@ and by `settings validate`, which exits with an error.
 The files apply in the order listed, a later one over an earlier one, and your own settings file over all of them: its
 `overrides` win field by field, and the order in its `groups` comes first. To show an entry a shared file hides, press
 Unhide on the settings page, or set `"hide": false` in your override. A shared file changes discovered entries only,
-not the entries in your file, and a new name that another entry has is ignored. The settings page shows what the shared
+not the entries in your file. A new name is ignored when another entry has it, as its name or as the plain name before
+its namespace was added, when your own settings give it to another entry, or when it holds characters or spaces that do
+not show. A field that holds `null` is the same as one left out. One file gives at most 1000 overrides, 100 groups and
+1000 names in a group. The settings page shows what the shared
 files set on an entry, with the file it comes from, and never edits them. Moving an entry up or down in a group writes
 that group's whole order to your file, which then wins over the shared order.
 
@@ -242,7 +245,5 @@ A file fetched by address is read once in each run of deck. See [Security](secur
 sends and keeps.
 
 ## Upgrade notes
-
-The text UI binds `A` to show the annotations of the selected entry, so `A` is reserved: a settings file whose entry or override has `key` `A` is refused with a message that names it. Change that `key` to a free letter or digit, or remove it.
 
 The text UI binds `p` to open the selected entry through its port-forward, so `p` is reserved and an entry or override whose `key` is `p` is refused. deck names the key and what it does and never rewrites the file for you: `kubectl deck settings validate` shows the message. Change that `key` to a free letter or digit, or remove it, and the file loads again.

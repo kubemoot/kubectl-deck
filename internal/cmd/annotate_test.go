@@ -295,7 +295,7 @@ func TestBuildResourceSaysWhetherTheServiceIsListed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		plan, _, err := h.app.buildResource(context.Background(), io.Discard, s, m, resource.Ref{Kind: resource.Service, Name: "web"})
+		plan, err := h.app.buildResource(context.Background(), io.Discard, s, m, resource.Ref{Kind: resource.Service, Name: "web"})
 		if err != nil || plan.listed != c.want {
 			t.Errorf("%s: listed=%v err=%v", c.name, plan.listed, err)
 		}

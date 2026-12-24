@@ -24,39 +24,49 @@ func (a *app) namespaceFor(pin *cluster.Pinned) string {
 	return namespaceOf(*a.flags.Namespace, pin.Namespace)
 }
 
-// resourceEntry builds the plan for a kind/name argument. found is false when the argument is not one: it has no slash,
-// --favorite is set, an entry has exactly this name (entry names may hold a slash, and the entry wins), or the prefix is
-// no kind and an entry matches it in some other way.
-func (a *app) resourceEntry(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, name string) (openPlan, bool, error) {
-	ref, ok, err := a.resourceRef(s, m, name)
-	if err != nil || !ok {
-		return openPlan{}, false, err
-	}
-	return a.buildResource(ctx, errOut, s, m, ref)
+// resolved is what a name on the command line means: an entry of the menu, or an object of the cluster.
+type resolved struct {
+	ref    resource.Ref
+	object bool
+	entry  entry.Entry
 }
+
+// resolveName is the one reading of a name for open and status: an entry with exactly that name, else a kind/name, else
+// the entry the plain-name rules find. A name no entry has is a noEntryError.
+func (a *app) resolveName(s *session.Session, m *session.Menu, name string) (resolved, error) {
+	ref, ok, err := a.resourceRef(s, m, name)
+	if err != nil || ok {
+		return resolved{ref: ref, object: ok}, err
+	}
+	e, err := a.entryToOpen(s, m, name)
+	return resolved{entry: e}, err
+}
+
+// triesService says whether a name no entry has is read as the Service of that name.
+func triesService(name string) bool { return name != "" && !strings.Contains(name, "/") }
 
 // buildResource is the one path for every kind: the kind/name argument and the plain-name fallback both come here. A
 // Service deck already lists opens as its entry; anything else is read from the cluster.
-func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, ref resource.Ref) (openPlan, bool, error) {
+func (a *app) buildResource(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, ref resource.Ref) (openPlan, error) {
 	pin := s.Current()
 	ns := a.namespaceFor(pin)
 	if ref.Kind == resource.Service {
 		if listed, ok := listedService(m.Entries, ns, ref.Name); ok {
 			a.noteListed(errOut, ref, listed)
-			return openPlan{e: listed, listed: true}, true, nil
+			return openPlan{e: listed, listed: true}, nil
 		}
 	}
 	built, err := resource.Build(ctx, pin.Client, resource.Request{Ref: ref, Namespace: ns, Port: a.resPort, Path: a.resPath, Identity: pin.Identity, Pod: a.pod, Pick: a.pick})
 	if err != nil {
-		return openPlan{}, false, withElsewhere(ctx, pin.Client, err)
+		return openPlan{}, withElsewhere(ctx, pin.Client, err)
 	}
 	if built.Note != "" {
 		_, _ = fmt.Fprintln(errOut, built.Note)
 	}
 	if len(built.Choices) > 0 {
-		return openPlan{e: built.Entry, choices: &built}, true, nil
+		return openPlan{e: built.Entry, choices: &built}, nil
 	}
-	return openPlan{e: built.Entry, declared: built.Declared, gate: a.probeGate(built.Declared, built.Entry), stopOnLost: forward.IsPodTarget(built.Entry.Target)}, true, nil
+	return openPlan{e: built.Entry, declared: built.Declared, gate: a.probeGate(built.Declared, built.Entry), stopOnLost: forward.IsPodTarget(built.Entry.Target)}, nil
 }
 
 // resourceRef reads the argument as a resource reference. ok is false when it is an entry's name or not a reference.
@@ -125,11 +135,11 @@ func (a *app) fallbackToService(ctx context.Context, cmd *cobra.Command, s *sess
 	if a.page != "" {
 		return openPlan{}, fmt.Errorf("%w; --page limits the name to that page's entries, so no Service is tried", noEntry)
 	}
-	if name == "" || strings.Contains(name, "/") || s.Current().Client == nil {
+	if !triesService(name) || s.Current().Client == nil {
 		return openPlan{}, noEntry
 	}
 	ref := resource.Ref{Kind: resource.Service, Name: name}
-	plan, _, err := a.buildResource(ctx, cmd.ErrOrStderr(), s, m, ref)
+	plan, err := a.buildResource(ctx, cmd.ErrOrStderr(), s, m, ref)
 	var missing resource.NotFoundError
 	if errors.As(err, &missing) {
 		var elsewhere elsewhereError

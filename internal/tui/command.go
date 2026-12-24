@@ -69,9 +69,18 @@ func (m Model) openPrompt() (tea.Model, tea.Cmd) {
 	}
 	m.prompt = &promptView{at: len(m.history)}
 	if i := m.current(); i >= 0 {
-		m.prompt.text = "open " + quoteArg(m.rows[i].Name) + " "
+		m.prompt.text = openLine(m.rows[i].Name)
 	}
 	return m, nil
+}
+
+// openLine is the line that opens the entry, ready for flags; a name that starts with a dash goes after --, so it is
+// not read as one.
+func openLine(name string) string {
+	if strings.HasPrefix(name, "-") {
+		return "open -- " + quoteArg(name) + " "
+	}
+	return "open " + quoteArg(name) + " "
 }
 
 // quoteArg writes a name as one argument of the prompt.

@@ -649,12 +649,13 @@ func offerCopies(v *view, names []string, known map[string]bool, at int) {
 // offerHide gives each discovered entry in the list its two buttons: Duplicate, which makes an editable copy in the
 // settings file, and Hide (Unhide when it is hidden). A discovered entry does not move and is not deleted.
 func (s *Server) offerHide(v *view, f *config.File, names []string, known map[string]bool) {
+	merged := f.Merge(s.discovered(), s.viewed())
 	for i := range v.Items {
 		if !known[names[i]] {
 			continue
 		}
 		word := "Hide"
-		if s.hiddenNow(f, names[i]) {
+		if s.hiddenNow(f, merged, names[i]) {
 			word = "Unhide"
 		}
 		v.Items[i].Acts = &itemActs{Noun: nounEntry, Label: names[i], DupHref: dupHref(names[i]), NoMove: true, NoDelete: true,
@@ -676,12 +677,12 @@ func (s *Server) offerStars(v *view, f *config.File, names []string, known map[s
 	}
 }
 
-// hiddenNow says whether the discovered entry is hidden, by the person's override or else by a shared file.
-func (s *Server) hiddenNow(f *config.File, name string) bool {
+// hiddenNow says whether the discovered entry is hidden, by the person's override or else by a shared file. merged is
+// the menu the file and the cluster give.
+func (s *Server) hiddenNow(f *config.File, merged []entry.Entry, name string) bool {
 	if o, ok := s.overrideIn(f, name); ok && o.Hide != nil {
 		return *o.Hide
 	}
-	merged := f.Merge(s.discovered(), s.viewed())
 	i := slices.IndexFunc(merged, func(e entry.Entry) bool { return e.Key == name })
 	return i >= 0 && merged[i].Hide
 }

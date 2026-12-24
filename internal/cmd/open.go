@@ -241,11 +241,7 @@ func (a *app) openTarget(ctx context.Context, cmd *cobra.Command, s *session.Ses
 
 // targetPlan is the plan for the entry or resource the argument names, before a chosen pod is applied.
 func (a *app) targetPlan(ctx context.Context, cmd *cobra.Command, s *session.Session, m *session.Menu, name string) (openPlan, error) {
-	plan, found, err := a.resourceEntry(ctx, cmd.ErrOrStderr(), s, m, name)
-	if err != nil || found {
-		return plan, err
-	}
-	e, err := a.entryToOpen(s, m, name)
+	got, err := a.resolveName(s, m, name)
 	var none noEntryError
 	if errors.As(err, &none) {
 		return a.fallbackToService(ctx, cmd, s, m, name, err)
@@ -253,6 +249,10 @@ func (a *app) targetPlan(ctx context.Context, cmd *cobra.Command, s *session.Ses
 	if err != nil {
 		return openPlan{}, err
 	}
+	if got.object {
+		return a.buildResource(ctx, cmd.ErrOrStderr(), s, m, got.ref)
+	}
+	e := got.entry
 	if a.resPort != "" || a.resPath != "" {
 		return openPlan{}, errors.New("--port and --path apply only to a kind/name argument such as svc/grafana")
 	}

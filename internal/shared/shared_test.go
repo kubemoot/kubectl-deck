@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -146,6 +147,64 @@ func TestACacheThatCannotBeWrittenIsSaid(t *testing.T) {
 	s, transport := server(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(teamFile)) })
 	got := (&Loader{Cache: fullCache{mapCache{}}, Transport: transport}).Load(context.Background(), s.URL, "")
 	if len(got.File.Overrides) != 1 || !strings.Contains(joined(got), "disk full") {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestNullIsUnset(t *testing.T) {
+	file, ignored, err := Parse([]byte(`{"overrides":[{"name":"a","hide":null,"group":null,"tags":null,"url":null}],"groups":null}`))
+	if err != nil || len(ignored) != 0 || file.Overrides[0].Hide != nil {
+		t.Fatalf("%+v %q %v", file, ignored, err)
+	}
+}
+
+// many writes n items of a JSON list.
+func many(n int, item func(i int) string) string {
+	items := make([]string, n)
+	for i := range items {
+		items[i] = item(i)
+	}
+	return "[" + strings.Join(items, ",") + "]"
+}
+
+func TestALargeFileIsCapped(t *testing.T) {
+	overrides := many(maxOverrides+5, func(i int) string { return `{"name":"a` + strconv.Itoa(i) + `"}` })
+	groups := many(maxGroups+5, func(i int) string { return `{"name":"g` + strconv.Itoa(i) + `"}` })
+	file, ignored, err := Parse([]byte(`{"overrides":` + overrides + `,"groups":` + groups + `}`))
+	if err != nil || len(file.Overrides) != maxOverrides || len(file.Groups) != maxGroups || len(ignored) != 2 {
+		t.Fatalf("%d %d %q %v", len(file.Overrides), len(file.Groups), ignored, err)
+	}
+}
+
+func TestManyRefusedFieldsGiveShortAndFewNotes(t *testing.T) {
+	long := strings.Repeat("k", 500)
+	fields := many(5000, func(i int) string {
+		return `{"name":"a","` + long + strconv.Itoa(i) + `":1,"f` + strconv.Itoa(i) + `":1}`
+	})
+	_, ignored, err := Parse([]byte(`{"overrides":` + fields[:strings.LastIndex(fields[:MaxBytes/2], "},")+1] + `]}`))
+	if err != nil || len(ignored) > maxNotes+2 {
+		t.Fatalf("%d %v", len(ignored), err)
+	}
+	for _, note := range ignored {
+		if len(note) > 3*maxKey {
+			t.Fatalf("a long note: %d", len(note))
+		}
+	}
+}
+
+func TestTagsAndGroupEntriesAreCapped(t *testing.T) {
+	tags := many(maxTagWords+1, func(i int) string { return `"t` + strconv.Itoa(i) + `"` })
+	file, _, _ := Parse([]byte(`{"overrides":[{"name":"a","tags":` + tags + `}],"groups":[{"name":"g","entries":` + many(maxGroupEntries+1, func(int) string { return `"e"` }) + `}]}`))
+	if len(file.Overrides[0].Tags) != maxTagWords || len(file.Groups[0].Entries) != maxGroupEntries {
+		t.Fatal("tags and entries are not capped")
+	}
+}
+
+func TestAnAnswerThatIsNoSharedFileUsesTheCache(t *testing.T) {
+	s, transport := server(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>sign in</html>")) })
+	cache := mapCache{s.URL: {Body: []byte(teamFile)}}
+	got := (&Loader{Cache: cache, Transport: transport}).Load(context.Background(), s.URL, "")
+	if len(got.File.Overrides) != 1 || !strings.Contains(joined(got), "using the copy") || string(cache[s.URL].Body) != teamFile {
 		t.Fatalf("%+v", got)
 	}
 }

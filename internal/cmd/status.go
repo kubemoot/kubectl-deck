@@ -97,7 +97,6 @@ func (o statusOptions) check(timeoutGiven bool) error {
 type statusTarget struct {
 	source podstate.Source
 	ref    entry.Ref
-	named  bool
 }
 
 func (t statusTarget) words() string {
@@ -129,34 +128,44 @@ func (a *app) runStatus(cmd *cobra.Command, name string, o statusOptions) error 
 	return err
 }
 
-// statusTargetOf reads the argument: a kind/name, else an entry of the menu, else the Service of that name.
+// statusTargetOf reads the argument as open does; a name no entry has is the Service of that name.
 func (a *app) statusTargetOf(ctx context.Context, s *session.Session, name string) (statusTarget, error) {
-	namespace := a.namespaceFor(s.Current())
-	if ref, err := entry.ParseRef(name); err == nil {
-		return statusTarget{source: podstate.Source{Namespace: namespace, Target: name}, ref: ref}, nil
-	}
 	m, err := s.Load(ctx)
 	if err != nil {
 		return statusTarget{}, err
 	}
-	e, err := find(m.Entries, name, *a.flags.Namespace)
+	namespace := a.namespaceFor(s.Current())
+	got, err := a.resolveName(s, m, name)
 	var none noEntryError
 	switch {
-	case errors.As(err, &none):
+	case errors.As(err, &none) && triesService(name):
 		return serviceTarget(namespace, name)
+	case errors.As(err, &none):
+		return statusTarget{}, notFoundError{fmt.Sprintf("no entry called %q", sanitize.Line(name))}
 	case err != nil:
 		return statusTarget{}, err
+	case got.object:
+		return objectTarget(m, namespace, got.ref)
 	}
-	return entryTarget(e)
+	return entryTarget(got.entry)
+}
+
+// objectTarget is the target of a kind/name; a Service the menu lists is read as its entry, as open opens it.
+func objectTarget(m *session.Menu, namespace string, ref entry.Ref) (statusTarget, error) {
+	if ref.Kind == entry.ResService {
+		if listed, ok := listedService(m.Entries, namespace, ref.Name); ok {
+			return entryTarget(listed)
+		}
+	}
+	return statusTarget{source: podstate.Source{Namespace: namespace, Target: ref.String()}, ref: ref}, nil
 }
 
 func serviceTarget(namespace, name string) (statusTarget, error) {
-	target := "svc/" + name
-	ref, err := entry.ParseRef(target)
+	ref, err := entry.ParseRef("svc/" + name)
 	if err != nil {
 		return statusTarget{}, notFoundError{fmt.Sprintf("no entry or Service called %q", sanitize.Line(name))}
 	}
-	return statusTarget{source: podstate.Source{Namespace: namespace, Target: target}, ref: ref}, nil
+	return statusTarget{source: podstate.Source{Namespace: namespace, Target: ref.String()}, ref: ref}, nil
 }
 
 func entryTarget(e entry.Entry) (statusTarget, error) {
@@ -168,7 +177,7 @@ func entryTarget(e entry.Entry) (statusTarget, error) {
 	}
 	// a label selector is no kind/name, so the ref stays empty and nothing is looked up before the pods are read
 	ref, _ := entry.ParseRef(e.Target)
-	return statusTarget{source: session.PodSource(e), ref: ref, named: true}, nil
+	return statusTarget{source: session.PodSource(e), ref: ref}, nil
 }
 
 // findTarget looks the object up, so a missing one is told apart from one that is not ready, and takes a Service's first

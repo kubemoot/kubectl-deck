@@ -435,13 +435,14 @@ func (f *File) applyOverrides(discovered []entry.Entry, context string) []entry.
 		}
 	}
 	renames, _ := f.sharedRenames(discovered)
+	theirs := f.sharedByName()
 	var out []entry.Entry
 	for _, d := range discovered {
 		if fileNames[d.Name] || (d.Source == entry.SourceCatalog && fileTargets[serviceOf(d)]) {
 			continue
 		}
 		d.Key = d.Name
-		d = f.applyShared(d, renames)
+		d = applyShared(d, theirs[d.Key], renames)
 		if o, ok := byKey[d.Key]; ok {
 			d = applyOverride(d, o)
 		}
