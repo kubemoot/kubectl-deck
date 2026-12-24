@@ -107,10 +107,15 @@ func headRefused(code int) bool { return code == 405 || code == 501 }
 
 // spinGlyph is the spinner's frame now, or its still picture when nothing may move.
 func (m Model) spinGlyph() string {
-	if m.opts.NoMotion {
+	return SpinFrame(m.frame, m.opts.NoMotion)
+}
+
+// SpinFrame is the spinner's picture for the frame, or its still picture when nothing may move.
+func SpinFrame(frame int, still bool) string {
+	if still {
 		return dotStarting
 	}
-	return spinFrames[m.frame%len(spinFrames)]
+	return spinFrames[frame%len(spinFrames)]
 }
 
 // needSpin reports whether a switch of context is in progress or any row on screen is starting, so the spinner has a

@@ -23,7 +23,12 @@ func (s switching) words() string {
 	if s.cancelled {
 		return "cancelling the switch to " + s.name
 	}
-	return "connecting to " + s.name + " (Esc cancels)"
+	return ConnectingWords(s.name, "Esc cancels")
+}
+
+// ConnectingWords says which context deck is connecting to and how to give up.
+func ConnectingWords(name, giveUp string) string {
+	return "connecting to " + name + " (" + giveUp + ")"
 }
 
 // startSwitch runs the switch in a command, so the menu never waits for the cluster, and answers the message to show.

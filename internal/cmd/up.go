@@ -98,7 +98,7 @@ func (a *app) checkUp(names, tags []string, output string) ([]string, error) {
 
 func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON bool) error {
 	ctx := cmd.Context()
-	s, err := a.newSession(ctx, cmd.ErrOrStderr())
+	s, err := a.clusterSession(ctx, cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}

@@ -62,8 +62,9 @@ type ContextInfo struct {
 	Name, Cluster, User, Namespace string
 }
 
-// Check looks at the server of a connection before anything else is asked of it; its error ends the pin.
-type Check func(ctx context.Context, client kubernetes.Interface, server string) error
+// Check looks at the server of a connection before anything else is asked of it; its error ends the pin. It may change
+// how every client of the pin connects.
+type Check func(ctx context.Context, cfg *rest.Config, server string) error
 
 // Pin resolves the context from the flags and the environment once and connects. The checks run before the cluster is
 // read.
@@ -91,14 +92,14 @@ func Pin(ctx context.Context, flags *genericclioptions.ConfigFlags, checks ...Ch
 		return nil, fmt.Errorf("connecting with context %s: %w", name, err)
 	}
 	ns := namespaceOf(flags, raw.Contexts[name])
+	for _, check := range checks {
+		if err := check(ctx, cfg, normalizeServer(cfg.Host)); err != nil {
+			return nil, err
+		}
+	}
 	client, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
-	}
-	for _, check := range checks {
-		if err := check(ctx, client, normalizeServer(cfg.Host)); err != nil {
-			return nil, err
-		}
 	}
 	p := PinWith(ctx, name, ns, cfg, client)
 	p.User = raw.Contexts[name].AuthInfo

@@ -15,6 +15,11 @@ Where the entries come from is on its own page: [How deck finds dashboards](disc
 `kubectl deck` with no command opens the text UI. The header shows the context and cluster deck pinned when it
 started. Under it is the menu, one line per entry: name, group, kind, where it goes, and its state.
 
+Before the menu, deck asks the context's API server once, and shows `connecting to <context>` while it does. When the
+server cannot be reached, the menu starts at once with the entries of your settings file and two notes such as
+`docker-desktop: cannot reach https://127.0.0.1:6443` and `reason: connection refused`. Links and commands work; a forward fails with
+the same reason. Nothing of the cluster is listed until you start deck again.
+
 | Key | Action |
 |-----|--------|
 | up, down, `j`, `k` | move |

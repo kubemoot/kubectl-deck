@@ -46,7 +46,7 @@ func (a *app) runMenu(cmd *cobra.Command, _ []string) error {
 	ctx := cmd.Context()
 	// Read before the session is built: pinning the cluster writes the resolved context into the flag's variable.
 	flagChoseContext := *a.flags.Context != ""
-	s, err := a.newSession(ctx, cmd.ErrOrStderr())
+	s, err := a.linkSession(ctx, cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
@@ -812,7 +812,7 @@ func switchFailure(name, from string, err error) error {
 	var se *serverError
 	named := errors.As(err, &se) && se.server != ""
 	if named && kind == kubeerr.Unreachable {
-		return fmt.Errorf("%s: cannot reach %s: %s; still on %s", sanitize.Line(name), sanitize.Line(se.server), kubeerr.Cause(err), sanitize.Line(from))
+		return errors.New(cannotReach(name, se) + "; still on " + sanitize.Line(from))
 	}
 	text := "Could not switch to " + sanitize.Line(name) + ": " + sanitize.Line(words) + "."
 	if advice := kubeerr.Advice(kind); advice != "" {

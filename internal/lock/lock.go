@@ -194,6 +194,15 @@ func (h *Held) Release() {
 	_ = os.Remove(h.infoPath)
 	_ = os.Remove(strings.TrimSuffix(h.infoPath, infoExt) + requestExt)
 	_ = h.lock.Unlock()
+	announce(h.lockPath)
+}
+
+// announce changes the folder once a lock has been given back, by touching the lock file. Removing the record wakes a
+// watcher while the lock is still held, and unlocking raises no file event, so a watcher that looked then would see the
+// forward as held and wait for a change that never comes. A touch that fails is left to the watcher's interval.
+func announce(lockPath string) {
+	now := time.Now()
+	_ = os.Chtimes(lockPath, now, now)
 }
 
 // Inspect reports whether another deck runs the forward. When the record's lock is not held, the

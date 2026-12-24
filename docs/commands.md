@@ -414,10 +414,16 @@ its own namespace; when it names none, `routes` says so. See [exit codes](#exit-
 
 ## Exit codes
 
+The menu, `up`, `status`, `routes`, `open` and `annotate` ask the cluster's API server once before anything else,
+showing `connecting to <context>` when standard error is a terminal. When it cannot be reached, `up`, `status`, `routes`
+and `annotate`, and `open` of anything that is not a link or a command of your settings file, end with status 1 and one
+line, such as `docker-desktop: cannot reach https://127.0.0.1:6443: connection refused`. The menu starts with the entries
+of your settings file and notes that give the server and the reason. `list` and `settings` work from the settings file.
+
 | Code | `routes` | `status` | `up` | `stop` |
 |------|----------|----------|------|--------|
 | 0 | the routes were listed, none included | a pod is ready | stopped by Ctrl-C or SIGTERM | every chosen forward stopped, `--all` with nothing up, or you answered no |
-| 1 | a problem with what was found: not a Service, no Service backend, an ambiguous name, a failed read | no pod is ready, or the same problems | a forward failed to start, or one held by another deck could not be taken over | no forward of the name is up, the name is ambiguous, or a forward was not stopped |
+| 1 | the cluster cannot be reached, or a problem with what was found: not a Service, no Service backend, an ambiguous name, a failed read | the cluster cannot be reached, no pod is ready, or the same problems | the cluster cannot be reached, a forward failed to start, or one held by another deck could not be taken over | no forward of the name is up, the name is ambiguous, or a forward was not stopped |
 | 2 | usage error | usage error | usage error | usage error, or no terminal and no `--yes` |
 | 3 | the entry or Service is not found | the entry or object is not found | a name or the tags match nothing | not used |
 
