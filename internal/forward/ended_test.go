@@ -47,6 +47,7 @@ func TestTheReportOfAnEndedForwardNeverOverwritesTheNextOne(t *testing.T) {
 	r.mu.Unlock()
 	be.kill <- &hookedError{hook: func() { wakeAndAwaitTheNext(r, first) }}
 	<-first
+	discardUpdates(r)
 	r.reconcile()
 	st := waitFor(t, r, "the next forward up", func(s Status) bool { return s.State == Up })
 	if st.Denied || r.Status() != st || len(be.Calls()) != 2 {
@@ -56,6 +57,7 @@ func TestTheReportOfAnEndedForwardNeverOverwritesTheNextOne(t *testing.T) {
 
 // wakeAndAwaitTheNext reconciles, as a watch wake would, and when that started another forward waits until it is up.
 func wakeAndAwaitTheNext(r *run, ended chan struct{}) {
+	discardUpdates(r)
 	r.reconcile()
 	r.mu.Lock()
 	started := r.fwdDone != ended
@@ -67,6 +69,14 @@ func wakeAndAwaitTheNext(r *run, ended chan struct{}) {
 		if s.State == Up {
 			return
 		}
+	}
+}
+
+// discardUpdates drops the states already published, so the next one waited for is a new one and not an earlier
+// forward's Up.
+func discardUpdates(r *run) {
+	for len(r.updates) > 0 {
+		<-r.updates
 	}
 }
 
