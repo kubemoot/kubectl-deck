@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
 
@@ -44,7 +45,10 @@ func (s *Session) watchStops() {
 		if err != nil {
 			changes = ticks(ctx, stopRecheck)
 		}
+		done := make(chan struct{})
+		s.stopDone = done
 		safego.Go(func() {
+			defer close(done)
 			for range changes {
 				s.ServeStops()
 			}
@@ -74,20 +78,34 @@ func ticks(ctx context.Context, every time.Duration) <-chan struct{} {
 }
 
 // ServeStops stops each forward of this deck that a request names by its record, this process and its port. A request
-// for this process that names no record is removed; every other request is left alone.
+// for this process that names no record is removed, and so is one whose nonce was obeyed before; every other request is
+// left alone.
 func (s *Session) ServeStops() {
+	s.serving.Lock()
+	defer s.serving.Unlock()
 	for _, r := range s.Locks.Requests() {
-		if r.PID != os.Getpid() {
-			continue
+		if r.PID == os.Getpid() {
+			s.serve(r)
 		}
-		st := s.takeForRequest(r.Stem, r.Port)
-		if st == nil {
-			s.dropStray(r.Stem)
-			continue
-		}
-		stopStarted(st) // releasing the record removes the request too
-		s.Notify()
 	}
+}
+
+func (s *Session) serve(r lock.Request) {
+	if r.Nonce == "" || s.used[r.Nonce] {
+		s.Locks.DropRequest(r.Stem)
+		return
+	}
+	st := s.takeForRequest(r.Stem, r.Port)
+	if st == nil {
+		s.dropStray(r.Stem)
+		return
+	}
+	if s.used == nil {
+		s.used = map[string]bool{}
+	}
+	s.used[r.Nonce] = true
+	stopStarted(st) // releasing the record removes the request too
+	s.Notify()
 }
 
 // takeForRequest removes the forward of the stem from those this deck runs, when its record has the port, and notes it.

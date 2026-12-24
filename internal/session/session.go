@@ -85,6 +85,10 @@ type Session struct {
 	// stopWatch ends the watch for stop requests, which runs while this deck has held a forward; stopNotes are the
 	// forwards other terminals stopped, not yet told.
 	stopWatch context.CancelFunc
+	stopDone  <-chan struct{}
+	// serving is held while requests are served; used are the nonces of those obeyed, each good once.
+	serving   sync.Mutex
+	used      map[string]bool
 	stopNotes []StopNote
 	changes   chan struct{}
 }
@@ -201,6 +205,8 @@ type Menu struct {
 	Entries []entry.Entry
 	// Discovered is what the cluster gave, kept so a change to the file re-merges without asking the cluster again.
 	Discovered []entry.Entry
+	// Incomplete says Discovered may lack entries, so nothing is said about names no entry has.
+	Incomplete bool
 	// Notes say why the menu may be shorter than expected, or what to be careful about.
 	Notes []string
 	// SettingsNotes say what of the shared files and overrides is not applied; they are apart from Notes so each view
@@ -216,7 +222,10 @@ type Menu struct {
 // the shared files give that is not applied, in the context.
 func (m *Menu) setNotes(context string) {
 	m.Notes = append(append([]string(nil), m.found...), pages.Warnings(m.File, groupsOf(m.Entries))...)
-	m.SettingsNotes = append(m.File.SharedNotes(m.Discovered), m.File.UnmatchedNotes(m.Discovered, context)...)
+	m.SettingsNotes = m.File.SharedNotes(m.Discovered)
+	if !m.Incomplete {
+		m.SettingsNotes = append(m.SettingsNotes, m.File.UnmatchedNotes(m.Discovered, context)...)
+	}
 }
 
 // Load discovers the cluster's entries and merges them with the settings file.
@@ -240,7 +249,7 @@ func (s *Session) load(ctx context.Context, c Connection, namespaces []string) (
 		return nil, err
 	}
 	res := c.Discover(ctx, discovery.Request{Namespaces: scope(file, c.Pin.Namespace, namespaces), Catalog: file.CatalogEnabled()})
-	m := &Menu{Entries: config.Visible(file.Merge(res.Entries, c.Pin.Context)), Discovered: res.Entries, File: file, found: res.Notes}
+	m := &Menu{Entries: config.Visible(file.Merge(res.Entries, c.Pin.Context)), Discovered: res.Entries, File: file, found: res.Notes, Incomplete: res.Incomplete || len(namespaces) > 0}
 	if c.Pin.IdentityNote != "" {
 		m.found = append(m.found, c.Pin.IdentityNote)
 	}
@@ -549,11 +558,19 @@ func stopStarted(st *started) {
 	st.held.Release()
 }
 
+// formerName is the name the entry had before it was renamed, or "".
+func formerName(e entry.Entry) string {
+	if e.Key == e.Name {
+		return ""
+	}
+	return e.Key
+}
+
 // record is what the lock file says about the forward of the entry: whose it is, for the list of live forwards.
 func (s *Session) record(c Connection, e entry.Entry) lock.Info {
 	return lock.Info{
 		RemotePort: string(e.RemotePort), Namespace: e.Namespace, Target: e.Target, Started: time.Now(), LocalPort: e.LocalPort,
-		Entry: e.Name, Context: c.Pin.Context, Terminal: s.Terminal, As: e.As,
+		Entry: e.Name, Base: e.Base, Former: formerName(e), Context: c.Pin.Context, Terminal: s.Terminal, As: e.As,
 	}
 }
 
@@ -735,11 +752,16 @@ func (s *Session) Close() {
 	s.mu.Lock()
 	all := s.running
 	s.running = nil
-	if s.stopWatch != nil {
-		s.stopWatch()
-		s.stopWatch = nil
-	}
+	cancel, done := s.stopWatch, s.stopDone
+	s.stopWatch = nil
 	s.mu.Unlock()
+	// A request being served ends first, so no record or request is left once Close returns.
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+	s.serving.Lock()
+	defer s.serving.Unlock()
 	for _, st := range all {
 		stopStarted(st)
 	}

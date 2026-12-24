@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -48,5 +49,35 @@ func TestUpAndOpenSayTheirForwardWasStoppedElsewhereAndEnd(t *testing.T) {
 		if strings.Contains(h.errOut.String(), "Grafana: forward") {
 			t.Errorf("%s: a state was said for the stopped forward: %q", name, h.errOut)
 		}
+	}
+}
+
+func TestStopFindsAForwardByTheNameItHadBeforeARename(t *testing.T) {
+	for name, want := range map[string]string{"prometheus": `"Prometheus" is now "Metrics"`, "Metrics": "", "Loki": ""} {
+		r := newStopRig(t)
+		r.listen(t)
+		r.forward(t, lock.Info{PID: 11, LocalPort: 24001, Target: "svc/p", Entry: "Metrics", Former: "Prometheus"})
+		r.forward(t, lock.Info{PID: 11, LocalPort: 24002, Target: "svc/l", Entry: "Loki (mon)", Base: "Loki"})
+		if err := r.stop(t, "", name, "--yes"); err != nil || r.left() != 1 || !strings.Contains(r.errOut.String(), want) {
+			t.Errorf("%s: %v %q", name, err, r.errOut)
+		}
+	}
+}
+
+func TestACancelledStopReturnsAtOnceAndEndsNoDeck(t *testing.T) {
+	r := newStopRig(t)
+	r.three(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	r.app.newAsker = func(locks lock.Store) stopper.Stopper {
+		return stopper.Stopper{Locks: locks, Wait: time.Hour, Poll: time.Millisecond, Watch: func(context.Context) (<-chan struct{}, error) {
+			time.AfterFunc(20*time.Millisecond, cancel)
+			return nil, nil
+		}}
+	}
+	root := newRoot(r.app, Streams{In: strings.NewReader(""), Out: r.out, Err: r.errOut})
+	root.SetArgs([]string{"stop", "--all", "--yes", "--force"})
+	err := root.ExecuteContext(ctx)
+	if !errors.Is(err, context.Canceled) || len(r.signalled) != 0 || r.left() != 3 || len(r.locks.Requests()) != 0 {
+		t.Fatalf("%v %v", err, r.signalled)
 	}
 }

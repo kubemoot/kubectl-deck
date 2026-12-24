@@ -71,6 +71,10 @@ type Info struct {
 	Entry    string `json:"entry,omitempty"`
 	Context  string `json:"context,omitempty"`
 	Terminal string `json:"terminal,omitempty"`
+	// Base and Former are the other names of the entry, so stop finds it by them with no call to the cluster: the plain
+	// name before a clash added its namespace, and the name before a rename.
+	Base   string `json:"base,omitempty"`
+	Former string `json:"former,omitempty"`
 	// Via is "proxy" when the forward is a page served through the Kubernetes API's service proxy, so another terminal
 	// opens it as plain HTTP; empty for a port-forward.
 	Via string `json:"via,omitempty"`
@@ -279,7 +283,7 @@ var (
 
 // cleaned removes control characters from the text fields and cuts each to maxFieldRunes.
 func cleaned(in Info) Info {
-	for _, f := range []*string{&in.RemotePort, &in.Namespace, &in.Target, &in.Entry, &in.Context, &in.Terminal, &in.Via, &in.As, &in.Pod} {
+	for _, f := range []*string{&in.RemotePort, &in.Namespace, &in.Target, &in.Entry, &in.Base, &in.Former, &in.Context, &in.Terminal, &in.Via, &in.As, &in.Pod} {
 		*f = capRunes(sanitize.Line(*f))
 	}
 	return in
@@ -310,7 +314,7 @@ func writeFileAtomic(path string, data []byte) error {
 		_ = os.Remove(name)
 		return err
 	}
-	if err := os.Rename(name, path); err != nil {
+	if err := renameRetrying(func() error { return os.Rename(name, path) }, sharingViolation, renameWait); err != nil {
 		_ = os.Remove(name)
 		return err
 	}

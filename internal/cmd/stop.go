@@ -99,6 +99,7 @@ func (a *app) runStop(cmd *cobra.Command, name string, yes, force bool) error {
 	if err != nil {
 		return err
 	}
+	sayNewName(cmd.ErrOrStderr(), name, chosen)
 	if len(chosen) == 0 {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "no forward is up")
 		return nil
@@ -109,9 +110,12 @@ func (a *app) runStop(cmd *cobra.Command, name string, yes, force bool) error {
 		return nil
 	}
 	results := a.stopForwards(ctx, locks, chosen)
+	if err := ctx.Err(); err != nil {
+		return err // cancelled while waiting: no deck is ended, --force or not
+	}
 	ask := !yes && a.terminal()
 	results = a.endUnanswered(ctx, locks, results, func(silent []lock.Record) bool {
-		return force || ask && confirmWholeDeck(in, cmd.ErrOrStderr(), silent, records)
+		return (force || ask && confirmWholeDeck(in, cmd.ErrOrStderr(), silent, records)) && ctx.Err() == nil
 	})
 	return reportStops(cmd.OutOrStdout(), results)
 }
@@ -140,6 +144,15 @@ func (a *app) endUnanswered(ctx context.Context, locks lock.Store, results []sto
 		}
 	}
 	return results
+}
+
+// sayNewName notes that the name asked for is one the entry had before it was renamed.
+func sayNewName(w io.Writer, name string, chosen []lock.Record) {
+	if name == "" || len(chosen) == 0 {
+		return
+	}
+	r := chosen[0]
+	sayRenamed(w, name, entry.Entry{Name: r.Entry, Base: r.Base, Key: r.Former})
 }
 
 // stopForwards stops the records. From the menu's prompt the menu ends its own forwards itself, since a deck never
@@ -172,10 +185,9 @@ func chooseForwards(records []lock.Record, name, namespace, contextName string) 
 	if name == "" {
 		return within, nil
 	}
-	found := keepRecords(within, func(r lock.Record) bool { return r.Entry == name })
-	if len(found) == 0 {
-		found = keepRecords(within, func(r lock.Record) bool { return strings.EqualFold(r.Entry, name) })
-	}
+	found := entry.ByName(within, name, func(r lock.Record) entry.Names {
+		return entry.Names{Name: r.Entry, Base: r.Base, Former: r.Former}
+	})
 	if ref, err := entry.ParseRef(name); len(found) == 0 && err == nil {
 		found = keepRecords(within, func(r lock.Record) bool { return targets(r, ref) })
 	}

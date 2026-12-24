@@ -420,11 +420,9 @@ func find(entries []entry.Entry, name, namespace string) (entry.Entry, error) {
 			return e, nil
 		}
 	}
-	matches := firstMatching(entries,
-		func(e entry.Entry) bool { return strings.EqualFold(e.Name, name) },
-		func(e entry.Entry) bool { return e.Base != "" && strings.EqualFold(e.Base, name) },
-		func(e entry.Entry) bool { return e.Key != "" && strings.EqualFold(e.Key, name) },
-	)
+	matches := entry.ByName(entries, name, func(e entry.Entry) entry.Names {
+		return entry.Names{Name: e.Name, Base: e.Base, Former: e.Key}
+	})
 	if namespace != "" && len(matches) > 1 {
 		matches = matching(matches, func(e entry.Entry) bool { return e.Namespace == namespace })
 	}
@@ -446,16 +444,6 @@ type noEntryError struct{ name string }
 
 func (e noEntryError) Error() string {
 	return fmt.Sprintf("no entry called %q; run kubectl deck list", e.name)
-}
-
-// firstMatching are the entries the first rule that keeps any of them keeps.
-func firstMatching(entries []entry.Entry, rules ...func(entry.Entry) bool) []entry.Entry {
-	for _, keep := range rules {
-		if found := matching(entries, keep); len(found) > 0 {
-			return found
-		}
-	}
-	return nil
 }
 
 func matching(entries []entry.Entry, keep func(entry.Entry) bool) []entry.Entry {

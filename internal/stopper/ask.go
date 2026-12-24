@@ -2,6 +2,7 @@ package stopper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -81,7 +82,7 @@ func (s Stopper) awaitAnswers(ctx context.Context, changes <-chan struct{}, wait
 		}
 		select {
 		case <-ctx.Done():
-			s.withdraw(waiting, out)
+			s.withdraw(ctx, waiting, out)
 			return
 		case _, open := <-changes:
 			if !open {
@@ -123,9 +124,15 @@ func (s Stopper) holds(r lock.Record, now map[string]lock.Record) bool {
 	return !recorded || n.PID == r.PID // no record yet: it is being removed, or a new holder has not written it
 }
 
-func (s Stopper) withdraw(at []int, out []Result) {
+// withdraw takes the requests back: unanswered when the deadline passed, left alone when the person cancelled.
+func (s Stopper) withdraw(ctx context.Context, at []int, out []Result) {
+	cancelled := errors.Is(ctx.Err(), context.Canceled)
 	for _, i := range at {
 		s.Locks.DropRequest(out[i].Record.Stem)
+		if cancelled {
+			out[i].Outcome, out[i].Why = NotStopped, "the wait was cancelled"
+			continue
+		}
 		out[i].Outcome = Unanswered
 		out[i].Why = fmt.Sprintf("pid %d did not answer the request to stop it (an older or a hung deck)", out[i].Record.PID)
 	}
