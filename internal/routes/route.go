@@ -31,8 +31,7 @@ const (
 	StateNoAnswer = "no answer"
 	StateNoPage   = "answers, not as a web page"
 	StateNoURL    = "no address yet"
-	// StateSkipped is a route found and not looked at: the settings let deck send a request only to the person's own
-	// links and loopback, and the host of a route is named by the cluster.
+	// StateSkipped is a route found and not looked at, because the link-check settings do not allow a request to it.
 	StateSkipped = "not checked (checkLinks)"
 )
 

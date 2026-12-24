@@ -32,6 +32,10 @@ const (
 	SourceOverridden = "override"
 )
 
+// SourceRoute marks the link deck builds from a public route that route discovery found on the current cluster, so the
+// link check can tell it from an address a catalog or an annotation named. It is never the source of a listed entry.
+const SourceRoute = "route"
+
 // The credential sources.
 const (
 	CredNone    = "none"

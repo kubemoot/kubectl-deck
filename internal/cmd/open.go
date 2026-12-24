@@ -65,8 +65,8 @@ context's namespace, else default; --page limits the name to that page's entries
 For a Service, listed or named, deck first looks for its public routes: the HTTPRoutes and Ingresses that send traffic to
 it (annotated or not), its LoadBalancer address and the Istio VirtualServices that route to it. The first that answers as a
 web page opens in place of the port-forward, and deck says so. --forward opens the port-forward instead. --port and --path
-name a port of the Service and a path on it, so with either deck opens the forward. With checkLinks set to off in the
-settings no route is looked at.`,
+name a port of the Service and a path on it, so with either deck opens the forward. A route found on the current cluster
+is checked under the default checkLinks; with checkLinks set to off in the settings no route is looked at.`,
 		Example: `  kubectl deck open grafana
   kubectl deck open "Argo CD" --context staging
   kubectl deck open proxmox

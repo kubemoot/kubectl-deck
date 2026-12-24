@@ -114,7 +114,7 @@ func routeNote(w io.Writer, f routes.Found) {
 			continue
 		}
 		if r.Skipped {
-			_, _ = fmt.Fprintf(w, "public route %s found, not checked: deck sends a request to a route from the cluster only with checkLinks \"all\"\n", sanitize.Line(r.URL))
+			_, _ = fmt.Fprintf(w, "public route %s found, not checked: checkLinks does not allow a request to it\n", sanitize.Line(r.URL))
 		} else {
 			_, _ = fmt.Fprintf(w, "public route %s did not answer as a web page (%s)\n", sanitize.Line(r.URL), sanitize.Line(r.State()))
 		}

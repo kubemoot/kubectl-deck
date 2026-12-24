@@ -116,7 +116,7 @@
 <p class="note">With this off, deck lists only what the cluster's annotations and this file give. Applies at once.</p>
 <label for="checkLinks">Check links for the dot</label>
 <select id="checkLinks" name="checkLinks">
-<option value="own"{{if eq .CheckLinks "own"}} selected{{end}}>Only my own entries and loopback addresses</option>
+<option value="own"{{if eq .CheckLinks "own"}} selected{{end}}>My own entries, loopback addresses and this cluster's routes</option>
 <option value="all"{{if eq .CheckLinks "all"}} selected{{end}}>Every link, including those from annotations and the catalog</option>
 <option value="off"{{if eq .CheckLinks "off"}} selected{{end}}>None</option>
 </select>
