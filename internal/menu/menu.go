@@ -28,6 +28,10 @@ type Row struct {
 	Disabled    string `json:"disabled,omitempty"`
 	Refused     string `json:"refused,omitempty"`
 	Source      string `json:"source,omitempty"`
+	// Object is the Kubernetes object a discovered entry came from; it is not part of the command output.
+	Object string `json:"-"`
+	// Shared says which shared settings file set what on the entry, one line each; it is not part of the command output.
+	Shared []string `json:"-"`
 	// Context is the kube context the entry names; empty when it names none.
 	Context string `json:"context,omitempty"`
 	// ShowIn lists the contexts the entry is listed in; empty means every context.
@@ -78,7 +82,7 @@ type Row struct {
 }
 
 // SourceDetail is where the entry came from in a person's words, with the object an annotation sits on.
-func (r Row) SourceDetail() string { return entry.SourceDetail(r.Source, r.Name) }
+func (r Row) SourceDetail() string { return entry.SourceDetail(r.Source, r.Object) }
 
 // NewRow builds the row of an entry; st is the state of its forward, or the zero value.
 func NewRow(e entry.Entry, st forward.Status) Row {
@@ -92,6 +96,7 @@ func NewRow(e entry.Entry, st forward.Status) Row {
 		Disabled:    sanitize.Line(e.Disabled),
 		Refused:     sanitize.Line(e.Refused),
 		Source:      sanitize.Line(e.Source),
+		Object:      sanitize.Line(e.Object),
 		Context:     sanitize.Line(e.Context),
 		ShowIn:      cleanNames(e.ShowIn),
 		Hidden:      e.Hide,

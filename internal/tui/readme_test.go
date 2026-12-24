@@ -14,7 +14,7 @@ import (
 func sampleRows() []menu.Row {
 	return []menu.Row{
 		{Name: "Grafana", Group: "Observability", Kind: "forward", Target: "monitoring/svc/grafana", RemotePort: "service", LocalPort: 3000,
-			Opens: "grafana.localhost:3000/", Login: "admin, password from monitoring/grafana", Source: "service", Status: "up",
+			Opens: "grafana.localhost:3000/", Login: "admin, password from monitoring/grafana", Source: "service", Object: "grafana", Status: "up",
 			Description: "Dashboards and alerts", Openable: true},
 		{Name: "Prometheus", Group: "Observability", Kind: "forward", Target: "monitoring/svc/prometheus", RemotePort: "http",
 			Opens: "localhost/", Source: "catalog", Description: "Metrics and queries", Openable: true},

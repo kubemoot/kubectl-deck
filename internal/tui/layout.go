@@ -503,7 +503,20 @@ func (m Model) detailFields(r menu.Row) []field {
 		field{"last", joinNonEmpty(r.Reason, r.Disabled, r.Refused), ""},
 		field{"check", checkText(r.Check), ""},
 	)
+	fields = append(fields, sharedFields(r)...)
 	return append(fields, routeFields(r)...)
+}
+
+// sharedFields say which shared file set what, one to a line.
+func sharedFields(r menu.Row) []field {
+	out := make([]field, len(r.Shared))
+	for i, line := range r.Shared {
+		out[i] = field{"", line, ""}
+	}
+	if len(out) > 0 {
+		out[0].label = "shared"
+	}
+	return out
 }
 
 // opensFields is the address the entry opens. With a public route that answers, Enter opens the route and the forward is

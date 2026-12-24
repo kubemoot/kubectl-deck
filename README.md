@@ -59,7 +59,7 @@ Observability                                                │ Grafana
   ○ Alertmanager                 forward                     │ ports   local 3000, remote service
 Platform                                                     │ opens   grafana.localhost:3000/
   ○ Argo CD                      url                         │ login   admin, password from monitoring/grafana
-  ○ Headlamp                     forward                     │ from    annotation on Service Grafana
+  ○ Headlamp                     forward                     │ from    annotation on Service grafana
                                                              │ state   ● answering
 ```
 <!-- END sample -->

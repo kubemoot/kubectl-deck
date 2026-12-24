@@ -221,6 +221,7 @@ func (c *controller) Rows() []menu.Row {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	overlayElsewhere(rows, cur.Entries, c.elsewhere)
+	addShared(rows, cur, c.s.Current().Context)
 	for i, e := range cur.Entries {
 		if code, ok := c.checks[e.Name]; ok && i < len(rows) {
 			rows[i].Check = code
@@ -228,6 +229,18 @@ func (c *controller) Rows() []menu.Row {
 	}
 	addRoutes(rows, cur.Entries, c.book)
 	return rows
+}
+
+// addShared puts on each row what the shared settings files set on its entry.
+func addShared(rows []menu.Row, m *session.Menu, context string) {
+	if m.File == nil {
+		return
+	}
+	for i, e := range m.Entries {
+		for _, v := range m.File.SharedOn(e, context) {
+			rows[i].Shared = append(rows[i].Shared, sanitize.Line(fmt.Sprintf("%s %q from %s", v.Field, sanitize.Line(v.Value), v.Source)))
+		}
+	}
 }
 
 func (c *controller) Changes() <-chan struct{} { return c.s.Changes() }
