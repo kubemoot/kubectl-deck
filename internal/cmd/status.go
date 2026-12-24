@@ -110,7 +110,7 @@ func (a *app) runStatus(cmd *cobra.Command, name string, o statusOptions) error 
 		return err
 	}
 	defer a.release(s)
-	target, err := a.statusTargetOf(ctx, s, name)
+	target, err := a.statusTargetOf(ctx, cmd.ErrOrStderr(), s, name)
 	if err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func (a *app) runStatus(cmd *cobra.Command, name string, o statusOptions) error 
 }
 
 // statusTargetOf reads the argument as open does; a name no entry has is the Service of that name.
-func (a *app) statusTargetOf(ctx context.Context, s *session.Session, name string) (statusTarget, error) {
+func (a *app) statusTargetOf(ctx context.Context, errOut io.Writer, s *session.Session, name string) (statusTarget, error) {
 	m, err := s.Load(ctx)
 	if err != nil {
 		return statusTarget{}, err
@@ -147,6 +147,7 @@ func (a *app) statusTargetOf(ctx context.Context, s *session.Session, name strin
 	case got.object:
 		return objectTarget(m, namespace, got.ref)
 	}
+	sayRenamed(errOut, name, got.entry)
 	return entryTarget(got.entry)
 }
 

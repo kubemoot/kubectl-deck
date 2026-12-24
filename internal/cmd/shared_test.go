@@ -17,7 +17,7 @@ func sharedSettings(t *testing.T, team string) *harness {
 			t.Fatal(err)
 		}
 	}
-	h.app.settingsFlag = mine
+	h.app.settingsFlag, h.cfg = mine, mine
 	return h
 }
 

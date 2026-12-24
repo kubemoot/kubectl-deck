@@ -253,6 +253,7 @@ func (a *app) targetPlan(ctx context.Context, cmd *cobra.Command, s *session.Ses
 		return a.buildResource(ctx, cmd.ErrOrStderr(), s, m, got.ref)
 	}
 	e := got.entry
+	sayRenamed(cmd.ErrOrStderr(), name, e)
 	if a.resPort != "" || a.resPath != "" {
 		return openPlan{}, errors.New("--port and --path apply only to a kind/name argument such as svc/grafana")
 	}
@@ -388,8 +389,23 @@ func statusLine(st forward.Status) string {
 	return line
 }
 
+// sayRenamed notes that the name asked for is one the entry had before a settings file or a shared file renamed it.
+func sayRenamed(w io.Writer, name string, e entry.Entry) {
+	if e.Key == "" || e.Name == e.Key || strings.EqualFold(name, e.Name) {
+		return
+	}
+	former := e.Key
+	switch {
+	case strings.EqualFold(name, e.Base):
+		former = e.Base
+	case !strings.EqualFold(name, e.Key):
+		return
+	}
+	_, _ = fmt.Fprintf(w, "note: %q is now %q\n", sanitize.Line(former), sanitize.Line(e.Name))
+}
+
 // find returns the entry called name: an exact match, else the only case-insensitive match, else the only entry whose
-// plain name (before a clash added its namespace) matches. A plain name shared by several entries is ambiguous: the
+// plain name (before a clash added its namespace) matches, else the only entry that had the name before it was renamed. A plain name shared by several entries is ambiguous: the
 // error lists the qualified names, and namespace (the -n flag) picks one.
 func find(entries []entry.Entry, name, namespace string) (entry.Entry, error) {
 	for _, e := range entries {
@@ -400,6 +416,9 @@ func find(entries []entry.Entry, name, namespace string) (entry.Entry, error) {
 	matches := matching(entries, func(e entry.Entry) bool { return strings.EqualFold(e.Name, name) })
 	if len(matches) == 0 {
 		matches = matching(entries, func(e entry.Entry) bool { return e.Base != "" && strings.EqualFold(e.Base, name) })
+	}
+	if len(matches) == 0 {
+		matches = matching(entries, func(e entry.Entry) bool { return e.Key != "" && strings.EqualFold(e.Key, name) })
 	}
 	if namespace != "" && len(matches) > 1 {
 		matches = matching(matches, func(e entry.Entry) bool { return e.Namespace == namespace })

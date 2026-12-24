@@ -191,10 +191,10 @@ func TestStatusAndOpenReadANameTheSameWay(t *testing.T) {
 	if err != nil || got.object {
 		t.Fatalf("the exact entry name wins: %+v %v", got, err)
 	}
-	if _, err := a.statusTargetOf(context.Background(), s, "svc/x"); err == nil || !strings.Contains(err.Error(), "not a forward") {
+	if _, err := a.statusTargetOf(context.Background(), h.errOut, s, "svc/x"); err == nil || !strings.Contains(err.Error(), "not a forward") {
 		t.Fatalf("%v", err)
 	}
-	target, err := a.statusTargetOf(context.Background(), s, "svc/other")
+	target, err := a.statusTargetOf(context.Background(), h.errOut, s, "svc/other")
 	if err != nil || target.source.Target != "svc/other" {
 		t.Fatalf("%+v %v", target, err)
 	}

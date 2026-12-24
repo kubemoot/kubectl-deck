@@ -68,7 +68,7 @@ func (a *app) runRoutes(cmd *cobra.Command, name, output string) error {
 	if err != nil {
 		return err
 	}
-	e, q, err := a.routedEntry(ctx, s, m, name)
+	e, q, err := a.routedEntry(ctx, cmd.ErrOrStderr(), s, m, name)
 	if err != nil {
 		return err
 	}
@@ -92,7 +92,7 @@ func (a *app) runRoutes(cmd *cobra.Command, name, output string) error {
 
 // routedEntry is the entry whose routes to list, and the query for them: the entry of the name, else the Service the
 // argument names, listed by deck or not.
-func (a *app) routedEntry(ctx context.Context, s *session.Session, m *session.Menu, name string) (entry.Entry, routes.Query, error) {
+func (a *app) routedEntry(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, name string) (entry.Entry, routes.Query, error) {
 	ref, isRef, err := a.resourceRef(s, m, name)
 	if err != nil {
 		return entry.Entry{}, routes.Query{}, err
@@ -101,6 +101,9 @@ func (a *app) routedEntry(ctx context.Context, s *session.Session, m *session.Me
 	switch {
 	case !isRef:
 		e, err = find(m.Entries, name, *a.flags.Namespace)
+		if err == nil {
+			sayRenamed(errOut, name, e)
+		}
 	case ref.Kind != resource.Service:
 		err = fmt.Errorf("routes lists the public routes of a Service; write svc/<name> in place of %s", sanitize.Line(ref.String()))
 	default:

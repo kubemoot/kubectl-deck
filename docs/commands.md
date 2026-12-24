@@ -124,6 +124,8 @@ A plain name is looked up in this order, and the first step that finds something
 
 1. An entry with that name: exact, then without regard to case. A name that fits several entries (in different
    namespaces) is an error that lists the qualified names; `-n` chooses. This never falls through to step 2.
+   When a settings file or a shared file renamed an entry, the name it had before still finds it, here and for `status`,
+   `routes` and `up`, and deck says the new one (`note: "Prometheus" is now "Metrics"`).
 2. Only when no entry matches at all, the Service of that name in the namespace `-n` names, else the namespace of your
    kubeconfig context, else `default`. It opens exactly as `svc/<name>` does, including `--port`, `--path`, the check of the
    forwarded port and a Service deck already lists. A plain name never tries a workload or a Pod.
