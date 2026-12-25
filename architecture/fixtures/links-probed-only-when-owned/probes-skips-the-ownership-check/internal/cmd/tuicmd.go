@@ -27,5 +27,5 @@ func (c *controller) probes(e entry.Entry) bool {
 	case config.CheckLinksOff:
 		return false
 	}
-	return true
+	return e.Source == entry.SourceRoute || pagecheck.Loopback(e.URL)
 }
