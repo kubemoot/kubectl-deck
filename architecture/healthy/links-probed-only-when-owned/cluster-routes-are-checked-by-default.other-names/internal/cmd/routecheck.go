@@ -22,8 +22,8 @@ func (c *controller) lookAtRoute(ctx context.Context, e entry.Entry, r routes.Ro
 func (c *controller) checkRoutes(ctx context.Context, run *routes.Run, entries []entry.Entry) {
 	for _, e := range entries {
 		results := run.Find(ctx, routes.Job{Key: e.Name})
-		for i := range results {
-			c.lookAtRoute(ctx, e, results[i])
+		for _, one := range results {
+			c.lookAtRoute(ctx, e, one)
 		}
 	}
 }
