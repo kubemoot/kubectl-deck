@@ -1,248 +1,328 @@
 #!/usr/bin/env bash
 # Rule: links-probed-only-when-owned
-# ADL: ASSERT [links-probed-only-when-owned] the link check sends a request only to entries from the person's own settings file or to loopback addresses, unless checkLinks is all: every caller of the probe function asks the controller's probes first, and probes reads the checkLinks setting, the entry's file source and the loopback test
+# ADL: ASSERT [links-probed-only-when-owned] the link check sends a request only to entries from the person's own settings file, to loopback addresses or to routes found on the current cluster, unless checkLinks is all: every caller of the probe function asks the controller's probes first, and probes reads the checkLinks setting, the entry's file source, the route source mark and the loopback test
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Engine: arch_read_go_functions once, then awk passes over its lines: one for the pagecheck package (which exported functions send, and what Status does), one for references outside the controller, one for the controller (probes asked before a probe is used, and what probes reads)
+# Engine: the go-functions reader, judged per function body with awk
 set -uo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
 arch_init links-probed-only-when-owned "${1:-}"
 
-# Shared awk prelude: parse one evidence line into path, ln, fn, t (code with strings and trailing comment removed),
-# and remember the pagecheck and portcheck import names of each file.
-read -r -d '' AWK_PARSE <<'AWK' || true
-function parse(   head, h, pkg, name, rest) {
-  if (!match($0, /^[^:]*:[0-9]+:\[[^]]*\] ?/)) return 0
-  head = substr($0, 1, RLENGTH); t = substr($0, RLENGTH + 1)
-  split(head, h, ":"); path = h[1]; ln = h[2] + 0
-  fn = h[3]; sub(/^\[/, "", fn); sub(/\].*/, "", fn)
-  if (t ~ /^[[:space:]]*(import[[:space:]]+)?([A-Za-z_.][A-Za-z0-9_]*[[:space:]]+)?"[^"]*\/internal\/(pagecheck|portcheck)"/) {
-    pkg = (t ~ /\/portcheck"/) ? "portcheck" : "pagecheck"
-    name = t; sub(/^[[:space:]]*(import[[:space:]]+)?/, "", name)
-    if (name ~ /^"/) name = pkg; else sub(/[[:space:]].*$/, "", name)
-    if (name == ".") dot[path] = dot[path] " " pkg
-    else if (name != "_") { alist[path] = alist[path] " " name; pkgof[path, name] = pkg }
-  }
-  gsub(/"[^"]*"/, "\"\"", t); gsub(/`[^`]*`/, "``", t); sub(/[ \t]+\/\/.*$/, "", t)
-  decl = t
-  if (match(t, /^func ([(][^)]*[)] )?[A-Za-z_][A-Za-z0-9_]*/)) { head = substr(t, 1, RLENGTH); sub(/[A-Za-z_][A-Za-z0-9_]*$/, "", head); t = head substr(t, RLENGTH + 1) }
-  return 1
-}
-function qual(name, al) { return match(t, "(^|[^A-Za-z0-9_.])" al "\\." name "([^A-Za-z0-9_]|$)") }
-function bare(name) { return match(t, "(^|[^A-Za-z0-9_.])" name "([^A-Za-z0-9_]|$)") }
-AWK
+if ! CODE="$(arch_read_go_functions)"; then
+  arch_fail probe-outside-the-controller "no Go source to read"
+  arch_done
+fi
 
-# Pagecheck package: which functions send (a call named Do, Get, Head, Post, RoundTrip, Dial, DialContext or DialTimeout
-# on a value, or a call of a function that sends), and Status: it must call the loopback test before anything that sends.
-read -r -d '' AWK_PAGECHECK <<'AWK' || true
-function note(nm, pre, col) {
-  if (pre == "." && index(" Do Get Head Post RoundTrip Dial DialContext DialTimeout ", " " nm " ") > 0) direct[fn] = 1
-  else edge[fn SUBSEP nm] = 1
-  if (fn == "Status") { nt++; tn[nt] = nm; tp[nt] = pre; tpos[nt] = ln * 10000 + col; tpath[nt] = path }
-}
-function tokens(   s, base, nm, pre) {
-  s = t; base = 0
-  while (match(s, /[A-Za-z_][A-Za-z0-9_]*\(/)) {
-    nm = substr(s, RSTART, RLENGTH - 1)
-    pre = (RSTART > 1) ? substr(s, RSTART - 1, 1) : " "
-    note(nm, pre, base + RSTART)
-    base += RSTART + RLENGTH - 1
-    s = substr(s, RSTART + RLENGTH)
-  }
-}
-function closure(   changed, e, x, f) {
-  for (f in fns) if (direct[f]) snd[f] = 1
-  changed = 1
-  while (changed) {
-    changed = 0
-    for (e in edge) { split(e, x, SUBSEP); if (fns[x[1]] && !snd[x[1]] && snd[x[2]]) { snd[x[1]] = 1; changed = 1 } }
-  }
-}
-function judge(p,   i, lb, fs) {
-  lb = 0; fs = 0
-  for (i = 1; i <= nt; i++) {
-    if (tpath[i] != p) continue
-    if (tn[i] == ENVIRON["LOOP"] && (!lb || tpos[i] < lb)) lb = tpos[i]
-    if (tn[i] != "Status" && (snd[tn[i]] || (tp[i] == "." && direct["Status"])) && (!fs || tpos[i] < fs)) fs = tpos[i]
-  }
-  if (!lb) print "FAIL Status in " p " never calls " ENVIRON["LOOP"]
-  else if (fs && fs < lb) print "FAIL Status in " p " sends before it calls " ENVIRON["LOOP"]
-}
-{ if (!parse()) next
-  if (fn != "") { fns[fn] = 1; if (fn == "Status") hasstatus[path] = 1; tokens() }
-}
-END {
-  closure()
-  for (f in snd) if (snd[f] == 1 && f ~ /^[A-Z]/) print "SEND " f
-  n = 0
-  for (p in hasstatus) { n++; judge(p) }
-  if (!n) print "FAIL pagecheck has no Status function"
-}
-AWK
+CTL_RE="$(arch_path_re controller-package)"
+PC_RE="$(arch_path_re pagecheck-package)"
+FWD_RE="$(arch_path_re forward-checker)"
+SRC_RE="$(arch_path_re route-source-package)"
+PROBES="$(arch_define probe-functions)"
+LOOPBACK_ONLY="$(arch_define loopback-only-probes)"
+LOOPBACK_TEST="$(arch_define loopback-test)"
+EVIDENCE="$(arch_define ownership-evidence)"
+MARK="$(arch_define route-source-mark)"
+BUILDER="$(arch_define route-link-builder)"
+LOOK="$(arch_define route-look)"
+DISCOVERY="$(arch_define route-discovery)"
+PC_DIR="$(arch_define pagecheck-package)"
+export CTL_RE PC_RE FWD_RE SRC_RE PROBES LOOPBACK_ONLY LOOPBACK_TEST EVIDENCE MARK BUILDER LOOK DISCOVERY PC_DIR
 
-# Sources outside the controller and pagecheck packages: a reference to a probe function.
-read -r -d '' AWK_OUTSIDE <<'AWK' || true
-function allowed(name) { return (path ~ ENVIRON["FWD_RE"]) && index(" " ENVIRON["ALLOW"] " ", " " name " ") > 0 }
-function meth(name) { return match(t, "\\." name "\\(([[:space:]]*[^[:space:])]|[[:space:]]*$)") }
-function scan(names, al, dotted,   L, n, k) {
-  n = split(names, L, " ")
-  for (k = 1; k <= n; k++) if (dotted ? bare(L[k]) : qual(L[k], al)) hit[L[k]] = 1
+# Shared awk: cuts the evidence into units (one per function, and one per file for the lines outside them), with
+# strings and comments removed, the declared name cut off the first line, and each file's import names.
+# shellcheck disable=SC2016
+AWK_LIB='
+function clean(s,   out, i) {
+  if (blk[file]) { i = index(s, "*/"); if (!i) return ""; s = substr(s, i + 2); blk[file] = 0 }
+  gsub(/"([^"\\]|\\.)*"/, "\"\"", s); gsub(/`[^`]*`/, "\"\"", s); gsub(/\047([^\047\\]|\\.)+\047/, "0", s)
+  gsub(/\/\*([^*]|\*+[^*\/])*\*+\//, " ", s); sub(/\/\/.*/, "", s)
+  i = index(s, "/*"); if (i) { s = substr(s, 1, i - 1); blk[file] = 1 }
+  return s
 }
-function refs(   al, na, a, pkg, nd, dp) {
-  na = split(alist[path], al, " ")
-  for (a = 1; a <= na; a++) scan(pkgof[path, al[a]] == "pagecheck" ? PCN : ENVIRON["PROBES"], al[a], 0)
-  nd = split(dot[path], dp, " ")
-  for (a = 1; a <= nd; a++) scan(dp[a] == "pagecheck" ? PCN : ENVIRON["PROBES"], "", 1)
-  na = split(ENVIRON["PROBES"], al, " ")
-  for (a = 1; a <= na; a++) if (meth(al[a])) hit[al[a]] = 1
+function imported(s,   n, p, alias, path) {
+  if (s !~ /^[ \t]*(import[ \t]+)?([A-Za-z_.][A-Za-z0-9_]*[ \t]+)?"[^"]*"[ \t]*(\/\/.*)?$/) return
+  sub(/^[ \t]*(import[ \t]+)?/, "", s); split(s, p, "\""); alias = p[1]; path = p[2]; gsub(/[ \t]/, "", alias)
+  if (alias == "") { n = split(path, p, "/"); alias = p[n] }
+  if (index(path "$", "/" ENVIRON["PC_DIR"] "$")) pcq[file] = pcq[file] " " alias
+  if (path ~ /\/internal\/portcheck$/) poq[file] = poq[file] " " alias
+  isimp[file, alias] = 1
 }
-BEGIN { PCN = ENVIRON["PROBES"] " " ENVIRON["SENDS"] }
-{ if (!parse()) next
-  split("", hit)
-  refs()
-  for (name in hit) if (!allowed(name)) print path ":" ln ": reference to " name
-}
-AWK
-
-# Controller package: probes asked before a probe is used, and what probes reads.
-read -r -d '' AWK_CONTROLLER <<'AWK' || true
-function valueref(p,   before, nm, j, ch, depth, commas) {
-  before = substr(t, 1, p - 1)
-  if (match(before, /[A-Za-z_][A-Za-z0-9_]*[ \t]*(:=|=|:)[ \t]*$/)) {
-    nm = substr(before, RSTART, RLENGTH); sub(/[ \t]*(:=|=|:)[ \t]*$/, "", nm); held[nm] = 1; return
+{
+  i = index($0, ":"); file = substr($0, 1, i - 1); rest = substr($0, i + 1)
+  i = index(rest, ":"); rest = substr(rest, i + 1)
+  i = index(rest, "] "); fn = substr(rest, 2, i - 2); text = substr(rest, i + 2)
+  if (fn == "") { imported(text); u = file SUBSEP 0 }
+  else {
+    if (text ~ /^func /) { cnt[file]++ }
+    u = file SUBSEP cnt[file]
   }
-  depth = 0; commas = 0
-  for (j = length(before); j >= 1; j--) {
-    ch = substr(before, j, 1)
-    if (ch == ")") depth++
-    else if (ch == "(") { if (depth == 0) break; depth-- }
-    else if (ch == "," && depth == 0) commas++
+  if (!(u in body)) { order[++nu] = u; ufile[u] = file; uname[u] = fn; body[u] = "" }
+  text = clean(text)
+  if (fn != "" && text ~ /^func /) {
+    sub(/^func[ \t]*(\([^)]*\)[ \t]*)?[A-Za-z0-9_]+/, "func ", text)
   }
-  if (j >= 1 && match(substr(before, 1, j - 1), /[A-Za-z_][A-Za-z0-9_]*$/)) {
-    np++; pname[np] = substr(before, RSTART, RLENGTH); pidx[np] = commas
+  body[u] = body[u] text "\n"
+}
+function word(s, w) { return s ~ ("(^|[^A-Za-z0-9_])" w "([^A-Za-z0-9_]|$)") }
+function calls(s, w) { return s ~ ("(^|[^A-Za-z0-9_])" w "(\\[[^]]*\\])?[ \t]*\\(") }
+function where(u) { return ufile[u] (uname[u] == "" ? "" : " in " uname[u]) }
+function report(msg) { if (!seen[msg]++) print msg }
+# The position of the first match of re in s at or after from, or 0; RLENGTH is its length.
+function at(s, re, from) { if (!match(substr(s, from), re)) return 0; return from + RSTART - 1 }
+# Splits the list that opens after position p of s into its top level items; returns their number.
+function items(s, p, out,   i, c, d, n, cur) {
+  split("", out); d = 0; n = 0; cur = ""
+  for (i = p + 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (index("([{", c)) d++
+    else if (index(")]}", c)) { if (d == 0) break; d-- }
+    if (c == "," && d == 0) { out[++n] = cur; cur = "" } else cur = cur c
   }
+  if (cur ~ /[^ \t\n]/) out[++n] = cur
+  for (i = 1; i <= n; i++) { gsub(/^[ \t\n]+|[ \t\n]+$/, "", out[i]) }
+  return n
 }
-function probeat(names, al, dotted,   L, n, k, last, p) {
-  n = split(names, L, " ")
-  for (k = 1; k <= n; k++) {
-    if (!(dotted ? bare(L[k]) : qual(L[k], al))) continue
-    last = substr(t, RSTART + RLENGTH - 1, 1)
-    if (last == "(") continue
-    p = RSTART + (substr(t, RSTART, 1) ~ /[A-Za-z0-9_]/ ? 0 : 1)
-    valueref(p)
+# The pagecheck names that send a request: those holding a sending call, and those calling one that does.
+function senders(   i, u, again, v) {
+  for (i = 1; i <= nu; i++) {
+    u = order[i]
+    if (ufile[u] ~ ENVIRON["PC_RE"] && uname[u] != "" && body[u] ~ /\.(Do|Get|Head|Post|RoundTrip|Dial|DialContext|DialTimeout)[ \t]*\(/) { sends[u] = 1; sname[uname[u]] = 1 }
   }
-}
-function collect(   al, na, a, nd, dp, p) {
-  na = split(alist[path], al, " ")
-  for (a = 1; a <= na; a++) if (pkgof[path, al[a]] == "pagecheck") probeat("Reach Status Note", al[a], 0)
-  nd = split(dot[path], dp, " ")
-  for (a = 1; a <= nd; a++) if (dp[a] == "pagecheck") probeat("Reach Status Note", "", 1)
-  if (match(t, /\.InspectPublic([^A-Za-z0-9_(]|$)/)) valueref(RSTART + 1)
-}
-function resolve(   i, k, j, s, d, depth, ch, cur, params, np2, first) {
-  for (i = 1; i <= np; i++) for (k = 1; k <= nl; k++) {
-    if (LF[k] != pname[i] || LD[k] !~ /^func /) continue
-    s = substr(LD[k], index(LD[k], pname[i] "(") + length(pname[i]) + 1)
-    depth = 0; cur = ""; np2 = 0; params[0] = ""
-    for (j = 1; j <= length(s); j++) {
-      ch = substr(s, j, 1)
-      if (ch == ")" && depth == 0) break
-      if (ch == "(") depth++
-      if (ch == ")") depth--
-      if (ch == "," && depth == 0) { params[np2++] = cur; cur = ""; continue }
-      cur = cur ch
+  do {
+    again = 0
+    for (i = 1; i <= nu; i++) {
+      u = order[i]
+      if (sends[u] || ufile[u] !~ ENVIRON["PC_RE"] || uname[u] == "") continue
+      for (v in sname) if (calls(body[u], v)) { sends[u] = 1; sname[uname[u]] = 1; again = 1; break }
     }
-    params[np2] = cur
-    first = params[pidx[i]]; sub(/^[ \t]+/, "", first); sub(/[ \t].*$/, "", first)
-    if (first != "") held[first] = 1
-  }
+  } while (again)
 }
-function usepos(   al, na, a, nd, dp, h, best, c) {
-  best = 0
-  na = split(alist[path], al, " ")
-  for (a = 1; a <= na; a++) if (pkgof[path, al[a]] == "pagecheck") best = low(best, "(^|[^A-Za-z0-9_.])" al[a] "\\.(Reach|Status|Note)\\(")
-  nd = split(dot[path], dp, " ")
-  for (a = 1; a <= nd; a++) {
-    if (dp[a] == "pagecheck") best = low(best, "(^|[^A-Za-z0-9_.])(Reach|Status|Note)\\(")
-    else best = low(best, "(^|[^A-Za-z0-9_.])InspectPublic\\(")
-  }
-  best = low(best, "\\.InspectPublic\\(")
-  for (h in held) best = low(best, "(^|[^A-Za-z0-9_])" h "\\(")
-  return best
-}
-function low(best, re,   p) {
-  if (!match(t, re)) return best
-  p = ln * 10000 + RSTART
-  return (!best || p < best) ? p : best
-}
-function askpos() { return match(t, /(^|[^A-Za-z0-9_])probes\(/) ? ln * 10000 + RSTART : 0 }
-function judgeorder(   i, key, u, q) {
-  for (i = 1; i <= nl; i++) {
-    if (LF[i] == "") continue
-    t = LT[i]; path = LP[i]; ln = LN[i]; key = path ":" LF[i]
-    u = usepos(); q = askpos()
-    if (u && (!(key in fu) || u < fu[key])) { fu[key] = u; fl[key] = ln }
-    if (q && (!(key in fq) || q < fq[key])) fq[key] = q
-  }
-  for (key in fu) if (!(key in fq) || fq[key] > fu[key]) print "ASKING " key " line " fl[key] ": uses a probe without calling probes earlier in the function"
-}
-function judgeown(   i, names, n, k, body, seen) {
-  seen = 0; body = ""
-  for (i = 1; i <= nl; i++) if (LF[i] == "probes") { seen = 1; body = body "\n" LT[i] }
-  if (!seen) { print "OWN the controller package has no probes function"; return }
-  n = split(ENVIRON["OWN"], names, " ")
-  for (k = 1; k <= n; k++)
-    if (body !~ ("(^|[^A-Za-z0-9_])" names[k] "([^A-Za-z0-9_]|$)")) print "OWN probes does not use " names[k]
-}
-{ if (!parse()) next
-  nl++; LP[nl] = path; LN[nl] = ln; LF[nl] = fn; LT[nl] = t; LD[nl] = decl
-  collect()
-}
-END { resolve(); judgeorder(); judgeown() }
-AWK
+'
 
-# report <case> <prefix> <evidence>: one arch_fail per evidence line that starts with the prefix.
+# judge <program>: run one case over the units, printing one finding per line.
+judge() { awk "${AWK_LIB}$1" <<<"${CODE}"; }
+
+# report <case>: each line of standard input is one violation of the case.
 report() {
   local line
   while IFS= read -r line; do
-    [ -n "${line}" ] && arch_fail "$1" "${line}"
-  done < <(grep "^$2 " <<<"$3" | cut -d' ' -f2- | sort)
+    [ -z "${line}" ] || arch_fail "$1" "${line}"
+  done
 }
 
-if ! FUNCS="$(arch_read_go_functions)"; then
-  for c in ${ARCH_CASES}; do arch_fail "${c}" "no Go source to read"; done
-  arch_done
-fi
-CTRL_RE="$(arch_path_re controller-package)"
-PAGE_RE="$(arch_path_re pagecheck-package)"
-export FWD_RE PROBES ALLOW LOOP OWN SENDS
-FWD_RE="$(arch_path_re forward-checker)"
-PROBES="$(arch_define probe-functions)"
-ALLOW="$(arch_define loopback-only-probes)"
-LOOP="$(arch_define loopback-test)"
-OWN="$(arch_define ownership-evidence)"
+# probe-outside-the-controller, honoring loopback-only-probes-may-be-asked-by-the-forward-checker: the forward checker
+# may name Status and Note; its Reach calls stay plain references here.
+# shellcheck disable=SC2016
+report probe-outside-the-controller < <(judge '
+function qualified(u, q, name,   pre) {
+  if (q == ".") pre = "(^|[^.A-Za-z0-9_])([A-Z][A-Za-z0-9_]*(\\{[^{}]*\\})?\\)?\\.)?"
+  else pre = "(^|[^.A-Za-z0-9_])" q "\\.([A-Za-z0-9_]+(\\{[^{}]*\\})?\\)?\\.)?"
+  return body[u] ~ (pre name "([^A-Za-z0-9_:]|$)")
+}
+function through(u, list, name,   n, q, i) {
+  n = split(list, q, " ")
+  for (i = 1; i <= n; i++) if (qualified(u, q[i], name)) return 1
+  return 0
+}
+function allowed(u, name) { return ufile[u] ~ ENVIRON["FWD_RE"] && index(" " ENVIRON["LOOPBACK_ONLY"] " ", " " name " ") }
+function methods(u,   s, p, from, m, head, q) {
+  s = body[u]; from = 1
+  while ((p = at(s, "\\.(Reach|Status|Note|InspectPublic)[ \t]*\\([ \t\n]*[^) \t\n]", from))) {
+    from = p + RLENGTH - 1
+    m = substr(s, p + 1); sub(/[ \t]*\(.*/, "", m)
+    head = substr(s, 1, p - 1); q = ""
+    if (match(head, /(^|[^.A-Za-z0-9_)}\]])[A-Za-z_][A-Za-z0-9_]*$/)) { q = substr(head, RSTART); sub(/^[^A-Za-z_]/, "", q) }
+    if (q != "" && isimp[ufile[u], q]) continue
+    if (!allowed(u, m)) report(where(u) " calls " m)
+  }
+}
+END {
+  senders()
+  n = split(ENVIRON["PROBES"], names, " ")
+  for (v in sname) if (v ~ /^[A-Z]/ && !index(" " ENVIRON["PROBES"] " ", " " v " ")) names[++n] = v
+  for (i = 1; i <= nu; i++) {
+    u = order[i]
+    if (ufile[u] ~ ENVIRON["CTL_RE"] || ufile[u] ~ ENVIRON["PC_RE"]) continue
+    for (k = 1; k <= n; k++) {
+      nm = names[k]
+      if (allowed(u, nm)) continue
+      if (through(u, pcq[ufile[u]], nm) || (nm == "InspectPublic" && through(u, poq[ufile[u]], nm))) report(where(u) " refers to " nm)
+    }
+    methods(u)
+  }
+}')
 
-PAGE_OUT="$(arch_in "${PAGE_RE}" <<<"${FUNCS}" | awk "${AWK_PARSE}${AWK_PAGECHECK}")"
-SENDS="$(grep '^SEND ' <<<"${PAGE_OUT}" | cut -d' ' -f2 | tr '\n' ' ')"
-OUT_OUT="$(arch_out "${CTRL_RE}" <<<"${FUNCS}" | arch_out "${PAGE_RE}" | awk "${AWK_PARSE}${AWK_OUTSIDE}")"
-CTRL_OUT="$(arch_in "${CTRL_RE}" <<<"${FUNCS}" | awk "${AWK_PARSE}${AWK_CONTROLLER}")"
+# loopback-probe-skips-the-loopback-test
+# shellcheck disable=SC2016
+report loopback-probe-skips-the-loopback-test < <(judge '
+END {
+  senders()
+  for (i = 1; i <= nu; i++) {
+    u = order[i]
+    if (ufile[u] !~ ENVIRON["PC_RE"] || uname[u] != "Status") continue
+    found = 1
+    if (sends[u] && !calls(body[u], ENVIRON["LOOPBACK_TEST"])) report(where(u) " sends without calling " ENVIRON["LOOPBACK_TEST"])
+  }
+  if (!found) report("the pagecheck package has no Status function")
+}')
 
-# links-probed-only-when-owned/probe-outside-the-controller
-# The allowance loopback-only-probes-may-be-asked-by-the-forward-checker is honored in the awk pass above: a reference
-# to Status or Note from the forward checker's path is not reported; a Reach or InspectPublic reference there is.
-while IFS= read -r line; do
-  [ -n "${line}" ] && arch_fail probe-outside-the-controller "${line}"
-done <<<"${OUT_OUT}"
+# probe-without-asking
+# shellcheck disable=SC2016
+report probe-without-asking < <(judge '
+# Regular expressions for a probe function of the file, named as a value or called.
+function forms(f, out,   n, q, i, k) {
+  k = 0; n = split(pcq[f], q, " ")
+  for (i = 1; i <= n; i++) {
+    if (q[i] == ".") out[++k] = "([A-Z][A-Za-z0-9_]*\\{[^{}]*\\}\\)?\\.)?(Reach|Status|Note)"
+    else out[++k] = q[i] "\\.([A-Za-z0-9_]+(\\{[^{}]*\\})?\\)?\\.)?(Reach|Status|Note)"
+  }
+  out[++k] = "([A-Za-z_][A-Za-z0-9_]*(\\{[^{}]*\\})?\\.)+InspectPublic"
+  return k
+}
+function lastword(s) { if (!match(s, /[A-Za-z_][A-Za-z0-9_]*$/)) return ""; return substr(s, RSTART) }
+function parameter(callee, idx,   i, u, p, n, m, list, part) {
+  for (i = 1; i <= nu; i++) {
+    u = order[i]
+    if (ufile[u] !~ ENVIRON["CTL_RE"] || uname[u] != callee) continue
+    p = index(body[u], "("); n = items(body[u], p, list)
+    if (idx <= n) { split(list[idx], part, /[ \t\n]+/); held[part[1]] = 1 }
+  }
+}
+function stored(head,   h, i, c, d, idx) {
+  h = head; sub(/[ \t\n]+$/, "", h)
+  if (match(h, /var[ \t]+[A-Za-z_][A-Za-z0-9_]*[^=\n]*=$/)) { h = substr(h, RSTART); sub(/^var[ \t]+/, "", h); sub(/[^A-Za-z0-9_].*/, "", h); held[h] = 1; return }
+  if (h ~ /(:=|=|:)$/) { sub(/[ \t]*(:=|=|:)$/, "", h); held[lastword(h)] = 1; return }
+  if (h !~ /[(,]$/) return
+  d = 0; idx = 1
+  for (i = length(h); i > 0; i--) {
+    c = substr(h, i, 1)
+    if (index(")]}", c)) d++
+    else if (index("([{", c)) { if (d == 0) break; d-- }
+    else if (c == "," && d == 0) idx++
+  }
+  if (i > 0 && c == "(") parameter(lastword(substr(h, 1, i - 1)), idx)
+}
+function holds(u,   n, re, k, from, p, s, after) {
+  s = body[u]; n = forms(ufile[u], re)
+  for (k = 1; k <= n; k++) {
+    from = 1
+    while ((p = at(s, re[k], from))) {
+      from = p + RLENGTH; after = substr(s, from)
+      if (after !~ /^([A-Za-z0-9_]|[ \t]*\()/) stored(substr(s, 1, p - 1))
+    }
+  }
+}
+function earliest(u, re,   p) { p = at(body[u], re, 1); if (p && (!first || p < first)) first = p }
+function judged(u,   n, re, k, h) {
+  first = 0; n = forms(ufile[u], re)
+  for (k = 1; k < n; k++) earliest(u, "(^|[^.A-Za-z0-9_])" re[k] "[ \t]*\\(")
+  earliest(u, "\\.InspectPublic[ \t]*\\(")
+  for (h in held) if (h != "") earliest(u, "(^|[^A-Za-z0-9_])" h "[ \t]*\\(")
+  if (!first) return
+  p = at(body[u], "(^|[^A-Za-z0-9_])probes[ \t]*\\(", 1)
+  if (!p || p > first) report(where(u) " probes without asking probes first")
+}
+END {
+  for (i = 1; i <= nu; i++) if (ufile[order[i]] ~ ENVIRON["CTL_RE"]) holds(order[i])
+  for (i = 1; i <= nu; i++) if (ufile[order[i]] ~ ENVIRON["CTL_RE"] && uname[order[i]] != "") judged(order[i])
+}')
 
-# links-probed-only-when-owned/loopback-only-probes-may-be-asked-by-the-forward-checker
-# An allowance: it is never failed.
+# cluster-routes-are-checked-by-default: the mark in probes belongs here; a missing probes function belongs to
+# probes-skips-the-ownership-check.
+# shellcheck disable=SC2016
+report cluster-routes-are-checked-by-default < <(judge '
+function asks(s,   b, v, rest) {
+  b = ENVIRON["BUILDER"]
+  if (s ~ ("(^|[^A-Za-z0-9_])probes[ \t]*\\([ \t\n]*" b "[ \t]*\\(")) return 1
+  rest = s
+  while (match(rest, "[A-Za-z_][A-Za-z0-9_]*[ \t]*:?=[ \t]*" b "[ \t]*\\(")) {
+    v = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH); sub(/[ \t:=].*/, "", v)
+    if (s ~ ("(^|[^A-Za-z0-9_])probes[ \t]*\\([ \t\n]*" v "[ \t\n]*\\)")) return 1
+  }
+  return 0
+}
+END {
+  for (i = 1; i <= nu; i++) {
+    u = order[i]
+    if (ufile[u] !~ ENVIRON["CTL_RE"]) continue
+    if (uname[u] == ENVIRON["LOOK"]) { look = 1; if (!asks(body[u])) report(where(u) " does not ask probes about a " ENVIRON["BUILDER"] " link") }
+    if (uname[u] == ENVIRON["BUILDER"]) { built = 1; if (!word(body[u], ENVIRON["MARK"])) report(where(u) " does not mark the link " ENVIRON["MARK"]) }
+    if (uname[u] == "probes" && !word(body[u], ENVIRON["MARK"])) report(where(u) " does not allow " ENVIRON["MARK"])
+  }
+  if (!look) report("the controller has no " ENVIRON["LOOK"] " function")
+  if (!built) report("the controller has no " ENVIRON["BUILDER"] " function")
+}')
 
-# links-probed-only-when-owned/loopback-probe-skips-the-loopback-test
-report loopback-probe-skips-the-loopback-test FAIL "${PAGE_OUT}"
+# route-check-outside-discovery, honoring declaring-package-may-name-the-mark: the route source package is skipped for
+# the mark.
+# shellcheck disable=SC2016
+report route-check-outside-discovery < <(judge '
+function owner(u) { return ufile[u] ~ ENVIRON["CTL_RE"] && (uname[u] == ENVIRON["BUILDER"] || uname[u] == "probes") }
+function routeParam(   i, u, n, list, k, part) {
+  for (i = 1; i <= nu; i++) {
+    u = order[i]
+    if (ufile[u] !~ ENVIRON["CTL_RE"] || uname[u] != ENVIRON["LOOK"]) continue
+    n = items(body[u], index(body[u], "("), list)
+    for (k = 1; k <= n; k++) if (list[k] ~ /[ \t.*]Route$/) { split(list[k], part, /[ \t\n]+/); pname = part[1]; pidx = k }
+  }
+}
+function built(u,   s, from, p, list) {
+  s = body[u]; from = 1
+  while ((p = at(s, "(^|[^A-Za-z0-9_])" ENVIRON["BUILDER"] "[ \t]*\\(", from))) {
+    from = p + RLENGTH
+    if (uname[u] != ENVIRON["LOOK"]) { report(where(u) " calls " ENVIRON["BUILDER"] " outside " ENVIRON["LOOK"]); continue }
+    if (items(s, from - 1, list) < 2 || pname == "" || list[2] != pname ".URL") report(where(u) " builds a link from an address that is not the route URL")
+  }
+}
+# Whether the expression a is an element of a discovery result in the body s.
+function element(s, a,   call, rest, r) {
+  call = "(^|[^A-Za-z0-9_])" ENVIRON["DISCOVERY"] "[ \t]*\\("
+  if (a ~ ("(^|[^A-Za-z0-9_])" ENVIRON["DISCOVERY"] "\\(.*\\)\\[[^]]+\\]$")) return 1
+  if (a ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && s ~ ("for[ \t]+[A-Za-z0-9_]+[ \t]*,[ \t]*" a "[ \t]*:?=[ \t]*range[ \t][^\n{]*" call)) return 1
+  rest = s
+  while (match(rest, "[A-Za-z_][A-Za-z0-9_]*([ \t]*,[ \t]*[A-Za-z_][A-Za-z0-9_]*)?[ \t]*:?=[^\n;{]*[.( \t=]" ENVIRON["DISCOVERY"] "[ \t]*\\(")) {
+    r = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH); sub(/[^A-Za-z0-9_].*/, "", r)
+    if (from_result(s, a, r)) return 1
+  }
+  return 0
+}
+function from_result(s, a, r,   idx) {
+  idx = r "[ \t]*\\[[^]]+\\]"
+  if (a ~ ("^" idx "$")) return 1
+  if (a !~ /^[A-Za-z_][A-Za-z0-9_]*$/) return 0
+  if (s ~ ("for[ \t]+[A-Za-z0-9_]+[ \t]*,[ \t]*" a "[ \t]*:?=[ \t]*range[ \t]+" r "[ \t]*\\{")) return 1
+  return s ~ ("(^|[^A-Za-z0-9_])" a "[ \t]*:?=[ \t]*" idx "[ \t]*(\n|;)")
+}
+function looked(u,   s, from, p, list, n) {
+  s = body[u]; from = 1
+  while ((p = at(s, "(^|[^A-Za-z0-9_])" ENVIRON["LOOK"] "[ \t]*\\(", from))) {
+    from = p + RLENGTH
+    n = items(s, from - 1, list)
+    if (!pidx || n < pidx || !element(s, list[pidx])) report(where(u) " looks at a route that discovery did not return here")
+  }
+}
+END {
+  routeParam()
+  for (i = 1; i <= nu; i++) {
+    u = order[i]
+    if (ufile[u] !~ ENVIRON["SRC_RE"] && !owner(u) && word(body[u], ENVIRON["MARK"])) report(where(u) " names " ENVIRON["MARK"])
+    built(u)
+    looked(u)
+  }
+}')
 
-# links-probed-only-when-owned/probe-without-asking
-report probe-without-asking ASKING "${CTRL_OUT}"
+# probes-skips-the-ownership-check
+# shellcheck disable=SC2016
+report probes-skips-the-ownership-check < <(judge '
+END {
+  n = split(ENVIRON["EVIDENCE"], e, " ")
+  for (i = 1; i <= nu; i++) {
+    u = order[i]
+    if (ufile[u] !~ ENVIRON["CTL_RE"] || uname[u] != "probes") continue
+    found = 1
+    for (k = 1; k <= n; k++) if (!word(body[u], e[k])) report(where(u) " does not use " e[k])
+  }
+  if (!found) report("the controller has no probes function")
+}')
 
-# links-probed-only-when-owned/probes-skips-the-ownership-check
-report probes-skips-the-ownership-check OWN "${CTRL_OUT}"
 arch_done
