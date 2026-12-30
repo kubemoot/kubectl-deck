@@ -57,6 +57,18 @@ make verify       # what CI's short gate runs: tidy check, build, tests, lint
 
 A release build strips debug symbols. `make build LDFLAGS=` keeps them.
 
+Builds are reproducible: `-trimpath` keeps build paths out of the binary, and the date stamped into it is the commit's.
+To verify, build one tag twice with the Go version `go.mod` names and compare the checksums:
+
+```sh
+git checkout vX.Y.Z
+make build VERSION=X.Y.Z && sha256sum kubectl-deck
+make build VERSION=X.Y.Z && sha256sum kubectl-deck
+```
+
+For every platform of a release, run `GITHUB_REPOSITORY=kubemoot/kubectl-deck goreleaser build --clean` twice at the
+tag and compare `sha256sum dist/*/kubectl-deck*` from the two runs.
+
 Run `make verify` before every push. See [TESTING.md](TESTING.md) for the tiers.
 
 ## Coding standards

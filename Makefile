@@ -1,7 +1,9 @@
 BINARY  := kubectl-deck
 MODULE  := github.com/kubemoot/kubectl-deck
 VERSION ?= 0.0.0
-LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION)
+# The date of the commit, never the clock, so two builds of one commit are byte-identical.
+DATE    := $(shell git log -1 --format=%cI)
+LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION) -X $(MODULE)/internal/version.Date=$(DATE)
 
 LOCALBIN := $(shell pwd)/bin
 GOLANGCI_LINT := $(LOCALBIN)/golangci-lint
@@ -12,7 +14,7 @@ GOVULNCHECK_VERSION ?= v1.11.0
 
 .PHONY: build
 build: ## Build the kubectl-deck binary
-	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BINARY) .
+	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o $(BINARY) .
 
 .PHONY: build-all
 build-all: ## Compile every package (nothing is written)
