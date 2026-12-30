@@ -10,6 +10,8 @@
 #   browser         the settings page in a real Chrome: sign-in through the launcher file, axe-core on every category in
 #                   the light and dark themes, and the page used by keyboard alone (internal/settings, medium tier).
 #                   Runs in every Staging run; a missing Chrome fails it.
+#   browser-webkit  the same browser tests in Safari's engine (WebKit, through Playwright) on macOS. Runs in every
+#                   Staging run; a missing WebKit fails it.
 #   e2e             the long tier: deck against a throwaway kind cluster with its own KUBECONFIG (scripts/e2e-kind.sh).
 #                   A skip (exit 3) fails the job: a test that cannot exercise its target proved nothing.
 # All are selected by default: that is the full run. A check can be run alone, for a branch or a
@@ -228,6 +230,48 @@ jobs:
           DECK_CHROME: ${{ steps.chrome.outputs.chrome-path }}
         run: go test -tags medium -count=1 -run 'Browser|Axe' ./internal/settings
 
+  # The same tests in WebKit, the engine of Safari, on macOS, where Safari runs. Playwright drives it from a small Node
+  # program whose packages the lockfile pins (internal/settings/testdata/webkit).
+  browser-webkit:
+    name: browser (webkit)
+    needs: plan
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the staged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No cache: this job runs a commit chosen at dispatch, which must not write the cache main's runs read.
+          cache: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: site/.nvmrc
+          # No cache, for the same reason.
+          package-manager-cache: false
+
+      - name: Install Playwright and its WebKit
+        working-directory: internal/settings/testdata/webkit
+        run: |
+          npm ci
+          npx playwright install webkit
+
+      - name: Run the browser tests in WebKit
+        env:
+          GOTOOLCHAIN: local
+          DECK_BROWSER_TEST: "1"
+          DECK_BROWSER_ENGINE: webkit
+        run: go test -tags medium -count=1 -run 'Browser|Axe' ./internal/settings
+
   # The plugin installed through krew from a GoReleaser snapshot, on the six platforms of the krew manifest
   # (scripts/krew-install-test.sh): krew's own install of the real archive (the .zip and .exe on Windows), the
   # stamped version, the `kubectl deck` prefix in the help, and the uninstall. krew-index is never contacted.
@@ -312,7 +356,7 @@ jobs:
 
   # Records the verdict on the commit. A full run records "staging"; a subset "staging/partial".
   record:
-    needs: [plan, codeql, fuzz, e2e, platforms, browser, krew, public-safety]
+    needs: [plan, codeql, fuzz, e2e, platforms, browser, browser-webkit, krew, public-safety]
     if: always()
     runs-on: ubuntu-latest
     permissions:
