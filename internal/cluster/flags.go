@@ -24,3 +24,21 @@ func (f *Flags) loader() clientcmd.ClientConfig {
 	overrides.Context.Namespace = *f.Namespace
 	return clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, overrides)
 }
+
+// Names are the context the flags and the kubeconfig choose and its cluster, read from the files with no request, for
+// a command that reports and pins nothing. Both are "" when the kubeconfig cannot be read; the cluster is "" when the
+// context is not in it.
+func (f *Flags) Names() (clusterName, context string) {
+	raw, err := f.loader().RawConfig()
+	if err != nil {
+		return "", ""
+	}
+	context = raw.CurrentContext
+	if *f.Context != "" {
+		context = *f.Context
+	}
+	if c := raw.Contexts[context]; c != nil {
+		clusterName = c.Cluster
+	}
+	return clusterName, context
+}
