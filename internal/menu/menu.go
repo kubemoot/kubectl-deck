@@ -63,6 +63,8 @@ type Row struct {
 	Login string `json:"login,omitempty"`
 	// LoginShort is Login with a long hint cut to its kind and the start of its command, for a table column.
 	LoginShort string `json:"-"`
+	// LoginMode is how the credential reaches the application: "clipboard" or "header".
+	LoginMode string `json:"loginMode,omitempty"`
 	// Check is the result of the reachability check of a link: linkstate.None when none ran, linkstate.Failed when nothing
 	// answered, else the HTTP status. It is set by the caller and is not part of the command output.
 	Check int `json:"-"`
@@ -106,6 +108,7 @@ func NewRow(e entry.Entry, st forward.Status) Row {
 		Tags:        cleanNames(e.Tags),
 		Login:       sanitize.Line(loginLabel(e, false)),
 		LoginShort:  sanitize.Line(loginLabel(e, true)),
+		LoginMode:   loginMode(e),
 	}
 	r.Target, r.RemotePort, r.Opens = targetOf(e), sanitize.Line(string(e.RemotePort)), sanitize.Line(opens(e, st.LocalPort))
 	r.LocalPort = st.LocalPort
@@ -272,6 +275,18 @@ func addressOf(e entry.Entry, localPort int, via string) string {
 		return entry.SchemeVia(firstOf(via, e.Via), e.RemotePort) + "://" + loopback.ForwardHost(e.HostLabel(), localPort) + e.Path
 	}
 	return ""
+}
+
+// loginMode names how the credential reaches the application of a forward; an entry with none has no mode.
+func loginMode(e entry.Entry) string {
+	switch {
+	case e.Kind != entry.KindForward || !e.HasCredential():
+		return ""
+	case e.HeaderLogin():
+		return entry.LoginHeader
+	default:
+		return entry.LoginClipboard
+	}
 }
 
 // loginLabel says who logs in and where the credential comes from, for the detail pane. It names a place and never

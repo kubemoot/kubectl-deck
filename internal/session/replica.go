@@ -89,6 +89,7 @@ func (s *Session) restart(ctx context.Context, c Connection, e entry.Entry, key 
 	s.mu.Lock()
 	placed := s.running[key.Name()] == old
 	if placed {
+		moved.logins = old.logins // the header logins stay in front of the same port
 		s.running[key.Name()] = moved
 	}
 	s.mu.Unlock()

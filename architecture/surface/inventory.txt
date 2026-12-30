@@ -35,6 +35,7 @@ flag	deck list	--page
 flag	deck list	--tag	
 flag	deck open	--favorite	
 flag	deck open	--forward	
+flag	deck open	--login	
 flag	deck open	--page	
 flag	deck open	--path	
 flag	deck open	--pick	

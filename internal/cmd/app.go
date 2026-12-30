@@ -76,7 +76,9 @@ type app struct {
 	pod  string
 	pick bool
 	// via is --via of open: forward or proxy, or empty for the entry's own way.
-	via    string
+	via string
+	// login is --login of open: clipboard or header, or empty for the entry's own way.
+	login  string
 	getenv func(string) string
 	// newSession builds the session; tests replace it.
 	newSession func(ctx context.Context, errOut io.Writer) (*session.Session, error)

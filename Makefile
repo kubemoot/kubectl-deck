@@ -28,7 +28,7 @@ test-race: ## Run the short tier with the race detector (requires CGO)
 
 .PHONY: test-race-concurrent
 test-race-concurrent: ## The packages with concurrency, 20 times over, with the race detector
-	CGO_ENABLED=1 go test -short -race -count=20 ./internal/forward/... ./internal/lock/... ./internal/clipboard/... ./internal/session/...
+	CGO_ENABLED=1 go test -short -race -count=20 ./internal/forward/... ./internal/lock/... ./internal/clipboard/... ./internal/session/... ./internal/loginproxy/...
 
 .PHONY: test-browser
 test-browser: ## The settings page in a real Chrome (set DECK_CHROME to the Chrome binary when the first one found cannot read /tmp)
