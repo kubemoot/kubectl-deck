@@ -106,6 +106,16 @@ func TestTwoNamesThatGiveTheSameVariablesAreRefused(t *testing.T) {
 	}
 }
 
+func TestTheURLVariableDropsOnlyABareSlash(t *testing.T) {
+	const bare = "http://grafana.localhost:3000"
+	for path, want := range map[string]string{"": bare, "/": bare, "/ui/": bare + "/ui/"} {
+		env := commandEnv([]entry.Entry{{Name: "grafana", Kind: entry.KindForward}}, []upLine{{Address: bare + path}})
+		if len(env) != 2 || env[0] != "DECK_GRAFANA_URL="+want || env[1] != "DECK_GRAFANA_PORT=3000" {
+			t.Errorf("path %q: %v", path, env)
+		}
+	}
+}
+
 func TestSplitAtDash(t *testing.T) {
 	for _, c := range []struct {
 		args           []string

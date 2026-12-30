@@ -392,10 +392,10 @@ kill "$pid"
 
 ```bash
 kubectl deck up grafana prometheus --context homelab -- ./check-dashboards.sh
-kubectl deck up grafana --context homelab -- sh -c 'curl -sf "$DECK_GRAFANA_URL/api/health"'
+kubectl deck up grafana --context homelab -- sh -c 'curl -sf "${DECK_GRAFANA_URL%/}/api/health"'
 ```
 
-The quotes in the second line matter: your shell expands `"$DECK_GRAFANA_URL"` before deck runs, when the variable is
+The quotes in the second line matter: your shell expands `"${DECK_GRAFANA_URL%/}"` before deck runs, when the variable is
 not set yet, so give it to a shell that deck starts (`sh -c '...'` in single quotes) or to a script.
 
 With `--` and a command, `up` starts the forwards, waits until every one is up, and then runs the command with its
@@ -410,11 +410,14 @@ character other than an ASCII letter or digit turned into `_`:
 
 | Variable | Value |
 |----------|-------|
-| `DECK_<NAME>_URL` | the address deck would open, such as `http://grafana.localhost:24213` |
+| `DECK_<NAME>_URL` | the address deck would open, such as `http://grafana.localhost:24213`; a path that is only `/` is left off, and any other path is kept, such as `http://grafana.localhost:24213/ui/` |
 | `DECK_<NAME>_PORT` | the local port |
 
 Two names that give the same variables, such as `argo-cd` and `argo cd`, are a usage error before anything starts. A
 link or command entry gets no variables.
+
+To add a path to the address, write `"${DECK_<NAME>_URL%/}/path"`: the `%/` takes off the slash an entry's own path may
+end with.
 
 A SIGINT or SIGTERM that deck receives is passed on to the command, and to no other process; deck then waits for the
 command to end. When deck and the command are in the terminal's foreground process group, Ctrl-C reaches the command
