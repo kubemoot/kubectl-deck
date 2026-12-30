@@ -10,10 +10,10 @@ import (
 	"github.com/spf13/cobra"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/podstate"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
@@ -209,7 +209,7 @@ func entryTarget(e entry.Entry) (statusTarget, error) {
 
 // findTarget looks the object up, so a missing one is told apart from one that is not ready, and takes a Service's first
 // port for a target that names none.
-func findTarget(ctx context.Context, c kubernetes.Interface, t *statusTarget) error {
+func findTarget(ctx context.Context, c kube.Client, t *statusTarget) error {
 	ctx, cancel := context.WithTimeout(ctx, statusRead)
 	defer cancel()
 	var err error
@@ -230,7 +230,7 @@ func findTarget(ctx context.Context, c kubernetes.Interface, t *statusTarget) er
 	return explainRead(err, t)
 }
 
-func takePort(ctx context.Context, c kubernetes.Interface, t *statusTarget) error {
+func takePort(ctx context.Context, c kube.Client, t *statusTarget) error {
 	svc, err := c.CoreV1().Services(t.source.Namespace).Get(ctx, t.ref.Name, metav1.GetOptions{})
 	if err != nil {
 		return err
@@ -253,7 +253,7 @@ func explainRead(err error, t *statusTarget) error {
 
 // readStatus reads the state once, or with --wait until a pod is ready. seen is false when nothing could be read; the
 // error says why, or that no pod is ready.
-func readStatus(ctx context.Context, c kubernetes.Interface, t statusTarget, o statusOptions) (podstate.State, bool, error) {
+func readStatus(ctx context.Context, c kube.Client, t statusTarget, o statusOptions) (podstate.State, bool, error) {
 	read := func(ctx context.Context) (podstate.State, error) {
 		ctx, cancel := context.WithTimeout(ctx, statusRead)
 		defer cancel()
@@ -277,7 +277,7 @@ func readiness(st podstate.State) error {
 }
 
 // waitStatus reads the state each time the watch says the pods changed, until a pod is ready.
-func waitStatus(ctx context.Context, c kubernetes.Interface, t statusTarget, timeout time.Duration, read func(context.Context) (podstate.State, error)) (podstate.State, bool, error) {
+func waitStatus(ctx context.Context, c kube.Client, t statusTarget, timeout time.Duration, read func(context.Context) (podstate.State, error)) (podstate.State, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	client := &forward.Client{Kubernetes: c}

@@ -9,12 +9,12 @@ import (
 	"net/url"
 	"strings"
 
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
 	"k8s.io/streaming/pkg/httpstream"
 
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
@@ -24,7 +24,7 @@ import (
 // on the loopback address only.
 type SPDY struct {
 	Config *rest.Config
-	Client kubernetes.Interface
+	Client kube.Client
 }
 
 var _ Backend = SPDY{}

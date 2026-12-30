@@ -12,10 +12,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
@@ -82,7 +82,7 @@ type State struct {
 
 // Read gathers the state of the pods behind the source. The pod set comes from forward, so the pods are the ones a forward
 // would choose among, and each pod is the object that list read: nothing is read twice. now dates the ages.
-func Read(ctx context.Context, c kubernetes.Interface, src Source, now time.Time) (State, error) {
+func Read(ctx context.Context, c kube.Client, src Source, now time.Time) (State, error) {
 	st := State{}
 	reps, err := st.collect(ctx, c, src)
 	if err != nil {
@@ -103,7 +103,7 @@ func Read(ctx context.Context, c kubernetes.Interface, src Source, now time.Time
 }
 
 // collect lists the pods behind the source, and for a Service counts its endpoints from the same read.
-func (st *State) collect(ctx context.Context, c kubernetes.Interface, src Source) ([]forward.Replica, error) {
+func (st *State) collect(ctx context.Context, c kube.Client, src Source) ([]forward.Replica, error) {
 	ref, err := entry.ParseRef(src.target())
 	switch {
 	case err == nil && ref.Kind == entry.ResService:
@@ -126,7 +126,7 @@ func (st *State) collect(ctx context.Context, c kubernetes.Interface, src Source
 
 // selected is the pods a Service's selector matches when its slices name none: a Pending pod has no endpoint yet. A
 // Service with no selector is left as it is, because its endpoints are written by something else.
-func (st *State) selected(ctx context.Context, c kubernetes.Interface, src Source, name string) ([]forward.Replica, error) {
+func (st *State) selected(ctx context.Context, c kube.Client, src Source, name string) ([]forward.Replica, error) {
 	svc, err := c.CoreV1().Services(src.Namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil || len(svc.Spec.Selector) == 0 {
 		return nil, err

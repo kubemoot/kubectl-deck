@@ -13,9 +13,9 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/weburl"
 )
 
@@ -56,7 +56,7 @@ type listKey struct {
 // share one list of HTTPRoutes and not one each. Make it with NewFinder; drop it to read again.
 type Finder struct {
 	Dynamic dynamic.Interface
-	Client  kubernetes.Interface
+	Client  kube.Client
 
 	mu    sync.Mutex
 	lists map[listKey]*listing
@@ -65,7 +65,7 @@ type Finder struct {
 }
 
 // NewFinder returns a Finder that reads through the clients; either may be nil, and what needs it is then skipped.
-func NewFinder(dyn dynamic.Interface, client kubernetes.Interface) *Finder {
+func NewFinder(dyn dynamic.Interface, client kube.Client) *Finder {
 	return &Finder{Dynamic: dyn, Client: client, lists: map[listKey]*listing{}}
 }
 

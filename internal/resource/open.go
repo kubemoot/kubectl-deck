@@ -10,10 +10,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
@@ -84,7 +84,7 @@ func (p Plan) EntryFor(port Port) entry.Entry {
 
 // Build reads the object and returns the plan to open it. The error is in words a person can act on. With a Pod, the pod
 // must belong to the object and be Running; the plan's note warns when it is not Ready.
-func Build(ctx context.Context, client kubernetes.Interface, req Request) (Plan, error) {
+func Build(ctx context.Context, client kube.Client, req Request) (Plan, error) {
 	if req.Ref.Kind == Pod && req.chooses() {
 		return Plan{}, errors.New("--pod and --pick apply to a Service or a workload; a pod/ argument already names one pod")
 	}
@@ -118,7 +118,7 @@ func entryFor(req Request, target, path string) entry.Entry {
 	return e
 }
 
-func buildPlan(ctx context.Context, client kubernetes.Interface, req Request) (Plan, error) {
+func buildPlan(ctx context.Context, client kube.Client, req Request) (Plan, error) {
 	path := req.Path
 	if path == "" {
 		path = DefaultPath
@@ -151,7 +151,7 @@ func buildPlan(ctx context.Context, client kubernetes.Interface, req Request) (P
 // CheckPod says in words whether the pod can be forwarded to as a pod of the entry's target: it must belong to the
 // Service or workload, and be Running. A pod that is not Ready is allowed; the returned warning says so ("" when it is
 // Ready). The port is checked when the entry names one.
-func CheckPod(ctx context.Context, client kubernetes.Interface, e entry.Entry, pod string) (warning string, err error) {
+func CheckPod(ctx context.Context, client kube.Client, e entry.Entry, pod string) (warning string, err error) {
 	reps, err := forward.Replicas(ctx, client, e.Namespace, e.Target, e.Of, e.RemotePort)
 	if err != nil {
 		return "", err
@@ -196,7 +196,7 @@ type source struct {
 	note   string
 }
 
-func read(ctx context.Context, client kubernetes.Interface, req Request) (source, error) {
+func read(ctx context.Context, client kube.Client, req Request) (source, error) {
 	switch req.Ref.Kind {
 	case Service:
 		return fromService(ctx, client, req)
@@ -245,7 +245,7 @@ func failure(err error, verb, resource string, req Request) error {
 	return errors.New(msg)
 }
 
-func fromService(ctx context.Context, client kubernetes.Interface, req Request) (source, error) {
+func fromService(ctx context.Context, client kube.Client, req Request) (source, error) {
 	svc, err := client.CoreV1().Services(req.Namespace).Get(ctx, req.Ref.Name, metav1.GetOptions{})
 	if err != nil {
 		return source{}, failure(err, "get", "services", req)
@@ -261,7 +261,7 @@ func fromService(ctx context.Context, client kubernetes.Interface, req Request) 
 
 // fromWorkload reads a Deployment, ReplicaSet, StatefulSet or DaemonSet the one way: its selector finds the pods, one of
 // which must be ready, and the ports come from the pod template.
-func fromWorkload(ctx context.Context, client kubernetes.Interface, req Request) (source, error) {
+func fromWorkload(ctx context.Context, client kube.Client, req Request) (source, error) {
 	w, err := forward.ReadWorkload(ctx, client, req.Namespace, req.Ref)
 	if forward.IsNoSelector(err) {
 		return source{}, fmt.Errorf("%s: %w", describe(req), err)
@@ -304,7 +304,7 @@ func firstReady(pods []corev1.Pod) string {
 	return names[0]
 }
 
-func fromPod(ctx context.Context, client kubernetes.Interface, req Request) (source, error) {
+func fromPod(ctx context.Context, client kube.Client, req Request) (source, error) {
 	pod, err := client.CoreV1().Pods(req.Namespace).Get(ctx, req.Ref.Name, metav1.GetOptions{})
 	if err != nil {
 		return source{}, failure(err, "get", "pods", req)

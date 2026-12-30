@@ -11,9 +11,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 )
 
 // Replica is one pod behind a Service or a workload, with what a person needs to choose between them. Port is the
@@ -56,7 +56,7 @@ func (r Replica) Unforwardable() string {
 //
 // A forward to a workload carries the selector as its target, so of names the workload it was built from (deploy/web) and
 // takes the place of target when set.
-func Replicas(ctx context.Context, c kubernetes.Interface, namespace, target, of string, remote entry.PortRef) ([]Replica, error) {
+func Replicas(ctx context.Context, c kube.Client, namespace, target, of string, remote entry.PortRef) ([]Replica, error) {
 	r := resolver{client: c}
 	if of != "" {
 		target = of
@@ -207,7 +207,7 @@ func (r resolver) serviceState(ctx context.Context, namespace, name string, remo
 
 // ServiceState reads a Service once and returns the counts of its endpoints for the port the forward goes to and the pods
 // those endpoints name, sorted by name, each with its pod object.
-func ServiceState(ctx context.Context, c kubernetes.Interface, namespace, name string, remote entry.PortRef) (Endpoints, []Replica, error) {
+func ServiceState(ctx context.Context, c kube.Client, namespace, name string, remote entry.PortRef) (Endpoints, []Replica, error) {
 	return resolver{client: c}.serviceState(ctx, namespace, name, remote)
 }
 

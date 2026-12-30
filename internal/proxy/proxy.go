@@ -18,11 +18,11 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
@@ -33,7 +33,7 @@ const readHeaderTimeout = 10 * time.Second
 // Client starts proxies.
 type Client struct {
 	// Kubernetes reads the pods a workload's page goes through.
-	Kubernetes kubernetes.Interface
+	Kubernetes kube.Client
 	// The kubeconfig connection of the pinned context: its transport carries the user's credentials to the API server.
 	Config *rest.Config
 }

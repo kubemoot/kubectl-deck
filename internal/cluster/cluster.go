@@ -16,10 +16,10 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
@@ -56,7 +56,7 @@ type Pinned struct {
 	Down error
 	// Config and Client are built from the pinned context and never rebuilt.
 	Config *rest.Config
-	Client kubernetes.Interface
+	Client kube.Client
 	// Watch tells, for display only, when the kubeconfig's current context moved away from this one.
 	Watch *Watcher
 }
@@ -105,7 +105,7 @@ func Pin(ctx context.Context, flags *genericclioptions.ConfigFlags, checks ...Ch
 	if err != nil {
 		return nil, err
 	}
-	client, err := kubernetes.NewForConfig(cfg)
+	client, err := kube.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func runChecks(ctx context.Context, checks []Check, cfg *rest.Config) (down, err
 }
 
 // pinned is the Pinned of a connection; one that is down is not asked for its identity.
-func pinned(ctx context.Context, name, namespace string, cfg *rest.Config, client kubernetes.Interface, down error) *Pinned {
+func pinned(ctx context.Context, name, namespace string, cfg *rest.Config, client kube.Client, down error) *Pinned {
 	if down == nil {
 		return PinWith(ctx, name, namespace, cfg, client)
 	}
@@ -155,7 +155,7 @@ func pinned(ctx context.Context, name, namespace string, cfg *rest.Config, clien
 
 // PinWith builds a Pinned from an existing connection and reads the cluster's identity. Tests use it
 // with a fake clientset.
-func PinWith(ctx context.Context, contextName, namespace string, cfg *rest.Config, client kubernetes.Interface) *Pinned {
+func PinWith(ctx context.Context, contextName, namespace string, cfg *rest.Config, client kube.Client) *Pinned {
 	p := &Pinned{Context: contextName, Namespace: namespace, Config: cfg, Client: client}
 	if cfg != nil {
 		p.Server = normalizeServer(cfg.Host)
@@ -166,20 +166,20 @@ func PinWith(ctx context.Context, contextName, namespace string, cfg *rest.Confi
 
 // ServerVersion asks the API server for its version, once, for display. It returns "" when the server does not answer
 // within the identity timeout.
-func ServerVersion(ctx context.Context, client kubernetes.Interface) string {
+func ServerVersion(ctx context.Context, client kube.Client) string {
 	v, _ := CheckServer(ctx, client)
 	return v
 }
 
 // CheckServer is ServerVersion that also says why the server did not answer: the error its call returned, or the
 // timeout.
-func CheckServer(ctx context.Context, client kubernetes.Interface) (string, error) {
+func CheckServer(ctx context.Context, client kube.Client) (string, error) {
 	return checkServer(ctx, client, identityTimeout)
 }
 
 // Reach asks the API server for its version in one attempt. client-go asks again, a second apart, when a connection is
 // dropped; a refused or dropped connection is the answer here, so it is returned at once.
-func Reach(ctx context.Context, client kubernetes.Interface) error {
+func Reach(ctx context.Context, client kube.Client) error {
 	_, err := answerWithin(ctx, identityTimeout, func(ctx context.Context) (string, error) {
 		return "", client.Discovery().RESTClient().Get().AbsPath("/version").MaxRetries(0).Do(ctx).Error()
 	})
@@ -188,7 +188,7 @@ func Reach(ctx context.Context, client kubernetes.Interface) error {
 
 // checkServer is CheckServer with the time to wait for any answer. An answer that arrives, even a refusal, is returned
 // as it came; only silence for the whole time is the context's deadline.
-func checkServer(ctx context.Context, client kubernetes.Interface, wait time.Duration) (string, error) {
+func checkServer(ctx context.Context, client kube.Client, wait time.Duration) (string, error) {
 	return answerWithin(ctx, wait, func(context.Context) (string, error) {
 		info, err := client.Discovery().ServerVersion()
 		if err != nil {
@@ -222,12 +222,12 @@ func answerWithin(ctx context.Context, wait time.Duration, ask func(context.Cont
 
 // Identify returns the cluster's identity: server#uid, or the server alone with a note when the
 // kube-system namespace cannot be read.
-func Identify(ctx context.Context, client kubernetes.Interface, server string) (identity, note string) {
+func Identify(ctx context.Context, client kube.Client, server string) (identity, note string) {
 	identity, note, _ = identify(ctx, client, server)
 	return identity, note
 }
 
-func identify(ctx context.Context, client kubernetes.Interface, server string) (identity, note string, err error) {
+func identify(ctx context.Context, client kube.Client, server string) (identity, note string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, identityTimeout)
 	defer cancel()
 	ns, err := client.CoreV1().Namespaces().Get(ctx, systemNamespace, metav1.GetOptions{})

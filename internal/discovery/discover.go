@@ -13,10 +13,10 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/metadata"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 )
 
@@ -69,7 +69,7 @@ type failure struct {
 type Discoverer struct {
 	Meta    metadata.Interface
 	Dynamic dynamic.Interface
-	Client  kubernetes.Interface
+	Client  kube.Client
 	// Cluster is stamped on every entry, so a credential is never read from a different cluster.
 	Cluster string
 	// Context is the kubeconfig context the entries are read from; a login hint's commands name it with --context.
