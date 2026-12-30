@@ -1,10 +1,14 @@
 package tui
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/kubemoot/kubectl-deck/internal/menu"
+)
 
 func TestAForwardThatWaitsForItsFirstUseHasItsOwnWords(t *testing.T) {
 	m := Model{}
-	if got := m.forwardDot(statusWaitingForUse); got.words != statusWaitingForUse || got.glyph != dotIdle {
+	if got := m.forwardDot(menu.StatusWaiting); got.words != menu.StatusWaiting || got.glyph != dotIdle {
 		t.Fatalf("%+v", got)
 	}
 }

@@ -140,7 +140,7 @@ func (t theme) kind(kind string) lipgloss.Style {
 // state styles the state badge of a row: up is green, a failure red, anything on its way amber.
 func (t theme) state(status string) lipgloss.Style {
 	switch status {
-	case "up", menu.StatusElsewhere:
+	case menu.StatusUp, menu.StatusElsewhere:
 		return t.up
 	case "error", "failed", "down":
 		return t.down

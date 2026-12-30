@@ -142,6 +142,15 @@ func cleanNames(in []string) []string {
 	return out
 }
 
+// The states of a forward, as a row holds them in Status.
+const (
+	StatusStarting     = string(forward.Starting)
+	StatusUp           = string(forward.Up)
+	StatusReconnecting = string(forward.Reconnecting)
+	StatusLost         = string(forward.Lost)
+	StatusWaiting      = string(forward.Waiting)
+)
+
 // StatusElsewhere is the state of a forward that is up, started by a deck in another terminal.
 const StatusElsewhere = "up elsewhere"
 
