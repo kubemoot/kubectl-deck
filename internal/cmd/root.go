@@ -55,6 +55,7 @@ context once when it starts and never follows a later "kubectl config use-contex
 		SilenceErrors: true,
 		RunE:          a.runMenu,
 	}
+	a.streams = streams
 	root.SetIn(streams.In)
 	root.SetOut(sanitize.NewWriter(streams.Out))
 	root.SetErr(sanitize.NewWriter(streams.Err))
@@ -77,15 +78,26 @@ func Execute() int {
 	a.terminated = func() bool { return len(term) > 0 }
 	root := newRoot(a, Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
 	if err := root.ExecuteContext(ctx); err != nil {
-		errOut := sanitize.NewWriter(os.Stderr)
-		_, _ = errOut.Write([]byte("kubectl-deck: " + err.Error() + "\n"))
+		sayFailure(sanitize.NewWriter(os.Stderr), err)
 		return exitStatus(err)
 	}
 	return 0
 }
 
+// sayFailure prints why deck failed. The status of a command deck ran says enough by itself.
+func sayFailure(w io.Writer, err error) {
+	var ran commandExit
+	if !errors.As(err, &ran) {
+		_, _ = w.Write([]byte("kubectl-deck: " + err.Error() + "\n"))
+	}
+}
+
 // exitStatus is the exit status of a failed command.
 func exitStatus(err error) int {
+	var ran commandExit
+	if errors.As(err, &ran) {
+		return ran.code
+	}
 	var u usageError
 	var n notFoundError
 	switch {

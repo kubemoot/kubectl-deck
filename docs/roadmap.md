@@ -16,7 +16,6 @@ Nothing is scheduled next. An item from Later moves up when someone needs it.
 
 ## Later
 
-- Run a command after the forwards start, and stop the forwards when it exits.
 - A header-injection proxy, so logins need no clipboard.
 
 ## Not planned

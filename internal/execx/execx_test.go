@@ -27,6 +27,11 @@ func TestMain(m *testing.M) {
 		n, _ := os.Stdin.Read(b[:])
 		_, _ = os.Stdout.Write(b[:n])
 		os.Exit(0)
+	case "killed":
+		if self, err := os.FindProcess(os.Getpid()); err == nil {
+			_ = self.Kill()
+		}
+		time.Sleep(time.Hour)
 	case "hang":
 		time.Sleep(time.Hour)
 	}

@@ -52,7 +52,9 @@ type portForwarder struct {
 }
 
 func (f portForwarder) Start(_ context.Context, spec forward.Spec) (forward.Handle, error) {
-	f.got.Store(int64(spec.LocalPort))
+	if f.got != nil {
+		f.got.Store(int64(spec.LocalPort))
+	}
 	if f.fail != nil {
 		return nil, f.fail
 	}

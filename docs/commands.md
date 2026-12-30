@@ -382,6 +382,41 @@ done < lines
 kill "$pid"
 ```
 
+### Run a command with the forwards
+
+```bash
+kubectl deck up grafana prometheus --context homelab -- ./check-dashboards.sh
+kubectl deck up grafana --context homelab -- sh -c 'curl -sf "$DECK_GRAFANA_URL/api/health"'
+```
+
+The quotes in the second line matter: your shell expands `"$DECK_GRAFANA_URL"` before deck runs, when the variable is
+not set yet, so give it to a shell that deck starts (`sh -c '...'` in single quotes) or to a script.
+
+With `--` and a command, `up` starts the forwards, waits until every one is up, and then runs the command with its
+standard input, output and error attached. The lines `up` prints, and later state changes, go to standard error, so
+standard output is the command's alone; there is no `ready` line. The variables below are final: every forward has
+started before the command runs, so none of their addresses waits to be decided. When a forward cannot come up, `up` exits 1 and does
+not run the command. The command needs its forwards up, so every one starts now, also one with `--on-first-use` or
+[`start`](settings.md#entries) `on-first-use`; deck says so on standard error when that overrides one.
+
+For each forward the command's environment has two variables, where `<NAME>` is the entry name uppercased with every
+character other than an ASCII letter or digit turned into `_`:
+
+| Variable | Value |
+|----------|-------|
+| `DECK_<NAME>_URL` | the address deck would open, such as `http://grafana.localhost:24213` |
+| `DECK_<NAME>_PORT` | the local port |
+
+Two names that give the same variables, such as `argo-cd` and `argo cd`, are a usage error before anything starts. A
+link or command entry gets no variables.
+
+Ctrl-C in a terminal reaches the command as it reaches deck, and deck waits for the command to end. A signal sent to the
+deck process alone is not passed on to the command: signal the process group, or the command. When the command exits, deck stops the forwards it started, leaves forwards held by another deck alone, and exits with the
+command's exit status (128 plus the signal number when a signal ended it). When deck is told to end before the command
+starts, it exits 130. A forward that another deck held and `up` cannot take over is reported on standard error, and the
+others are still watched. A forward that is lost while the command runs is reported on standard error, and the command keeps
+running.
+
 ## `kubectl deck status <entry | kind/name>`
 
 Says whether the pods behind an entry, or a Service, workload or Pod, are ready, and why not. It only reads.
@@ -435,6 +470,8 @@ entry that comes from an HTTPRoute or an Ingress lists the routes of the first S
 its own namespace; when it names none, `routes` says so. See [exit codes](#exit-codes).
 
 ## Exit codes
+
+`up -- <command>` exits with the command's status once the command has run; the codes below apply until then.
 
 The menu, `up`, `status`, `routes`, `open` and `annotate` ask the cluster's API server once before anything else,
 showing `connecting to <context>` when standard error is a terminal. When it cannot be reached, `up`, `status`, `routes`
