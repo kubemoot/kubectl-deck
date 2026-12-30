@@ -34,6 +34,7 @@ check "a missing repository is refused" 1 "$(env -u GITHUB_REPOSITORY bash "${sc
 wf="${here}/../workflows/publish-release.yaml"
 check "the workflow does not use the krew-release-bot action (its image is tag-pinned)" "0" "$(grep -c 'uses: rajatjindal/krew-release-bot' "${wf}" || true)"
 check "the krew-bump job runs the digest-pinned script" "1" "$(grep -c 'run: bash .github/scripts/run-krew-release-bot.sh' "${wf}")"
+check "krew_bump is true by default" "1" "$(grep -A4 '^      krew_bump:' "${wf}" | grep -c 'default: true')"
 check "the krew-bump job states success() of publish" "1" "$(grep -c "if: \${{ success() && needs.prepare.outputs.krew_bump == 'true' }}" "${wf}")"
 
 [ "${failures}" -eq 0 ] || { echo "${failures} failed"; exit 1; }

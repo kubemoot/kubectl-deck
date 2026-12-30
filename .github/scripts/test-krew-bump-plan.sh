@@ -10,8 +10,8 @@ run_of() { bash "${script}" "$@" | sed -n 's/^run=//p'; }
 reason_of() { bash "${script}" "$@" | sed -n 's/^reason=//p'; }
 
 check "a real run of a final tag with krew_bump runs the bot" "true" "$(run_of false true v0.99.0)"
-check "krew_bump false (the default) does not run it" "false" "$(run_of false false v0.99.0)"
-check "the reason names the first manual pull request" "1" "$(reason_of false false v0.99.0 | grep -c 'first krew-index pull request')"
+check "krew_bump false does not run it" "false" "$(run_of false false v0.99.0)"
+check "the reason says krew_bump is false" "1" "$(reason_of false false v0.99.0 | grep -c 'krew_bump is false')"
 check "a dry run never runs it, even with krew_bump" "false" "$(run_of true true v0.99.0)"
 check "the dry-run reason says so" "a dry run never opens a krew-index pull request" "$(reason_of true true v0.99.0)"
 for tag in v0.99.0-rc.1 v0.99.0-rc.12 v1.0.0-beta v0.99 0.99.0 v0.99.0.1 v0.99.0+build "" latest; do
