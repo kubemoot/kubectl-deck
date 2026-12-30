@@ -5,7 +5,7 @@ labels:
 body:
   - type: markdown
     attributes:
-      value: "This repository is kubectl deck, the kubectl plugin that lists, opens and port-forwards your cluster's dashboards. Something that worked or should work does not? File a Bug report instead; this form is for something new or different."
+      value: "This repository is kubectl deck, the kubectl plugin that lists, opens and port-forwards your cluster's web UIs. Something that worked or should work does not? File a Bug report instead; this form is for something new or different."
   - type: checkboxes
     id: searched
     attributes:

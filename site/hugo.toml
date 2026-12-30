@@ -61,7 +61,7 @@ defaultContentLanguage = "en"
     target = "static/settings.schema.json"
 
 [params]
-  description = "kubectl deck is a kubectl plugin with a terminal UI that lists the web dashboards a cluster runs and opens them in your browser."
+  description = "kubectl deck is a kubectl plugin with a terminal UI that lists the web UIs a cluster runs and opens them in your browser."
   copyright = "The kubectl deck authors, [Apache License 2.0](https://github.com/kubemoot/kubectl-deck/blob/main/LICENSE)"
   github_repo = "https://github.com/kubemoot/kubectl-deck"
   github_branch = "main"

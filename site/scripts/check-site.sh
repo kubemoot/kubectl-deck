@@ -19,7 +19,7 @@ public="${1:?usage: check-site.sh PUBLIC_DIR}"
 docs="${DOCS_DIR:-$here/../../docs}"
 base="${SITE_BASE_PATH:-/kubectl-deck/}"
 allowed_org="${ALLOWED_ORG_HREFS:-}"
-readonly TAGLINE="Every dashboard on your cluster, one keystroke away."
+readonly TAGLINE="Every web UI and tool for your cluster, one keystroke away."
 readonly HOME_FILE="index.html"
 readonly SAME_ORIGIN="https://kubemoot.github.io/"
 # A link to the Kubemoot host or a subdomain of it, with or without a scheme (not another host that merely ends in the same letters).

@@ -8,9 +8,9 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18503/badge)](https://www.bestpractices.dev/projects/18503)
 [![krew](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fkubernetes-sigs%2Fkrew-index%2Fmaster%2Fplugins%2Fdeck.yaml&query=%24.spec.version&label=krew)](https://github.com/kubernetes-sigs/krew-index/blob/master/plugins/deck.yaml)
 
-**Every dashboard on your cluster, one keystroke away.**
+**Every web UI and tool for your cluster, one keystroke away.**
 
-kubectl deck is a kubectl plugin with a terminal UI. Run `kubectl deck` and it lists the web dashboards your cluster
+kubectl deck is a kubectl plugin with a terminal UI. Run `kubectl deck` and it lists the web UIs your cluster
 already runs (Grafana, Headlamp, Argo CD, Prometheus and more), grouped into a menu. The aim of the project is to make a
 cluster's web UIs as easy to reach as its resources. Pick one and deck opens it in your browser, through a port-forward
 or its public address, with the login token copied when deck knows the login. It uses only the access kubectl already
@@ -27,7 +27,7 @@ kubectl krew install deck
 kubectl deck
 ```
 
-Pick an entry with the arrows and Enter, and the dashboard opens in your browser, signed in through the copied token
+Pick an entry with the arrows and Enter, and it opens in your browser, signed in through the copied token
 when deck knows the login. You annotate and configure nothing: discovery works with zero setup through the
 built-in catalog, using only the access kubectl already has. A fresh install on an existing cluster writes no files.
 
@@ -164,7 +164,7 @@ To work on deck: [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md)
 
 ## Why the name
 
-A deck is the set of screens an operator watches, and deck is a menu of your cluster's dashboards. It is also short
+A deck is the set of screens an operator watches, and deck is a menu of your cluster's web UIs and tools. It is also short
 to type: `kubectl deck`.
 
 ## License

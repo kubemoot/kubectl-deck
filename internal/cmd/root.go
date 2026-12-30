@@ -29,8 +29,8 @@ func NewRoot(streams Streams) *cobra.Command {
 func newRoot(a *app, streams Streams) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "kubectl-deck",
-		Short: "A menu of the dashboards in your cluster",
-		Long: `kubectl deck lists the dashboards your cluster advertises and opens one: it starts the
+		Short: "A menu of your cluster's web UIs and tools",
+		Long: `kubectl deck lists the web UIs your cluster advertises and opens one: it starts the
 port-forward, keeps it up when the pod is replaced, copies the login to the clipboard and opens
 your browser. Entries come from Homepage annotations (gethomepage.dev/*) on Services, HTTPRoutes and
 Ingresses, and from a JSON settings file for anything that cannot be annotated.
