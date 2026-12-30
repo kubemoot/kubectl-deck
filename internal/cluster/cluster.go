@@ -103,7 +103,7 @@ func Pin(ctx context.Context, flags *Flags, checks ...Check) (*Pinned, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := kube.NewForConfig(cfg)
+	client, err := NewClient(cfg)
 	if err != nil {
 		return nil, err
 	}
