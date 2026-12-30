@@ -181,9 +181,10 @@ func (a *app) lookAt(ctx context.Context, s *session.Session, e entry.Entry, por
 }
 
 // lookDeclared forwards to the entry's port and looks at it, given the protocol the port declares. A look reads no
-// credential: the entry goes in without one, so no Secret is read and nothing is copied to the clipboard.
+// credential and changes no login: the entry goes in without one and marked as a look, so no Secret is read, nothing is
+// copied to the clipboard, and a header login that is already open stays open.
 func (a *app) lookDeclared(ctx context.Context, s *session.Session, e entry.Entry, declared string) (portcheck.Report, error) {
-	e.Credential = nil
+	e.Credential, e.LookOnly = nil, true
 	var rep portcheck.Report
 	gate := func(ctx context.Context, link string) session.Verdict {
 		rep = a.inspect(ctx, link, declared)
