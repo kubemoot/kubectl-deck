@@ -73,7 +73,8 @@ func (e Env) List() []Listed {
 	return out
 }
 
-// folderNames are the skins of the k9s folders that are not built in, sorted.
+// folderNames are the skins of the k9s folders that are not built in, sorted. A file named for one of the setting's own
+// words, deck or k9s, cannot be chosen by name, so it is left out.
 func (e Env) folderNames() []string {
 	var names []string
 	for _, dir := range e.skinDirs() {
@@ -83,7 +84,7 @@ func (e Env) folderNames() []string {
 		}
 		for _, entry := range entries {
 			name, found := strings.CutSuffix(entry.Name(), ".yaml")
-			if found && name != "" && !IsPath(name) && builtin(name) == nil {
+			if found && name != "" && !IsPath(name) && name != Own && name != Follow && builtin(name) == nil {
 				names = append(names, name)
 			}
 		}
