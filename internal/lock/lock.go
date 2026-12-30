@@ -22,6 +22,7 @@ import (
 
 	"github.com/gofrs/flock"
 
+	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
@@ -89,9 +90,9 @@ type Info struct {
 // The states of a record that change how another deck looks at the forward: the port of one that waits for its first use
 // is bound, and a connection to it would start the forward, and one that is lost or reconnecting serves nothing.
 const (
-	StateWaiting      = "waiting for first use"
-	StateReconnecting = "reconnecting"
-	StateLost         = "lost"
+	StateWaiting      = string(forward.Waiting)
+	StateReconnecting = string(forward.Reconnecting)
+	StateLost         = string(forward.Lost)
 )
 
 // serving says whether the forward of the record can be used. It dials the port only when dialing has no effect.

@@ -24,9 +24,9 @@ func stateChange(before, after []menu.Row) string {
 			continue
 		}
 		switch r.Status {
-		case "up":
+		case menu.StatusUp:
 			return sanitize.Clean(r.Name) + " is up"
-		case "lost":
+		case menu.StatusLost:
 			return sanitize.Clean(r.Name) + " forward lost"
 		}
 	}

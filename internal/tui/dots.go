@@ -34,10 +34,9 @@ var spinFrames = []string{dotStarting, "◜", "◠", "◝", "◞", "◡", "◟"}
 
 // The words of the states the dots stand for.
 const (
-	statusWaitingForUse = "waiting for first use"
-	wordAnswering       = "answering"
-	wordNoAnswer        = "no answer"
-	wordElsewhere       = "up elsewhere: in another terminal"
+	wordAnswering = "answering"
+	wordNoAnswer  = "no answer"
+	wordElsewhere = "up elsewhere: in another terminal"
 )
 
 // legendEntry is one dot and what it means, for the detail pane and the help screen.
@@ -74,15 +73,15 @@ func (m Model) dotFor(r menu.Row) dotInfo {
 
 func (m Model) forwardDot(status string) dotInfo {
 	switch status {
-	case "up":
+	case menu.StatusUp:
 		return dotInfo{dotUp, wordAnswering, m.th.up}
 	case menu.StatusElsewhere:
 		return dotInfo{dotElsewhere, wordElsewhere, m.th.up}
-	case "starting", "reconnecting":
+	case menu.StatusStarting, menu.StatusReconnecting:
 		return dotInfo{m.spinGlyph(), status, m.th.warn}
-	case statusWaitingForUse:
-		return dotInfo{dotIdle, statusWaitingForUse, m.th.up}
-	case "lost":
+	case menu.StatusWaiting:
+		return dotInfo{dotIdle, menu.StatusWaiting, m.th.up}
+	case menu.StatusLost:
 		return dotInfo{dotNoAnswer, "no answer (the forward is lost)", m.th.warn}
 	default:
 		return dotInfo{dotIdle, "idle", m.th.dim}
@@ -131,7 +130,7 @@ func (m Model) needSpin() bool {
 		return true
 	}
 	for _, r := range m.rows {
-		if r.Kind == kindForward && (r.Status == "starting" || r.Status == "reconnecting") {
+		if r.Kind == kindForward && (r.Status == menu.StatusStarting || r.Status == menu.StatusReconnecting) {
 			return true
 		}
 	}
