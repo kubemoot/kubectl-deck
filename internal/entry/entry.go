@@ -178,6 +178,9 @@ type Entry struct {
 	Of string `json:"-"`
 	// As is the target as the person wrote it (deploy/web) when Target is the selector it stands for.
 	As string `json:"-"`
+	// LookOnly marks an open that only looks at the forwarded port: a header login already in front of the forward is
+	// left as it is. The caller takes the credential off such an entry.
+	LookOnly bool `json:"-"`
 }
 
 // Override changes a discovered entry, found by its discovered name.
