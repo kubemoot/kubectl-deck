@@ -277,6 +277,12 @@ func addressOf(e entry.Entry, localPort int, via string) string {
 	return ""
 }
 
+// The ways a row's LoginMode can read, for the views that show a row and see nothing else.
+const (
+	LoginHeader    = entry.LoginHeader
+	LoginClipboard = entry.LoginClipboard
+)
+
 // loginMode names how the credential reaches the application of a forward; an entry with none has no mode.
 func loginMode(e entry.Entry) string {
 	switch {

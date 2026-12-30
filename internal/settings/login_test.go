@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kubemoot/kubectl-deck/internal/config"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 )
 
@@ -83,5 +84,16 @@ func TestAnOverrideFormOffersAndSavesTheLogin(t *testing.T) {
 	applyOverrideForm(&o, url.Values{})
 	if o.Login != entry.LoginHeader {
 		t.Fatal("a form that does not post the login dropped it")
+	}
+}
+
+func TestAHeaderOverrideOfAnEntryDeckCannotSeeStillAsks(t *testing.T) {
+	next := &config.File{Overrides: []entry.Override{{Name: "gone", Login: entry.LoginHeader}}}
+	got := confirmations(&config.File{}, next, nil)
+	if len(got) != 1 || !strings.Contains(got[0].text, "as a header") {
+		t.Fatalf("%+v", got)
+	}
+	if again := confirmations(next, next, nil); len(again) != 0 {
+		t.Fatalf("an unchanged override asked again: %+v", again)
 	}
 }

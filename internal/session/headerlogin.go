@@ -103,28 +103,37 @@ func (s *Session) loginFor(c Connection, e entry.Entry, link string, header *aut
 	if landing == "" {
 		landing = "/"
 	}
-	key := forwardKey(c.Pin.Identity, e)
+	p, replaced, err := s.placeLogin(forwardKey(c.Pin.Identity, e), e, u.Scheme, port, header)
+	if replaced != nil {
+		replaced.Close() // outside the lock: a request in flight asks for the forward's state under it
+	}
+	return p, landing, err
+}
+
+// placeLogin keeps the entry's listener in front of the port, or starts one and hands back the one it replaced.
+func (s *Session) placeLogin(key lock.Key, e entry.Entry, scheme string, port int, header *auth.Header) (p, replaced *loginproxy.Proxy, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.running[key.Name()]
 	if st == nil {
-		return nil, "", errors.New("the forward was stopped")
+		return nil, nil, errors.New("the forward was stopped")
 	}
-	if p := st.logins[e.Name]; p != nil && p.Upstream() == port {
-		p.SetLogin(header)
-		return p, landing, nil
+	old := st.logins[e.Name]
+	if old != nil && old.Upstream() == port {
+		old.SetLogin(header)
+		return old, nil, nil
 	}
-	p, err := loginproxy.Start(loginproxy.Options{
-		Label: e.HostLabel(), Port: port, Scheme: u.Scheme, Ready: func() bool { return s.forwardUp(key) },
+	p, err = loginproxy.Start(loginproxy.Options{
+		Label: e.HostLabel(), Port: port, Scheme: scheme, Ready: func() bool { return s.forwardUp(key) },
 	}, header)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	if st.logins == nil {
 		st.logins = map[string]*loginproxy.Proxy{}
 	}
 	st.logins[e.Name] = p
-	return p, landing, nil
+	return p, old, nil
 }
 
 // dropLogin ends the header login of the entry, when an open asks for the clipboard instead.

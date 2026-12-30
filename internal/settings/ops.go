@@ -174,7 +174,12 @@ func confirmations(cur, next *config.File, discovered map[string]entry.Entry) []
 		before := oldO[o.Name]
 		out = append(out, commandChanges(o.Name, before.Argv, o.Argv, before.Credential, o.Credential)...)
 		base := discovered[o.Name]
-		out = append(out, credentialChanges(o.Name, whereOfOverride(before, base), whereOfOverride(o, base))...)
+		was, now := whereOfOverride(before, base), whereOfOverride(o, base)
+		out = append(out, credentialChanges(o.Name, was, now)...)
+		// Without the discovered entry deck cannot see the credential the override will meet, so it asks anyway.
+		if !hasCred(now.cred) && turnsHeaderOn(was, now) {
+			out = append(out, change{o.Name, kindCredential, "deck sends this entry's credential to the application as a header"})
+		}
 	}
 	return out
 }
@@ -209,8 +214,13 @@ func whereOfOverride(o entry.Override, base entry.Entry) where {
 	return w
 }
 
+func turnsHeaderOn(before, after where) bool {
+	return after.login == entry.LoginHeader && before.login != entry.LoginHeader
+}
+
 // credentialChanges lists what moves a credential: adding one, changing where it is read, changing the address,
-// target, namespace or path an entry that has one goes to, or having deck send it as a header without being pasted. The text shows the old and the new value.
+// target, namespace or path an entry that has one goes to, or having deck send it as a header without being pasted.
+// The text shows the old and the new value.
 func credentialChanges(name string, before, after where) []change {
 	if !hasCred(after.cred) {
 		return nil
@@ -233,7 +243,7 @@ func credentialChanges(name string, before, after where) []change {
 			out = append(out, change{name, kindCredential, f.label + " " + strconv.Quote(f.old) + " -> " + strconv.Quote(f.new) + " (this entry has a credential)"})
 		}
 	}
-	if after.login == entry.LoginHeader && before.login != entry.LoginHeader {
+	if turnsHeaderOn(before, after) {
 		out = append(out, change{name, kindCredential, "deck sends it to the application as a header (this entry has a credential)"})
 	}
 	return out
