@@ -54,6 +54,8 @@ type app struct {
 	sensor forward.Sensor
 	// streams are the command line's own streams, unwrapped: what a command run beside the forwards is attached to.
 	streams Streams
+	// fromTerminal says a terminal gives that command its Ctrl+C itself; nil asks the system, and tests replace it.
+	fromTerminal func(pid int) bool
 	// copied remembers the credential deck last put on the clipboard, to clear it on a switch of context.
 	copied copyTracker
 	// need says how much of the command needs the cluster, so whether its server is asked before anything else is.

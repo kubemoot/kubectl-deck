@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +34,8 @@ func TestMain(m *testing.M) {
 			_ = self.Kill()
 		}
 		time.Sleep(time.Hour)
+	case "ready", "deaf":
+		takeSignals(os.Getenv(helperEnv))
 	case "hang":
 		time.Sleep(time.Hour)
 	}
@@ -199,4 +203,14 @@ func TestDescribeKeepsTheCauseWhenThereIsNothingToUnwrap(t *testing.T) {
 	if !strings.Contains(err.Error(), "permission denied") || strings.HasSuffix(err.Error(), "<nil>") {
 		t.Fatalf("the cause must not be nil: %v", err)
 	}
+}
+
+// takeSignals says it is ready and reads its input to the end. Deaf, it takes interrupts and goes on.
+func takeSignals(mode string) {
+	if mode == "deaf" {
+		signal.Notify(make(chan os.Signal, 1), os.Interrupt)
+	}
+	_, _ = os.Stdout.WriteString("ready")
+	_, _ = io.ReadAll(os.Stdin)
+	os.Exit(0)
 }

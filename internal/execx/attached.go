@@ -10,13 +10,28 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 )
 
-// ErrLeftRunning is that of a second interrupt: the caller goes, and the program is left to end by itself.
-var ErrLeftRunning = errors.New("a second interrupt arrived while the program was still running")
+// The ways an attached program ends other than by itself.
+var (
+	// ErrLeftRunning is that of a second interrupt: the caller goes, and the program is left to end by itself.
+	ErrLeftRunning = errors.New("a second interrupt arrived while the program was still running")
+	// ErrNotStarted is that of a signal that arrived before the program started, so it was not started.
+	ErrNotStarted = errors.New("a signal arrived before the program started")
+)
 
-// Attached runs argv with the given streams and with env added to this process's environment, passes on to it the
-// interrupts and termination requests that arrive on signals, and returns its exit status. A second interrupt returns
-// ErrLeftRunning without waiting longer. Any other error means it did not run.
-func Attached(argv, env []string, in io.Reader, out, errOut io.Writer, signals <-chan os.Signal) (int, error) {
+// Relay is what is passed on to an attached program.
+type Relay struct {
+	// Signals are the interrupts and termination requests this process receives; nil gives none.
+	Signals <-chan os.Signal
+	// FromTerminal says a terminal delivers an interrupt to the program without this process; nil asks the system.
+	FromTerminal func(pid int) bool
+	// running says whether the program has not ended; nil asks the system.
+	running func(pid int) bool
+}
+
+// Attached runs argv with the given streams and with env added to this process's environment, passes on to it what
+// relay hears, and returns its exit status. A second interrupt passed on returns ErrLeftRunning without waiting longer,
+// and a signal already there returns ErrNotStarted. Any other error means it did not run.
+func Attached(argv, env []string, in io.Reader, out, errOut io.Writer, relay Relay) (int, error) {
 	ctx := context.Background()
 	cmd, err := Command(ctx, argv)
 	if err != nil {
@@ -24,10 +39,15 @@ func Attached(argv, env []string, in io.Reader, out, errOut io.Writer, signals <
 	}
 	cmd.Env = append(cmd.Environ(), env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errOut
+	select {
+	case <-relay.Signals:
+		return 0, ErrNotStarted
+	default:
+	}
 	if err := cmd.Start(); err != nil {
 		return 0, describe(ctx, argv[0], err)
 	}
-	err = wait(cmd, signals)
+	err = relay.wait(cmd)
 	var exit *exec.ExitError
 	if errors.Is(err, ErrLeftRunning) {
 		return 0, err
@@ -39,7 +59,7 @@ func Attached(argv, env []string, in io.Reader, out, errOut io.Writer, signals <
 }
 
 // wait waits for the program to end, passing on each signal meanwhile.
-func wait(cmd *exec.Cmd, signals <-chan os.Signal) error {
+func (r Relay) wait(cmd *exec.Cmd) error {
 	ended := make(chan error, 1)
 	safego.Go(func() { ended <- cmd.Wait() })
 	interrupts := 0
@@ -47,14 +67,42 @@ func wait(cmd *exec.Cmd, signals <-chan os.Signal) error {
 		select {
 		case err := <-ended:
 			return err
-		case sig := <-signals:
-			passOn(cmd, sig)
+		case sig := <-r.Signals:
+			if !r.pass(cmd, sig) {
+				continue
+			}
 			if sig == os.Interrupt {
 				interrupts++
 			}
-			if interrupts == 2 {
-				return ErrLeftRunning
+			if interrupts < 2 {
+				continue
 			}
+			// The second interrupt may arrive as the program ends; then its own status is the answer.
+			if !r.stillRunning(cmd.Process.Pid) {
+				return <-ended
+			}
+			return ErrLeftRunning
 		}
 	}
+}
+
+// pass passes the signal on, unless it is an interrupt the terminal gives the program itself, and says whether it did.
+// At a terminal a repeated Ctrl+C is then the program's alone to read, as psql and a shell expect.
+func (r Relay) pass(cmd *exec.Cmd, sig os.Signal) bool {
+	fromTerminal := r.FromTerminal
+	if fromTerminal == nil {
+		fromTerminal = TerminalDelivers
+	}
+	if sig == os.Interrupt && fromTerminal(cmd.Process.Pid) {
+		return false
+	}
+	passOn(cmd, sig)
+	return true
+}
+
+func (r Relay) stillRunning(pid int) bool {
+	if r.running != nil {
+		return r.running(pid)
+	}
+	return running(pid)
 }
