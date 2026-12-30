@@ -2,21 +2,28 @@
 title: "Roadmap"
 linkTitle: "Roadmap"
 weight: 110
-description: "What may come next, with no dates."
+description: "What the next year holds, with no dates."
 aliases: ["/roadmap.html"]
 ---
 
 # Roadmap
 
-What may come next, with no dates. An item moves when someone needs it.
+deck is small and maintained by its author. This page says what the project intends for the next year and what it will
+not do. There are no dates.
 
 ## Next
 
-Nothing is scheduled next.
+The coming year is upkeep, not new scope:
+
+- Follow each Kubernetes and client-go release.
+- Keep the krew listing current with every release.
+- Keep the OpenSSF Best Practices criteria and the Scorecard checks met.
+- Fix what users report.
 
 ## Later
 
-Nothing is listed here now.
+Nothing is planned. Ideas and requests are welcome as [GitHub issues or discussions](https://github.com/kubemoot/kubectl-deck/issues).
+A good idea moves to Next when someone needs it.
 
 ## Not planned
 
