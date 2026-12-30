@@ -27,7 +27,7 @@ import (
 // The browser is Chrome (browser_chromium_medium_test.go), or Safari's engine, WebKit, with DECK_BROWSER_ENGINE=webkit
 // (browser_webkit_medium_test.go). Run them locally with make test-browser or make test-browser-webkit.
 
-// axeSHA256 is the hash of the pinned axe-core 4.14.1 file; changing the file means changing this on purpose.
+// axeSHA256 is the hash of the pinned axe-core file; changing the file means changing this on purpose.
 const axeSHA256 = "29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c"
 
 const (
