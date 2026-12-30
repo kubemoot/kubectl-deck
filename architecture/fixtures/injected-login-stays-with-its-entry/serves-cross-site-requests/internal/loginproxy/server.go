@@ -47,9 +47,8 @@ func newReverseProxy(p *Proxy, rt http.RoundTripper) *httputil.ReverseProxy {
 }
 
 func (p *Proxy) fromElsewhere(r *http.Request) bool {
-	site := r.Header.Get("Sec-Fetch-Site")
-	if site != "" && site != "same-origin" && site != "none" {
-		return true
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		return site != "same-origin" && site != "none"
 	}
 	own := p.URL("")
 	origins := r.Header.Values("Origin")
@@ -64,5 +63,5 @@ func (p *Proxy) fromElsewhere(r *http.Request) bool {
 	if r.Header.Get("Upgrade") != "" {
 		return true
 	}
-	return site == "" && r.Method != http.MethodGet && r.Method != http.MethodHead
+	return r.Method != http.MethodGet && r.Method != http.MethodHead
 }
