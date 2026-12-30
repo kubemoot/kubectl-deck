@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
@@ -38,9 +40,39 @@ func runChild(mode string) {
 	case "wait":
 		fmt.Println("child-ready")
 		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+	case "signal", "stubborn":
+		reportSignals(mode == "stubborn")
+	case "bystander":
+		_, _ = io.ReadAll(os.Stdin)
 	}
 	status, _ := strconv.Atoi(os.Getenv(childStatusEnv))
 	os.Exit(status)
+}
+
+// reportSignals says ready, then names each signal it gets; it ends on the first one with status 7, or, stubborn, when
+// its input ends.
+func reportSignals(stubborn bool) {
+	got := make(chan os.Signal, 4)
+	signal.Notify(got, os.Interrupt, syscall.SIGTERM)
+	ended := make(chan struct{})
+	if stubborn {
+		go func() {
+			_, _ = io.ReadAll(os.Stdin)
+			close(ended)
+		}()
+	}
+	fmt.Println("child-ready")
+	for {
+		select {
+		case sig := <-got:
+			fmt.Println("got " + sig.String())
+			if !stubborn {
+				os.Exit(7)
+			}
+		case <-ended:
+			return
+		}
+	}
 }
 
 func TestAnEntryNameBecomesAVariableName(t *testing.T) {
