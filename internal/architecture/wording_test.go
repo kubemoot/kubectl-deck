@@ -38,6 +38,7 @@ var allowedPhrases = []*regexp.Regexp{
 	regexp.MustCompile(`Config and Client`),        // the client-go rest.Config type
 	regexp.MustCompile(`in-cluster configuration`), // the kubeconfig's own word
 	regexp.MustCompile(`htmx-config`),              // the name of htmx's own meta tag
+	regexp.MustCompile(`\bconfig\.yaml\b`),         // the name of k9s's own file, which deck reads for its skin
 }
 
 // wordingFindings lists each use of the old word in text that no allowed phrase covers.
