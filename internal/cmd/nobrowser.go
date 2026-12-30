@@ -2,14 +2,14 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"io"
 
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
+	"github.com/kubemoot/kubectl-deck/internal/session"
 )
 
 // errNoBrowser is why a page could not be opened when --no-browser is on: the address is shown instead.
-var errNoBrowser = errors.New("--no-browser is set")
+var errNoBrowser = session.ErrNoBrowser
 
 // printOpener stands in for the browser with --no-browser: it prints the address as a link for the person to open by
 // hand. It never copies the address: the clipboard holds the credential, when the entry has one, and an address copied

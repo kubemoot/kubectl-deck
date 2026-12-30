@@ -31,7 +31,7 @@ Without `DECK_BROWSER_TEST=1`, a browser that does not start skips the tests; wi
 - Tests do not sleep to wait for something. A test waits on a state (a channel, a status update) and ends the moment it
   holds. Timeouts are safety nets and are never raised to fix a flake: find the missing state transition.
 - Packages with concurrency also run with the race detector many times: `make test-race-concurrent` runs
-  `forward`, `lock`, `clipboard` and `session` with `-race -count=20`.
+  `forward`, `lock`, `clipboard`, `session` and `loginproxy` with `-race -count=20`.
 - Fake credentials are built at run time, never written as literals, so no secret scanner can mistake a fixture for a leak.
 - Terminal text is tested with the escape sequences a hostile cluster could send, and the test checks none reaches the output.
 - A fuzz target (`FuzzXxx`) runs its seed corpus in the short tier and fuzzes briefly in Staging.

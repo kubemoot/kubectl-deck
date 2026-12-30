@@ -24,6 +24,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/lock"
+	"github.com/kubemoot/kubectl-deck/internal/loginproxy"
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
 	"github.com/kubemoot/kubectl-deck/internal/pages"
 	"github.com/kubemoot/kubectl-deck/internal/portholder"
@@ -109,6 +110,8 @@ type started struct {
 	// record is what other terminals read, rewritten when the forward moves to another pod. It is shared by every handle
 	// that holds the same lock, so what was written last is known after a restart.
 	record *podRecord
+	// logins are the header logins in front of this forward, by entry name; they end with it.
+	logins map[string]*loginproxy.Proxy
 }
 
 // Connection is everything that belongs to one pinned cluster: what a switch of context replaces.
@@ -611,6 +614,9 @@ func stopStarted(st *started) {
 	if st == nil {
 		return
 	}
+	for _, p := range st.logins {
+		p.Close()
+	}
 	st.handle.Stop()
 	st.held.Release()
 }
@@ -720,7 +726,7 @@ func (e NoReadyPodError) Unwrap() error { return e.err }
 // openLink prepares the login, then opens the address. A login that fails does not stop the open.
 func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, link string, out Opened, gate Gate) (Opened, error) {
 	out.URL = link
-	s.prepareLogin(ctx, c, e, &out)
+	header := s.chooseLogin(ctx, c, e, &out)
 	if out.Unused && s.HonorStart {
 		gate = leaveUnused // a look at the port would be its first use
 	}
@@ -731,6 +737,15 @@ func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, lin
 			return out, nil
 		}
 	}
+	if header != nil {
+		return s.openThroughLogin(ctx, c, e, link, out, header)
+	}
+	return s.showPage(ctx, e, link, out, gate == nil)
+}
+
+// showPage gives the browser the address and looks once at the page.
+func (s *Session) showPage(ctx context.Context, e entry.Entry, link string, out Opened, ungated bool) (Opened, error) {
+	out.URL = link
 	if err := s.Browser.Open(ctx, link); err != nil {
 		if !out.Held {
 			return out, fmt.Errorf("opening the browser: %w", err)
@@ -741,27 +756,32 @@ func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, lin
 		out.dropNoLogin()
 		return out, nil
 	}
-	s.afterOpen(ctx, e, link, &out, gate == nil)
+	s.afterOpen(ctx, e, link, &out, ungated)
 	return out, nil
 }
 
 // leaveUnused keeps the browser closed and sends nothing to the address.
 func leaveUnused(context.Context, string) Verdict { return Verdict{} }
 
-// prepareLogin copies the credential and records what was done, or why nothing was.
-func (s *Session) prepareLogin(ctx context.Context, c Connection, e entry.Entry, out *Opened) {
+// prepareLogin copies the credential, or reads it for a header login, and records what was done, or why nothing was.
+func (s *Session) prepareLogin(ctx context.Context, c Connection, e entry.Entry, out *Opened) *auth.Header {
 	res, err := c.Auth(e).Prepare(ctx, e)
 	if err != nil {
-		out.Warning = "the credential was not copied: " + err.Error()
+		failed := "copied"
+		if e.HeaderLogin() {
+			failed = "sent"
+		}
+		out.Warning = "the credential was not " + failed + ": " + err.Error()
 	}
 	out.Hint = res.Hint
-	if out.Hint == "" && err == nil && !hasCredential(e) {
+	if out.Hint == "" && err == nil && !e.HasCredential() {
 		out.Hint = "no login is configured, so nothing was copied"
 		out.NoLogin = true
 		if cmd := entry.LoginCommand(e.LoginHint); cmd != "" {
 			out.Hint += ". To sign in, run: " + cmd
 		}
 	}
+	return res.Header
 }
 
 // applyGate shows the address to the gate and records its verdict in out. It returns the address to open and whether to
@@ -968,11 +988,6 @@ func groupsOf(es []entry.Entry) []string {
 		}
 	}
 	return out
-}
-
-// hasCredential says whether the entry names a place to read a login from.
-func hasCredential(e entry.Entry) bool {
-	return e.Credential != nil && e.Credential.Source != "" && e.Credential.Source != entry.CredNone
 }
 
 // The range of the local ports deck picks for an entry that names none: high enough to stay clear of the well-known

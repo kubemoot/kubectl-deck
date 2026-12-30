@@ -7,22 +7,34 @@ import (
 	"os"
 )
 
-const launcherPattern = "settings-*.html"
+const (
+	launcherPattern      = "settings-*.html"
+	loginLauncherPattern = "login-*.html"
+)
 
 // WriteLauncher writes a page that sends the browser to address, in the private runtime folder with mode 0600, and
 // returns its path. The settings page address holds a one-time code; handing the browser this file's path instead of the
 // address keeps the code off the command line, which every user on the machine can read.
 func (s Store) WriteLauncher(address string) (string, error) {
+	return s.writeLauncher(launcherPattern, "Open the kubectl deck settings", address)
+}
+
+// WriteLoginLauncher is WriteLauncher for the one-time address of a header login.
+func (s Store) WriteLoginLauncher(address string) (string, error) {
+	return s.writeLauncher(loginLauncherPattern, "Open the dashboard through kubectl deck", address)
+}
+
+func (s Store) writeLauncher(pattern, words, address string) (string, error) {
 	if err := s.prepareLauncherDir(); err != nil {
 		return "", err
 	}
-	f, err := os.CreateTemp(s.Dir, launcherPattern)
+	f, err := os.CreateTemp(s.Dir, pattern)
 	if err != nil {
 		return "", err
 	}
-	page := "<!doctype html>\n<meta charset=\"utf-8\">\n<title>kubectl deck settings</title>\n" +
+	page := "<!doctype html>\n<meta charset=\"utf-8\">\n<title>" + words + "</title>\n" +
 		"<meta http-equiv=\"refresh\" content=\"0;url=" + html.EscapeString(address) + "\">\n" +
-		"<p><a href=\"" + html.EscapeString(address) + "\">Open the kubectl deck settings</a></p>\n"
+		"<p><a href=\"" + html.EscapeString(address) + "\">" + words + "</a></p>\n"
 	if _, err := f.WriteString(page); err != nil {
 		_ = f.Close()
 		_ = os.Remove(f.Name())

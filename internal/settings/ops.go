@@ -145,6 +145,7 @@ const fieldNamespace = "namespace"
 type where struct {
 	url, target, namespace, path, context, remotePort string
 	localPort                                         int
+	login                                             string
 	cred                                              *entry.Credential
 }
 
@@ -180,7 +181,7 @@ func confirmations(cur, next *config.File, discovered map[string]entry.Entry) []
 
 func whereOfEntry(e entry.Entry) where {
 	return where{url: e.URL, target: e.Target, namespace: e.Namespace, path: e.Path, context: e.Context,
-		remotePort: string(e.RemotePort), localPort: e.LocalPort, cred: e.Credential}
+		remotePort: string(e.RemotePort), localPort: e.LocalPort, login: e.Login, cred: e.Credential}
 }
 
 // whereOfOverride is the override laid over the discovered entry it changes: a field the override leaves empty is the
@@ -197,6 +198,7 @@ func whereOfOverride(o entry.Override, base entry.Entry) where {
 	pick(o.Namespace, &w.namespace)
 	pick(o.Path, &w.path)
 	pick(o.Context, &w.context)
+	pick(o.Login, &w.login)
 	pick(string(o.RemotePort), &w.remotePort)
 	if o.LocalPort != 0 {
 		w.localPort = o.LocalPort
@@ -207,8 +209,8 @@ func whereOfOverride(o entry.Override, base entry.Entry) where {
 	return w
 }
 
-// credentialChanges lists what moves a credential: adding one, changing where it is read, or changing the address,
-// target, namespace or path an entry that has one goes to. The text shows the old and the new value.
+// credentialChanges lists what moves a credential: adding one, changing where it is read, changing the address,
+// target, namespace or path an entry that has one goes to, or having deck send it as a header without being pasted. The text shows the old and the new value.
 func credentialChanges(name string, before, after where) []change {
 	if !hasCred(after.cred) {
 		return nil
@@ -230,6 +232,9 @@ func credentialChanges(name string, before, after where) []change {
 		if f.old != f.new {
 			out = append(out, change{name, kindCredential, f.label + " " + strconv.Quote(f.old) + " -> " + strconv.Quote(f.new) + " (this entry has a credential)"})
 		}
+	}
+	if after.login == entry.LoginHeader && before.login != entry.LoginHeader {
+		out = append(out, change{name, kindCredential, "deck sends it to the application as a header (this entry has a credential)"})
 	}
 	return out
 }

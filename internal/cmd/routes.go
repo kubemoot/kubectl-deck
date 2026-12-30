@@ -130,7 +130,7 @@ func routeNote(w io.Writer, f routes.Found) {
 // Service leave the plan as it is. When routes exist and none answers, the line says where they are and why not.
 func (a *app) preferRoute(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, plan openPlan) openPlan {
 	_, ok := routeQuery(plan.e)
-	if !ok || a.forward || a.resPort != "" || a.resPath != "" || a.via == entry.ViaProxy || plan.e.Via == entry.ViaProxy || !routesEnabled(m.File) {
+	if !ok || a.forwardAsked(plan.e) || !routesEnabled(m.File) {
 		return plan
 	}
 	book := a.bookOf(s)
@@ -146,6 +146,12 @@ func (a *app) preferRoute(ctx context.Context, errOut io.Writer, s *session.Sess
 	}
 	_, _ = fmt.Fprintf(errOut, "opening %s\n", viaWords(best, "--forward"))
 	return openPlan{e: link}
+}
+
+// forwardAsked says whether what was asked needs deck's own forward, so no public route takes its place: --forward, a
+// port or a path of the Service, the service proxy, or a header login, which a route cannot carry.
+func (a *app) forwardAsked(e entry.Entry) bool {
+	return a.forward || a.resPort != "" || a.resPath != "" || a.via == entry.ViaProxy || e.Via == entry.ViaProxy || e.HeaderLogin()
 }
 
 // listRoutes looks for the public routes of the listed forwards when the output shows them (-o wide and -o json), and

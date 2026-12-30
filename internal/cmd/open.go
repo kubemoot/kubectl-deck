@@ -53,6 +53,13 @@ pods/portforward, so it works where the cluster grants only that; it carries onl
 forwards, and when the cluster refuses the forward as Forbidden it uses the proxy if a SelfSubjectAccessReview says the
 account may, and says so. --via forward never falls back.
 
+--login header has deck send the entry's credential itself, as an Authorization header, instead of copying it (--login
+clipboard copies it, whatever the entry says). deck opens the browser through a local proxy in front of the port-forward
+that accepts only the browser it opened, so nothing is put on the clipboard. A token is sent as a Bearer token, and a
+password with the entry's user as Basic. When that cannot work (a password with no user, a link, the service proxy, a
+forward another terminal runs, an entry on plain localhost) deck copies the credential and says why. Without --login the
+entry's own setting applies, and the default is the clipboard.
+
 --pod <name> forwards to that pod of the Service or workload (a pod that is not Ready is allowed, with a warning; one
 that is not Running or not of the object is refused). --pick lists the pods (name, ready, node, restarts, age, IP) and
 asks for a number when standard input is a terminal; otherwise it prints the list and exits with an error asking for
@@ -84,6 +91,7 @@ is checked under the default checkLinks; with checkLinks set to off in the setti
   kubectl deck open deploy/myapp -n foo --pick
   kubectl deck open svc/grafana -n monitoring --via proxy
   kubectl deck open grafana --forward
+  kubectl deck open grafana --login header
   kubectl deck open -n bar foo`,
 		Args: openArgs,
 		ValidArgsFunction: func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
@@ -94,6 +102,9 @@ is checked under the default checkLinks; with checkLinks set to off in the setti
 				return err
 			}
 			if err := a.checkVia(); err != nil {
+				return err
+			}
+			if err := a.checkLogin(); err != nil {
 				return err
 			}
 			if a.favorite {
@@ -108,6 +119,7 @@ is checked under the default checkLinks; with checkLinks set to off in the setti
 	cmd.Flags().StringVar(&a.pod, "pod", "", "forward to this pod of the Service or workload (it must belong to it and be Running; one that is not Ready is allowed, with a warning)")
 	cmd.Flags().BoolVar(&a.pick, "pick", false, "list the pods of the Service or workload and choose one by number (needs a terminal; otherwise the list is printed and --pod is asked for)")
 	cmd.Flags().StringVar(&a.via, "via", "", viaUsage)
+	cmd.Flags().StringVar(&a.login, "login", "", loginUsage)
 	cmd.Flags().StringVar(&a.resPath, "path", "", "the path to open, starting with / (default /); same scope as --port")
 	cmd.Flags().BoolVar(&a.forward, "forward", false, "open the port-forward of a Service even when a public route (an HTTPRoute, Ingress, LoadBalancer address or VirtualService) answers as a web page")
 	return cmd
@@ -236,6 +248,7 @@ func (a *app) openTarget(ctx context.Context, cmd *cobra.Command, s *session.Ses
 	if err := a.applyReplica(ctx, cmd, s, &plan); err != nil {
 		return plan, err
 	}
+	a.applyLogin(&plan)
 	return plan, a.applyVia(&plan)
 }
 

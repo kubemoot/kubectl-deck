@@ -499,6 +499,7 @@ func (m Model) detailFields(r menu.Row) []field {
 	fields = append(fields, opensFields(r)...)
 	fields = append(fields,
 		field{"login", r.Login, ""},
+		field{"sent by", loginModeWords(r.LoginMode), ""},
 		field{"tags", strings.Join(r.Tags, ", "), ""},
 		field{"from", r.SourceDetail(), ""},
 		field{"state", m.stateLine(r), ""},
@@ -553,6 +554,17 @@ func routeLine(rt menu.RouteRow) string {
 		where = rt.Kind
 	}
 	return where + "  " + rt.State + " (" + rt.Kind + " " + rt.Object + ")"
+}
+
+// loginModeWords names how the login reaches the application, for the detail pane.
+func loginModeWords(mode string) string {
+	switch mode {
+	case "header":
+		return "header, added by deck to each request"
+	case "clipboard":
+		return "clipboard, for you to paste"
+	}
+	return ""
 }
 
 // viaWords names the way a page is reached, for the detail pane: only an entry that sets one, or a forward that fell back
