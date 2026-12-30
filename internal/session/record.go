@@ -33,7 +33,7 @@ func (r *podRecord) follow(st forward.Status) {
 	}
 	if st.State == forward.Up && st.LocalPort > 0 && r.origin != nil {
 		if now := r.origin(st); now != next.Address {
-			next.Address, next.Changed = now, true
+			next.Address, next.LocalPort, next.Changed = now, st.LocalPort, true
 		}
 	}
 	if next == r.info {

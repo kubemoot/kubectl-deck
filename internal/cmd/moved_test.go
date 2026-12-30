@@ -8,6 +8,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/lock"
+	"github.com/kubemoot/kubectl-deck/internal/menu"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 )
 
@@ -53,5 +54,14 @@ func TestStatusAndTheForwardListGiveAChangedAddress(t *testing.T) {
 	}
 	if got := newForwardView(session.LiveForward{Record: lock.Record{Info: info}}).json(); got.Address != info.Address {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestTheMovedOverlayPutsTheNewAddressOnItsRow(t *testing.T) {
+	entries := []entry.Entry{{Name: "a"}, {Name: "b"}}
+	rows := []menu.Row{{Opens: "x"}, {Opens: "y"}}
+	overlayMoved(rows, entries, map[string]session.Moved{"b": {Address: "http://b.localhost:1"}})
+	if rows[0].Opens != "x" || rows[1].Opens != "http://b.localhost:1" {
+		t.Errorf("%+v", rows)
 	}
 }

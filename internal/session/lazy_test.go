@@ -110,7 +110,7 @@ func TestAnotherDeckSeesAForwardThatIsNotPlainlyUp(t *testing.T) {
 
 func TestTheRecordFollowsTheStateOfTheForward(t *testing.T) {
 	r := newRig(t)
-	r.up(3000)
+	r.upQuietly()
 	if _, err := r.s.Open(context.Background(), fwdEntry()); err != nil {
 		t.Fatal(err)
 	}

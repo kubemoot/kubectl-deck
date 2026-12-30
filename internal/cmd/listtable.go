@@ -12,7 +12,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
-	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/menu"
 	"github.com/kubemoot/kubectl-deck/internal/routes"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
@@ -220,16 +219,16 @@ func stateCell(r menu.Row, glyphs bool) string {
 // forwardCell is the dot and the words of the state of a forward.
 func forwardCell(status string) (glyph, words string) {
 	switch status {
-	case "up":
-		return glyphUp, "up"
+	case menu.StatusUp:
+		return glyphUp, menu.StatusUp
 	case menu.StatusElsewhere:
 		return glyphElsewhere, menu.StatusElsewhere
-	case "starting", "reconnecting":
+	case menu.StatusStarting, menu.StatusReconnecting:
 		return glyphStart, status
-	case string(forward.Waiting):
+	case menu.StatusWaiting:
 		return glyphIdle, status
-	case "lost":
-		return glyphLost, "lost"
+	case menu.StatusLost:
+		return glyphLost, menu.StatusLost
 	}
 	return glyphIdle, "idle"
 }
