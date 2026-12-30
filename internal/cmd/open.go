@@ -56,9 +56,10 @@ account may, and says so. --via forward never falls back.
 --login header has deck send the entry's credential itself, as an Authorization header, instead of copying it (--login
 clipboard copies it, whatever the entry says). deck opens the browser through a local proxy in front of the port-forward
 that accepts only the browser it opened, so nothing is put on the clipboard. A token is sent as a Bearer token, and a
-password with the entry's user as Basic. When that cannot work (a password with no user, a link, the service proxy, a
-forward another terminal runs, an entry on plain localhost) deck copies the credential and says why. Without --login the
-entry's own setting applies, and the default is the clipboard.
+password with the entry's user as Basic. deck copies the credential instead, and says why, for: a password with no user;
+a user with a colon; a token with a space or a character outside plain ASCII; a link; a forward another terminal runs;
+the service proxy; an entry on plain localhost; a forward still waiting for its first use (up or --no-browser); and a
+login proxy that cannot start. Without --login the entry's own setting applies, and the default is the clipboard.
 
 --pod <name> forwards to that pod of the Service or workload (a pod that is not Ready is allowed, with a warning; one
 that is not Running or not of the object is refused). --pick lists the pods (name, ready, node, restarts, age, IP) and

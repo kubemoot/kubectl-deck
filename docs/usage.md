@@ -541,7 +541,8 @@ header cannot be used:
 - a link entry, or a forward that another terminal runs;
 - the service proxy: the Kubernetes API server removes the `Authorization` header;
 - an entry that opens on plain `localhost`, whose cookies every forward on `localhost` shares;
-- a forward that starts on its first use and still waits for it, under `up` or `--no-browser`.
+- a forward that starts on its first use and still waits for it, under `up` or `--no-browser`;
+- a local proxy that cannot start.
 
 A header login always uses deck's own forward, never a public route. The details pane shows how the login is sent. Its
 `opens` address is the forward itself, which asks for a login; the logged-in address is made at each open.
