@@ -1,0 +1,10 @@
+{
+  "name": "kubectl-deck-demo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Takes the browser screenshots of the demo (make-demo.sh)",
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.57.0"
+  }
+}

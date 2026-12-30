@@ -14,15 +14,14 @@
 # Usage: hack/demo/make-demo.sh [workdir]     (make demo)
 set -euo pipefail
 
-# Pinned versions. Renovate reads the comment above each one (renovate.json, the customManager for this file). The ttyd
-# checksum is the sha256 of ttyd.x86_64 of that release (the release's SHA256SUMS lists it): update both together.
+# Pinned versions. Playwright is pinned by package.json and package-lock.json beside this script. For the rest, Renovate
+# reads the comment above each one (renovate.json, the customManager for this file). The ttyd checksum is the sha256 of
+# ttyd.x86_64 of that release (the release's SHA256SUMS lists it): update both together.
 # renovate: datasource=github-releases depName=charmbracelet/vhs
 VHS_VERSION=v0.10.0
 # renovate: datasource=github-releases depName=tsl0922/ttyd
 TTYD_VERSION=1.7.7
 TTYD_SHA256=8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
-# renovate: datasource=npm depName=playwright
-PLAYWRIGHT_VERSION=1.57.0
 # renovate: datasource=helm depName=headlamp registryUrl=https://kubernetes-sigs.github.io/headlamp/
 HEADLAMP_CHART_VERSION=0.40.0
 # renovate: datasource=helm depName=grafana registryUrl=https://grafana.github.io/helm-charts
@@ -60,11 +59,9 @@ if ! command -v ttyd >/dev/null; then
   echo "$TTYD_SHA256  $WORK/tools/ttyd" | sha256sum -c - || { rm -f "$WORK/tools/ttyd"; echo "make-demo: the ttyd download does not match its pinned sha256" >&2; exit 1; }
   chmod +x "$WORK/tools/ttyd"
 fi
-if [[ ! -d $WORK/pw/node_modules/playwright ]]; then
-  mkdir -p "$WORK/pw"
-  (cd "$WORK/pw" && npm init -y >/dev/null && npm install --silent "playwright@$PLAYWRIGHT_VERSION" && npx playwright install chromium)
-fi
-cp "$HERE/capture.mjs" "$WORK/pw/capture.mjs"
+mkdir -p "$WORK/pw"
+cp "$HERE/package.json" "$HERE/package-lock.json" "$HERE/capture.mjs" "$WORK/pw/"
+(cd "$WORK/pw" && npm ci --silent && npx playwright install chromium)
 
 # --- deck, as kubectl-deck on a PATH that kubectl reads ---
 (cd "$ROOT" && CGO_ENABLED=0 go build -o "$WORK/bin/kubectl-deck" .)

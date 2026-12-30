@@ -92,7 +92,7 @@
     },
     {
       "customType": "regex",
-      "description": "The tool and chart versions the demo script pins (vhs, ttyd, Playwright, the Headlamp and Grafana charts, the kind node), each under a renovate comment; the ttyd sha256 next to its version is updated by hand",
+      "description": "The tool and chart versions the demo script pins (vhs, ttyd, the Headlamp and Grafana charts, the kind node), each under a renovate comment; the ttyd sha256 next to its version is updated by hand",
       "managerFilePatterns": [
         "/^hack/demo/make-demo\\.sh$/"
       ],
