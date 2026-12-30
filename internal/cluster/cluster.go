@@ -15,7 +15,6 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/client-go/rest"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
@@ -77,13 +76,12 @@ type Check func(ctx context.Context, cfg *rest.Config, server string) error
 
 // Pin resolves the context from the flags and the environment once and connects. The checks run before the cluster is
 // read.
-func Pin(ctx context.Context, flags *genericclioptions.ConfigFlags, checks ...Check) (*Pinned, error) {
-	loader := flags.ToRawKubeConfigLoader()
-	raw, err := loader.RawConfig()
+func Pin(ctx context.Context, flags *Flags, checks ...Check) (*Pinned, error) {
+	raw, err := flags.loader().RawConfig()
 	if err != nil {
 		return nil, fmt.Errorf("reading the kubeconfig: %w", err)
 	}
-	name := deref(flags.Context)
+	name := *flags.Context
 	if name == "" {
 		name = raw.CurrentContext
 	}
@@ -96,7 +94,7 @@ func Pin(ctx context.Context, flags *genericclioptions.ConfigFlags, checks ...Ch
 	// Bind the flags to the resolved name: from here the connection no longer depends on what the
 	// kubeconfig's current context says.
 	flags.Context = &name
-	cfg, err := flags.ToRESTConfig()
+	cfg, err := flags.loader().ClientConfig()
 	if err != nil {
 		return nil, fmt.Errorf("connecting with context %s: %w", name, err)
 	}
@@ -118,15 +116,8 @@ func Pin(ctx context.Context, flags *genericclioptions.ConfigFlags, checks ...Ch
 	}
 	sort.Strings(p.Contexts)
 	sort.Slice(p.Infos, func(i, j int) bool { return p.Infos[i].Name < p.Infos[j].Name })
-	p.Watch = NewWatcher(deref(flags.KubeConfig), name)
+	p.Watch = NewWatcher(*flags.KubeConfig, name)
 	return p, nil
-}
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }
 
 // runChecks runs the checks and returns why the server is down, when one of them said so.
@@ -261,8 +252,8 @@ func normalizeServer(host string) string {
 }
 
 // LoaderFor is used by tests to build flags that read a kubeconfig file at a path.
-func LoaderFor(path string) *genericclioptions.ConfigFlags {
-	flags := genericclioptions.NewConfigFlags(false)
+func LoaderFor(path string) *Flags {
+	flags := NewFlags()
 	flags.KubeConfig = &path
 	return flags
 }
@@ -270,8 +261,8 @@ func LoaderFor(path string) *genericclioptions.ConfigFlags {
 // namespaceOf is the namespace -n names, else the context's own, else "default". It does not ask client-go's
 // Namespace(), which falls back to the service account namespace of the pod deck runs in (or POD_NAMESPACE) when the
 // context has none, and would pin a different namespace than the kubeconfig says.
-func namespaceOf(flags *genericclioptions.ConfigFlags, ctx *clientcmdapi.Context) string {
-	if ns := deref(flags.Namespace); ns != "" {
+func namespaceOf(flags *Flags, ctx *clientcmdapi.Context) string {
+	if ns := *flags.Namespace; ns != "" {
 		return ns
 	}
 	if ctx != nil && ctx.Namespace != "" {
