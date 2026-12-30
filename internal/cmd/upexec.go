@@ -91,26 +91,12 @@ func commandEnv(entries []entry.Entry, lines []upLine) []string {
 	return env
 }
 
-// childSignals are the signals deck passes to the command. A terminal sends Ctrl+C to the command along with deck, so
-// at a terminal an interrupt is not passed on a second time, and the command decides what a repeated one means.
-func childSignals(terminal bool) (<-chan os.Signal, func()) {
-	wanted := []os.Signal{syscall.SIGTERM}
-	if !terminal {
-		wanted = append(wanted, os.Interrupt)
-	}
-	ch := make(chan os.Signal, len(wanted)+1)
-	signal.Notify(ch, wanted...)
+// childSignals are the signals deck may pass to the command: whether an interrupt is one the terminal already gave it
+// is asked when it arrives.
+func childSignals() (<-chan os.Signal, func()) {
+	ch := make(chan os.Signal, 4)
+	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
 	return ch, func() { signal.Stop(ch) }
-}
-
-// atATerminal says whether a person's terminal is on the command line's input or error stream.
-func (a *app) atATerminal() bool {
-	for _, stream := range []any{a.streams.In, a.streams.Err} {
-		if f, ok := stream.(*os.File); ok && isTerminal(f) {
-			return true
-		}
-	}
-	return false
 }
 
 // runWith starts the forwards and, when every one is up, runs the command beside them; it stops the forwards it started
@@ -123,7 +109,7 @@ func (a *app) runWith(cmd *cobra.Command, s *session.Session, entries []entry.En
 		return fmt.Errorf("%s cannot be run: it was not found", sanitize.Line(command[0]))
 	}
 	// The signals are taken before the forwards start, so none that arrives meanwhile is lost to the command.
-	signals, stopSignals := childSignals(a.atATerminal())
+	signals, stopSignals := childSignals()
 	defer stopSignals()
 	ctx := cmd.Context()
 	lines, last, err := startAndReport(ctx, cmd.ErrOrStderr(), s, entries, asJSON)
@@ -137,10 +123,14 @@ func (a *app) runWith(cmd *cobra.Command, s *session.Session, entries []entry.En
 		return a.endUp(cmd, s, failed)
 	}
 	beside := watchBeside(ctx, cmd.ErrOrStderr(), s, entries, lines, last, asJSON)
-	status, err := execx.Attached(command, commandEnv(entries, lines), a.streams.In, a.streams.Out, a.streams.Err, signals)
+	status, err := execx.Attached(command, commandEnv(entries, lines), a.streams.In, a.streams.Out, a.streams.Err,
+		execx.Relay{Signals: signals, FromTerminal: a.fromTerminal})
 	beside()
 	if errors.Is(err, execx.ErrLeftRunning) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "a second interrupt: deck ends, and the command is left running")
+		err = commandExit{exitInterrupted}
+	}
+	if errors.Is(err, execx.ErrNotStarted) {
 		err = commandExit{exitInterrupted}
 	}
 	if err == nil && status != 0 {

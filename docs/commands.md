@@ -411,9 +411,11 @@ Two names that give the same variables, such as `argo-cd` and `argo cd`, are a u
 link or command entry gets no variables.
 
 A SIGINT or SIGTERM that deck receives is passed on to the command, and to no other process; deck then waits for the
-command to end. At a terminal, Ctrl-C reaches the command from the terminal itself, so deck does not send it a second
-time (nor a SIGINT sent to deck alone while its input or error stream is a terminal). Without a terminal, a second
-SIGINT ends deck at once with status 130 and leaves the command running. On Windows there is nothing for deck to pass
+command to end. When deck and the command are in the terminal's foreground process group, Ctrl-C reaches the command
+from the terminal itself, however their streams are redirected, so deck does not send a SIGINT a second time; that
+includes a SIGINT sent to deck alone then. Otherwise a second SIGINT ends deck at once with status 130 and leaves a
+command that is still running as it is. A signal that arrives before the command starts keeps it from starting.
+On Windows there is nothing for deck to pass
 on: the console delivers Ctrl-C, Ctrl-Break and its closing to the command itself. When the command exits, deck stops the forwards it started, leaves forwards held by another deck alone, and exits with the
 command's exit status (128 plus the signal number when a signal ended it). When deck is told to end before the command
 starts, it exits 130. A forward that another deck held and `up` cannot take over is reported on standard error, and the
