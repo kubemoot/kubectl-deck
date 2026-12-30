@@ -43,6 +43,10 @@
       "description": "The color of plain art: a name (black, red, green, yellow, blue, magenta, cyan, white, or bright-<name>) or a 256-color number from 0 to 255. Art that has its own colors keeps them.",
       "pattern": "^(black|red|green|yellow|blue|magenta|cyan|white|bright-(black|red|green|yellow|blue|magenta|cyan|white)|[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])$"
     },
+    "skin": {
+      "$ref": "#/$defs/text",
+      "description": "The colors of the text UI. Empty or \"k9s\" (the default) uses the skin k9s is set to use, and deck's own theme when k9s has none. \"deck\" is deck's own theme always. Anything else is a k9s skin name, looked up in the k9s skins folder, or the path of a skin file (a relative path starts at this file's folder). --skin overrides it for one run."
+    },
     "mouse": {
       "oneOf": [{ "type": "boolean" }, { "const": "hover" }],
       "description": "Whether the text UI uses the mouse (click a tab, a row or a footer key; the wheel scrolls). Default true. \"hover\" also highlights the row under the pointer, which makes the terminal report every movement. --no-mouse turns it off for one run."

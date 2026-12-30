@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -37,6 +39,8 @@ type settingsHost struct {
 	forward bool
 	// links says the terminal takes hyperlinks, for the address printed when no browser opens.
 	links bool
+	// skin chooses the skin, for the page to name the one in use.
+	skin skinPicker
 	// note receives the lines the page wants the terminal to show when no text UI is running.
 	note io.Writer
 }
@@ -44,7 +48,7 @@ type settingsHost struct {
 const eventBuffer = 16
 
 func newSettingsHost(s *session.Session, m *session.Menu) *settingsHost {
-	return &settingsHost{s: s, m: m, events: make(chan tui.Event, eventBuffer), launchers: s.Locks}
+	return &settingsHost{s: s, m: m, skin: skinPicker{getenv: os.Getenv, goos: runtime.GOOS, settingsPath: s.Store.Path}, events: make(chan tui.Event, eventBuffer), launchers: s.Locks}
 }
 
 // discovered is what the cluster and the catalog gave, so the page can offer an override of each.
@@ -84,7 +88,8 @@ func (h *settingsHost) server(ctx context.Context) (*settings.Server, error) {
 		}
 	}
 	srv := settings.New(settings.Options{Store: h.s.Store, DiscoveredFn: h.discoveredNow, Contexts: h.s.Current().Contexts, Pinned: h.s.Current().Context,
-		Current: func() string { return h.s.Current().Context }, Refused: h.refused})
+		Current: func() string { return h.s.Current().Context }, Refused: h.refused,
+		SkinInUse: h.skinInUse})
 	if err := srv.Start(ctx); err != nil {
 		return nil, err
 	}
@@ -93,6 +98,15 @@ func (h *settingsHost) server(ctx context.Context) (*settings.Server, error) {
 		safego.Go(func() { h.pump(srv) })
 	}
 	return srv, nil
+}
+
+// skinInUse names the skin a setting gives now, for the settings page.
+func (h *settingsHost) skinInUse(setting string) []string {
+	lines := describeSkin(h.skin.forPin(setting, h.s.Current()))
+	if len(lines) == 0 {
+		return []string{"skin: deck's own theme (k9s has no settings here)"}
+	}
+	return lines
 }
 
 // refused shows the technical reason of a request the page refused: in the text UI's status line, or on standard error
@@ -352,6 +366,10 @@ environment variable, added in the browser is saved only after you answer y to a
 			host.links = a.linksOn()
 			host.note = cmd.ErrOrStderr()
 			defer host.close()
+			host.skin = a.skinPicker(s.Store.Path)
+			if err := printSkin(cmd.OutOrStdout(), host.skin.forPin(skinSetting(m.File), s.Current())); err != nil {
+				return err
+			}
 			return runSettings(ctx, host, cmd.InOrStdin(), cmd.ErrOrStderr(), cmd.OutOrStdout())
 		},
 	}

@@ -27,6 +27,8 @@ type uiConfig struct {
 	NoColor  bool
 	NoMouse  bool
 	NoMotion bool
+	// Skin chooses the colors, when color is on.
+	Skin skinPicker
 	// Reporter opens the prefilled issue forms from the help screen; nil in tests.
 	Reporter *reporter
 	// Clipboard finds the clipboard for the copy-address key; nil in tests.

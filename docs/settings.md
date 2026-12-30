@@ -55,6 +55,7 @@ shows up at once. Text fields refuse control characters.
 | `banner` | `"default"`, `"off"`, or the path of an art file for the top of the text UI, plain or with ANSI color codes, at most 8 lines of 64 columns; one that is too big or unreadable falls back to the default. `false` and `true` still read as `"off"` and `"default"` |
 | `bannerLink` | the address a click on the banner art opens in the text UI, an http or https address like every other address here; empty or absent opens deck's README. The version line under the banner always opens the releases page |
 | `bannerColor` | the color of plain art: a name (`red`, `bright-cyan`) or a number from 0 to 255 |
+| `skin` | the colors of the text UI: unset or `"k9s"` follows k9s, `"deck"` is deck's own theme, else a skin name or path ([Skin](#skin)) |
 | `mouse` | `false` turns off the mouse in the text UI (default `true`); `"hover"` also highlights the row under the pointer |
 | `motion` | `false` shows a still dot for a forward that is starting (default `true`) |
 | `pages` | custom menus shown as tabs (each page may carry `showIn`, the contexts that list it; the All tab always shows); see [Pages, Groups and Entries](#pages-groups-and-entries) |
@@ -64,6 +65,68 @@ shows up at once. Text fields refuse control characters.
 | `entries` | entries you add to the menu |
 | `overrides` | changes to discovered entries |
 | `shared` | other people's files, by path or `https` address, that change how entries are listed; see [Shared files](#shared-files) |
+
+## Skin
+
+deck reads [k9s skins](https://k9scli.io/topics/skins/) in their documented YAML format. It uses no k9s code and ships
+no skin.
+
+| `skin` | What deck draws with |
+|--------|----------------------|
+| unset, or `"k9s"` | the skin k9s is set to use (the default) |
+| `"deck"` | deck's own theme, always |
+| a name, such as `"dracula"` | `dracula.yaml` in the k9s skins folder |
+| a path, such as `"team.yaml"` or `"~/skins/team.yaml"` | that file; a relative path starts at the settings file's folder |
+
+`--skin` takes the same values for one run and wins over the file. A value with a path separator, or ending in `.yaml`
+or `.yml`, is a path.
+
+### Following k9s
+
+deck takes the first skin named here:
+
+1. the `K9S_SKIN` environment variable;
+2. `k9s.skin` in k9s's file for the current context, `clusters/<cluster>/<context>/config.yaml` (k9s writes `:` and `/`
+   in either name as `-`);
+3. `k9s.ui.skin` in k9s's `config.yaml`.
+
+When k9s is not there or names no skin, deck uses its own theme and says nothing in the menu. The same is true when the
+skin k9s names cannot be used; `kubectl deck settings` and `kubectl deck settings validate` say why. A switch of
+context asks again.
+
+k9s's folders are `$K9S_CONFIG_DIR` when that is set, for everything. Otherwise:
+
+| System | `config.yaml` and `skins/` | `clusters/` |
+|--------|----------------------------|-------------|
+| Linux | `$XDG_CONFIG_HOME/k9s`, else `~/.config/k9s` | `$XDG_DATA_HOME/k9s`, else `~/.local/share/k9s` |
+| macOS | `$XDG_CONFIG_HOME/k9s`, else `~/Library/Application Support/k9s` | `$XDG_DATA_HOME/k9s`, else `~/Library/Application Support/k9s` |
+| Windows | `$XDG_CONFIG_HOME/k9s`, else `%LOCALAPPDATA%\k9s` | `$XDG_DATA_HOME/k9s`, else `%LOCALAPPDATA%\k9s` |
+
+A skin name is looked up in the first folder's `skins/`, then in the second's.
+
+### What a skin colors
+
+| deck | Skin key, under `k9s` |
+|------|-----------------------|
+| text and background | `body.fgColor`, `body.bgColor` |
+| banner | `body.logoColor` (your own colored art, and `bannerColor`, stay as they are) |
+| header labels | `info.fgColor` |
+| key hints | `frame.menu.fgColor`, `frame.menu.keyColor` |
+| rule under the header | `frame.border.fgColor` |
+| page tabs, open tab | `frame.crumbs.fgColor`, `bgColor`, `activeColor` |
+| selected row | `views.table.cursorColor`, with `views.table.bgColor` as its text |
+
+A color is a name, `#rrggbb` or `default` (your terminal's own). A key the skin lacks keeps deck's color for that
+element, and keys not listed here are ignored. A named color has its web value, not your terminal palette's.
+`--no-color`, `NO_COLOR` and `TERM=dumb` turn every color off, a skin included.
+
+A skin file is read as untrusted input: a regular file of at most 256 KiB, and only colors are taken from it. A skin
+that is missing, unreadable or invalid leaves deck's own theme; one you named yourself also says why on the status line.
+
+deck measures the [WCAG contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) of each text the
+skin colors. Under 4.5:1 the skin still applies, and deck says once, on the status line and in `kubectl deck settings`,
+which elements fall short and by how much. An element drawn on your terminal's own background is not measured, because
+deck does not know that color.
 
 ## Pages, Groups and Entries
 

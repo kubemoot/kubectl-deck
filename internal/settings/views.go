@@ -35,6 +35,33 @@ var (
 
 const pastedMode = "pasted"
 
+// The choices of the skin: to follow k9s, deck's own theme, or a skin by name or path.
+const namedSkin = "named"
+
+var skinChoices = [][2]string{{skinFollow, "Follow k9s (default)"}, {skinOwn, "deck's theme"}, {namedSkin, "A named skin or path"}}
+
+// The setting's values for following k9s and for deck's theme; an empty setting follows k9s too.
+const (
+	skinFollow = "k9s"
+	skinOwn    = "deck"
+)
+
+// skinView fills the skin choice from the setting.
+func (s *Server) skinView(v *view, setting string) {
+	mode := setting
+	switch setting {
+	case "", skinFollow:
+		mode = skinFollow
+	case skinOwn:
+	default:
+		mode, v.SkinName = namedSkin, setting
+	}
+	v.SkinModes = options(skinChoices, mode)
+	if s.opts.SkinInUse != nil {
+		v.SkinNow = s.opts.SkinInUse(setting)
+	}
+}
+
 // entryView is one entry form: its values, and the errors the last save found beside its fields.
 type entryView struct {
 	Name, Group, Description, Hotkey, Namespace, Target, RemotePort, Path, URL, User, Host string
@@ -302,6 +329,9 @@ type view struct {
 	BannerModes      []option
 	Art, BannerColor string
 	BannerLink       string
+	SkinModes        []option
+	SkinName         string
+	SkinNow          []string
 	Mouse, Catalog   bool
 	CheckLinks       string
 	ErrorList        []errLink
@@ -350,6 +380,7 @@ func (s *Server) buildView(sess *session, f *config.File, sel selection) view {
 			v.Art = s.readArt(string(f.Banner))
 		}
 		v.BannerModes = options(bannerChoices, mode)
+		s.skinView(&v, f.Skin)
 	case sel.cat == catJSON:
 		v.Title, v.CancelHref = "Edit as JSON", "/"+catJSON
 		v.JSON = s.newJSONView(sel)

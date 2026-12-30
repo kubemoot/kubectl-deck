@@ -259,6 +259,13 @@ deck opens a link with the program in `$BROWSER` first. The variable is read the
 
 With `--no-browser`, the menu, `kubectl deck open` and `kubectl deck settings` start no browser. They print the address as a link you can ctrl+click (an OSC 8 hyperlink; plain text when the terminal is not a terminal, or with `NO_COLOR` or `TERM=dumb`), and the menu shows it in its status line. deck never copies the address. The option means "do not open a browser", not "do not copy": when the entry has a credential, the login is still copied to the clipboard and cleared after `clipboardClear` (45 seconds by default). To copy nothing for an entry, give it, in an override in your [settings file](settings.md#overrides), `"credential": {"source": "none"}`; no flag turns the copy off. A clipboard that keeps a history may keep the credential too: switch the history off for the apps you copy credentials into (see [security](security.md)).
 
+### Skins
+
+**If you use k9s, deck uses your k9s skin.** There is nothing to set: deck reads the skin k9s is set to use, for the
+current context or for all of them, and draws the text UI with it. `"skin": "deck"` in the settings file, or
+`--skin deck` for one run, keeps deck's own theme. `"skin"` also takes a skin name or the path of a skin file; see
+[Skin](settings.md#skin). `kubectl deck settings` and the settings page name the skin in use and where it came from.
+
 ### Banner and colors
 
 The right of the header shows a banner with the version dimmed under it. It is left out under 121 columns, on a
@@ -344,7 +351,7 @@ file as `settings edit`, with forms. The page has a list of categories on the le
 - **Groups**: each group with its entry count and an ordered list of its entries, with Add entries from a filterable checklist, Remove to Other, and Rename.
 - **Entries**: your own entries, including the hotkey `key`. The Group is a list of the groups that exist and "New group...". `+ New` opens the form for your own entry, with a link above it, "or add a discovered dashboard to a group". The form has a Cluster select, the context the entry forwards into, and Show in, the contexts that list it.
 - **Discovered**: what the cluster and the catalog gave, each with an override form.
-- **Appearance**: the banner (default, off, or art you paste, with a live preview that keeps only color codes), `bannerColor`, `bannerLink` (the address a click on the banner art opens) and `mouse`.
+- **Appearance**: the banner (default, off, or art you paste, with a live preview that keeps only color codes), `bannerColor`, `bannerLink` (the address a click on the banner art opens), the [skin](settings.md#skin) (follow k9s, deck's theme, or a name or path) and `mouse`.
 - **Discovery**: the catalog switch.
 - **Edit as JSON**: the whole file as text, last in the list.
 

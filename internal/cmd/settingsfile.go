@@ -52,8 +52,10 @@ checked, and judges the rest. Only problems of the shared files make it fail.`,
 				return err
 			}
 			if _, statErr := os.Stat(st.Path); errors.Is(statErr, fs.ErrNotExist) {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "no settings file at %s; deck runs on discovery alone\n", st.Path)
-				return err
+				if _, err = fmt.Fprintf(cmd.OutOrStdout(), "no settings file at %s; deck runs on discovery alone\n", st.Path); err != nil {
+					return err
+				}
+				return a.printSkinOf(cmd.OutOrStdout(), st.Path, "")
 			}
 			f, err := st.Load()
 			if err != nil {
@@ -63,8 +65,10 @@ checked, and judges the rest. Only problems of the shared files make it fail.`,
 			if err := reportNotes(cmd.ErrOrStderr(), notes, problems); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s is valid (%d entries, %d overrides)\n", st.Path, len(f.Entries), len(f.Overrides))
-			return err
+			if _, err = fmt.Fprintf(cmd.OutOrStdout(), "%s is valid (%d entries, %d overrides)\n", st.Path, len(f.Entries), len(f.Overrides)); err != nil {
+				return err
+			}
+			return a.printSkinOf(cmd.OutOrStdout(), st.Path, f.Skin)
 		},
 	}
 }

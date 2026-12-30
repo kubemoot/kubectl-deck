@@ -106,6 +106,17 @@
 <p class="hint" id="hint-art">Make one at the Text to ASCII Art Generator (TAAG), <a href="https://patorjk.com/software/taag/" target="_blank" rel="noopener noreferrer">https://patorjk.com/software/taag/</a> : type deck, pick a font, then paste the result here. deck never contacts the site.</p>
 <div id="preview"></div>
 </fieldset>
+<fieldset class="group"><legend>Skin</legend>
+<label for="skinMode">Colors of the text menu</label>
+<select id="skinMode" name="skinMode">
+{{range .SkinModes}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+</select>
+<label for="skinName">Skin name or path (used with "A named skin or path")</label>
+<input type="text" id="skinName" name="skinName" value="{{.SkinName}}" aria-describedby="hint-skin" {{inv .Errors "skin"}}>
+{{with index .Errors "skin"}}<span class="err" id="err-skin">{{.}}</span>{{end}}
+<small class="hint" id="hint-skin">A name is looked up in the k9s skins folder. A new skin shows in a running menu at once.</small>
+{{range .SkinNow}}<p class="hint">{{.}}</p>{{end}}
+</fieldset>
 {{template "formEnd" (formArgs $ "" "" "" "")}}
 {{else}}
 <form class="edit auto" method="post" action="/settings" hx-post="/settings" hx-trigger="change" hx-swap="outerHTML" hx-target="#content" hx-select="#content">

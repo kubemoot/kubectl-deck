@@ -79,6 +79,7 @@ func (m Model) View() tea.View {
 	s := m.screen()
 	v := tea.NewView(strings.Join(s.lines, "\n") + "\n")
 	v.AltScreen = true
+	v.ForegroundColor, v.BackgroundColor = m.viewColors()
 	if m.mouseOn() {
 		// Clicks and the wheel need only the basic mode; every pointer movement is reported only when asked for.
 		v.MouseMode = tea.MouseModeCellMotion
