@@ -130,6 +130,10 @@
       "enum": ["now", "on-first-use"],
       "description": "When the port-forward starts. Absent or now: at once. on-first-use: deck binds the local port at once and starts the forward on the first connection to it, for up and for a run with --no-browser."
     },
+    "login": {
+      "enum": ["clipboard", "header"],
+      "description": "How the credential of a forward reaches the application. Absent or clipboard: copied for you to paste. header: deck adds it to each request as an Authorization header through a local proxy, and copies nothing."
+    },
     "argv": {
       "type": "array",
       "minItems": 1,
@@ -155,6 +159,7 @@
         "host": { "$ref": "#/$defs/host" },
         "via": { "$ref": "#/$defs/via" },
         "start": { "$ref": "#/$defs/start" },
+        "login": { "$ref": "#/$defs/login" },
         "url": { "type": "string", "pattern": "^https?://[^\\x00-\\x20\\x7f-\\x9f]+$" },
         "command": { "$ref": "#/$defs/argv" },
         "user": { "$ref": "#/$defs/label" },
@@ -225,6 +230,7 @@
         "host": { "$ref": "#/$defs/host" },
         "via": { "$ref": "#/$defs/via" },
         "start": { "$ref": "#/$defs/start" },
+        "login": { "$ref": "#/$defs/login" },
         "url": { "type": "string", "pattern": "^https?://[^\\x00-\\x20\\x7f-\\x9f]+$" },
         "command": { "$ref": "#/$defs/argv" },
         "user": { "$ref": "#/$defs/label" },

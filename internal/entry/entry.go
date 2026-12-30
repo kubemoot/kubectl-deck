@@ -126,7 +126,10 @@ type Entry struct {
 	// is the port-forward, with the service proxy as the fallback when the cluster refuses the forward.
 	Via string `json:"via,omitempty"`
 	// Start says when the port-forward starts: StartNow (or empty) at once, StartOnFirstUse on the first connection.
-	Start      string      `json:"start,omitempty"`
+	Start string `json:"start,omitempty"`
+	// Login is how the credential reaches the application of a forward: LoginClipboard (and empty) copies it,
+	// LoginHeader sends it as an Authorization header through a local proxy.
+	Login      string      `json:"login,omitempty"`
 	URL        string      `json:"url,omitempty"`
 	Argv       []string    `json:"command,omitempty"`
 	User       string      `json:"user,omitempty"`
@@ -195,6 +198,7 @@ type Override struct {
 	Host        string      `json:"host,omitempty"`
 	Via         string      `json:"via,omitempty"`
 	Start       string      `json:"start,omitempty"`
+	Login       string      `json:"login,omitempty"`
 	URL         string      `json:"url,omitempty"`
 	Argv        []string    `json:"command,omitempty"`
 	User        string      `json:"user,omitempty"`

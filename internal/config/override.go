@@ -119,6 +119,9 @@ func applyForwardFields(d entry.Entry, o entry.Override) entry.Entry {
 	if o.Start != "" {
 		d.Start = o.Start
 	}
+	if o.Login != "" {
+		d.Login = o.Login
+	}
 	return withPath(d, o)
 }
 
