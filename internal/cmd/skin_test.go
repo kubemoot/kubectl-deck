@@ -100,6 +100,17 @@ func TestTheSettingsHostNamesTheSkinForThePage(t *testing.T) {
 	}
 }
 
+func TestTheSettingsPageLineNamesAFollowedSkinAndSaysItIsFromK9s(t *testing.T) {
+	s := &session.Session{Pin: &cluster.Pinned{Context: "x"}, Store: config.Store{Path: filepath.Join(t.TempDir(), "settings.json")}}
+	h := newSettingsHost(s, &session.Menu{})
+	h.skin = skinPicker{goos: "linux", getenv: skinEnv(skinHome(t))}
+	for _, setting := range []string{"", skin.Follow} {
+		if got := h.skinInUse(setting); len(got) == 0 || got[0] != "skin: everyone, from k9s (k9s folder)" {
+			t.Errorf("setting %q: %q", setting, got)
+		}
+	}
+}
+
 func TestThePagesSkinListCarriesEachSkinsColors(t *testing.T) {
 	h := &settingsHost{skin: skinPicker{goos: "linux", getenv: skinEnv(skinHome(t))}}
 	got := map[string]string{}

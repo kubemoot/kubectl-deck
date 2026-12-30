@@ -33,6 +33,12 @@ const (
 	fileMode   = "file"
 )
 
+// The two choices that name no skin. Each says whose colors it gives, so "default" is not read as deck's own look.
+const (
+	followLabel = "k9s's skin (the default)"
+	ownLabel    = "deck's own colors"
+)
+
 // label is how the choice names a skin.
 func (c SkinChoice) label() string {
 	switch {
@@ -57,7 +63,7 @@ func selectedSkin(setting string) (mode, path string) {
 	return namePrefix + setting, ""
 }
 
-// newSkinView fills the choice from the setting: follow k9s, deck, every skin by name, then a file. A name the setting
+// newSkinView fills the choice from the setting: k9s's skin, deck's own colors, every skin by name, then a file. A name the setting
 // has and no skin answers to stays in the list, so saving the page does not lose it.
 func (s *Server) newSkinView(setting string) skinView {
 	var v skinView
@@ -65,7 +71,7 @@ func (s *Server) newSkinView(setting string) skinView {
 		v.Choices = s.opts.Skins()
 	}
 	mode, path := selectedSkin(setting)
-	pairs := [][2]string{{skin.Follow, "Follow k9s (default)"}, {skin.Own, "deck"}}
+	pairs := [][2]string{{skin.Follow, followLabel}, {skin.Own, ownLabel}}
 	listed := mode == skin.Follow || mode == skin.Own || mode == fileMode
 	for _, c := range v.Choices {
 		pairs = append(pairs, [2]string{namePrefix + c.Name, c.label()})
