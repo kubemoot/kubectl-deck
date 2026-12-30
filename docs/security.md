@@ -101,8 +101,13 @@ token in its path or query is stored in your settings file and shown in notes, s
 - **Loopback only.** A forward binds `127.0.0.1` and `::1` and nothing else. The single function that opens a listener lives in one
   package, and a test fails the build if another package opens one, names a wildcard address, or lets the loopback
   package name any address but those two. Pages open as `http://<name>.localhost:<port>` (or `http://localhost:<port>` for an entry whose application pins its origin to it), which browsers resolve to those two addresses; deck's own checks of a page dial the loopback addresses and send the host `localhost`. A name is made of letters, digits and hyphens only, so an entry name cannot put another host, a port or a path in the address.
-- **No shell.** Programs start from an argument array. A `command` entry is not expanded, split or interpreted.
-  The only PowerShell calls are on WSL and run a fixed script, or an encoded command around an address deck has validated.
+- **No shell, except PowerShell for Windows.** Programs start from an argument array. A `command` entry is not expanded,
+  split or interpreted. On Windows and WSL deck runs PowerShell for a few jobs: on WSL two fixed scripts read and set
+  the clipboard (the text travels on standard input); a fixed script finds the Windows application data folder (WSL)
+  and another the program that opens `https` (Windows and WSL); and, on WSL, a `Start-Process` line opens an address,
+  the settings launcher file or that program. Only the `Start-Process` lines hold values (an address, which may come
+  from the cluster, a file path, a program path). Each value is inside a single-quoted PowerShell string with every
+  quote character doubled, and the whole script is passed encoded.
 - **Browser.** Only `http` and `https` addresses with a host open, with no shell.
 - **One context.** deck resolves your context once and identifies the cluster by API address and the `kube-system`
   UID, so a `kubectl config use-context` in another terminal cannot make an entry open against another cluster
@@ -242,10 +247,12 @@ Every text from the cluster that deck prints (a condition reason, a name) is cut
 
 ## Assurance case
 
-The claim: deck gives nobody more access than your kubeconfig already gives you, and neither text from a cluster, nor
-a web page, nor another user of your machine can make it run a command or hand over a credential. The argument is the
-threat model above, the trust boundaries and design principles below, and a check for each rule. The limits are under
-[Assumptions](#assumptions) and [Remaining risks](#remaining-risks).
+The claim: deck uses no more access than your kubeconfig gives you; text from a cluster cannot make it run a command,
+or read a credential outside the annotated object's namespace; and a web page or another user of your machine cannot
+make it run a command or read your credentials from it. A forwarded port is open to every user of the machine, which is
+one of the limits under [Assumptions](#assumptions) and [Remaining risks](#remaining-risks). The argument is the threat
+model above, the trust boundaries and design principles below, and checks that fail the build for the rules in
+`architecture/adl/`.
 
 ### Trust boundaries
 
@@ -265,31 +272,31 @@ The settings file, your account and your machine are inside the boundary: they a
 | Principle | How deck applies it |
 |-----------|---------------------|
 | Least privilege | it uses your RBAC and adds none, installs nothing in the cluster and needs no administrator rights |
-| Fail-safe defaults | the link check covers only addresses you own, a loosely protected settings file is refused, and a confirmation defaults to no |
-| Complete mediation | every settings route passes one guard, every string from outside passes one sanitizer, every listener opens in one package |
-| Economy of mechanism | no daemon, no account, no log, no shell, no stored credential |
+| Fail-safe defaults | by default the link check leaves alone the addresses that annotations and the catalog name, on Linux and macOS a settings file that others can write is refused, and a confirmation defaults to no |
+| Complete mediation | every settings route but the one-time address passes one guard, text from the cluster or a file is sanitized before the terminal shows it, and every listener opens in one package |
+| Economy of mechanism | no background service, no account, no log, no stored credential, and no shell except PowerShell for Windows |
 | Separation of privilege | a browser alone cannot add a command: the terminal must answer too |
-| Least common mechanism | each forward has a host name of its own, so applications share no cookies |
+| Least common mechanism | by default each forward has a host name of its own, so applications share no cookies |
 | Open design | the protections do not depend on secrecy of the code; the secrets are random values made at run time |
-| Acceptable to users | it works with no setup, and the protections ask a question only when a change can run something or move a credential |
+| Acceptable to users | it works with no setup, and the settings page asks in the terminal when a change can run something or move a credential |
 
 ### Common weaknesses
 
 | Weakness | Countered by |
 |----------|--------------|
-| Command injection | programs start from an argument array (rule `commands-never-through-shell`, `forbidigo`) |
+| Command injection | programs start from an argument array, and PowerShell gets fixed or quoted scripts only, as under No shell above (rule `commands-never-through-shell`, `forbidigo`) |
 | Cross-site scripting | Go's `html/template` escapes by context, and the Content Security Policy allows no inline script |
 | Cross-site request forgery and DNS rebinding | the Host, Origin and CSRF checks (rule `settings-server-guarded`, `proxy-refuses-foreign-hosts`) |
 | Terminal escape injection | the sanitizer (rule `terminal-strings-sanitized`), with fuzz tests |
-| Server-side request forgery | the link check settings, and refused loopback, link-local and metadata addresses (rule `links-probed-only-when-owned`) |
+| Server-side request forgery | the link check settings (rule `links-probed-only-when-owned`); the probes refuse literal link-local and metadata addresses, and a public route's probe also refuses loopback and checks the resolved address |
 | Secret exposure | a type that prints as redacted, and no logging (rules `credentials-never-logged`, `urls-without-userinfo`) |
 | Path traversal | `..` is refused by the service proxy, and each file deck writes has a fixed folder and one writer |
-| Unbounded input | size and time limits on every read from a server |
-| Memory safety | Go; no C code is built (`CGO_ENABLED=0`) |
-| Known vulnerabilities in dependencies | `govulncheck` fails the build, and Renovate proposes updates |
+| Unbounded input | size and time limits on what the probes read and on shared files. Kubernetes API lists and proxied responses have no size cap of deck's own |
+| Memory safety | Go; release builds use no C code (`CGO_ENABLED=0`) |
+| Known vulnerabilities in dependencies | `govulncheck` fails the build on a reachable one in Go code, and Renovate proposes updates |
 
-Tests, the fuzz targets, the race detector, CodeQL and SonarQube check the code; [TESTING.md](../TESTING.md) says when
-each runs.
+Tests, fuzz targets, the race detector, CodeQL and SonarQube check the code; [TESTING.md](../TESTING.md) says when each
+runs.
 
 ## Remaining risks
 
