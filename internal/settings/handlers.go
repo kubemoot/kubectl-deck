@@ -334,30 +334,6 @@ func applyLook(form url.Values, spec string, f *config.File) {
 	}
 }
 
-// skinSetting is the "skin" value the form's choice stands for; "" is to follow k9s.
-func skinSetting(form url.Values) (string, error) {
-	switch form.Get(fieldSkinMode) {
-	case "", skinFollow:
-		return "", nil
-	case skinOwn:
-		return skinOwn, nil
-	case namedSkin:
-		if name := strings.TrimSpace(form.Get(fieldSkinName)); name != "" {
-			return name, nil
-		}
-		return "", fmt.Errorf("/skin: give a skin name or a path")
-	}
-	return "", errors.New("the skin is k9s, deck or a name")
-}
-
-// applySkin sets the skin when the form posted the choice. A file that already says "k9s" keeps saying it.
-func applySkin(form url.Values, spec string, f *config.File) {
-	if !form.Has(fieldSkinMode) || (spec == "" && f.Skin == skinFollow) {
-		return
-	}
-	f.Skin = spec
-}
-
 // applyCheckLinks sets which links the link check may ask about: own, all or off.
 func applyCheckLinks(form url.Values, f *config.File) error {
 	if !form.Has("checkLinks") {
@@ -673,7 +649,7 @@ const (
 	fieldBannerLink  = "bannerLink"
 	fieldSkin        = "skin"
 	fieldSkinMode    = "skinMode"
-	fieldSkinName    = "skinName"
+	fieldSkinPath    = "skinPath"
 	fieldTarget      = "target"
 	fieldGroup       = "group"
 	fieldHost        = "host"
@@ -805,7 +781,7 @@ var (
 		"name": "Name", "key": "Hotkey", fieldTarget: "Target", "remotePort": "Remote port", "url": "URL", fieldCommand: "Command",
 		fieldCredential: "Credential", "banner": "Banner", "showIn": "Show in", fieldBannerColor: "Banner color", fieldBannerLink: "Banner link", fieldSkin: "Skin",
 	}
-	fieldIDs = map[string]string{fieldCredential: "f-credSource", "banner": fieldBannerMode, fieldBannerColor: fieldBannerColor, fieldBannerLink: fieldBannerLink, fieldSkin: fieldSkinName}
+	fieldIDs = map[string]string{fieldCredential: "f-credSource", "banner": fieldBannerMode, fieldBannerColor: fieldBannerColor, fieldBannerLink: fieldBannerLink, fieldSkin: fieldSkinPath}
 )
 
 // labelOf names a field in words with a capital letter: the label the form shows, else the key spelled out

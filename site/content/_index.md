@@ -57,6 +57,10 @@ Pages hold groups, and groups hold entries. Add your own, mark favorites, and ed
 that `kubectl deck settings` opens in your browser.
 {{% /blocks/feature %}}
 
+{{% blocks/feature icon="fa-palette" title="Your k9s skin" url="docs/usage/#skins" url_text="Skins" %}}
+If you use k9s, deck uses your k9s skin. It also ships Dracula, Solarized (dark and light), Nord and Gruvbox.
+{{% /blocks/feature %}}
+
 {{% blocks/feature icon="fa-desktop" title="Linux, macOS, Windows and WSL" url="docs/platforms/" url_text="Platform notes" %}}
 deck runs on amd64 and arm64. The short test tier runs on all three operating systems on every change.
 {{% /blocks/feature %}}

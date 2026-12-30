@@ -1,0 +1,16 @@
+# Solarized Light. Colors from the Solarized palette, https://ethanschoonover.com/solarized (MIT License,
+# Copyright Ethan Schoonover). Written for kubectl deck in the k9s skin format.
+# The palette's accents are light on base3, so text takes the content tones, which read there.
+k9s:
+  body: {fgColor: "#586e75", bgColor: "#fdf6e3", logoColor: "#073642"}
+  info: {fgColor: "#073642"}
+  frame:
+    border: {fgColor: "#93a1a1"}
+    menu: {fgColor: "#586e75", keyColor: "#073642"}
+    crumbs: {fgColor: "#073642", bgColor: "#fdf6e3", activeColor: "#eee8d5"}
+  views:
+    table:
+      fgColor: "#586e75"
+      bgColor: "#fdf6e3"
+      cursorColor: "#073642"
+      header: {fgColor: "#073642"}

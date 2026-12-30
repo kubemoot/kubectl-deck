@@ -129,10 +129,10 @@ func (e Env) follow(cluster, context string) Choice {
 		}
 	}
 	switch {
-	case c.Name != "" && isPath(c.Name):
+	case c.Name != "" && IsPath(c.Name):
 		c.Problem = "k9s names a skin, not a path"
 	case c.Name != "":
-		c.Skin, c.Problem = e.loadNamed(c.Name)
+		c.Skin, c.Source, c.Problem = e.loadNamed(c.Name)
 	case problem != "":
 		c.Problem = problem
 	case !found:

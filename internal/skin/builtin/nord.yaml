@@ -1,0 +1,16 @@
+# Nord. Colors from the Nord palette, https://www.nordtheme.com (MIT License, Copyright Sven Greb).
+# Written for kubectl deck in the k9s skin format.
+k9s:
+  body: {fgColor: "#d8dee9", bgColor: "#2e3440", logoColor: "#88c0d0"}
+  info: {fgColor: "#81a1c1"}
+  frame:
+    border: {fgColor: "#4c566a"}
+    menu: {fgColor: "#d8dee9", keyColor: "#88c0d0"}
+    crumbs: {fgColor: "#d8dee9", bgColor: "#2e3440", activeColor: "#434c5e"}
+    status: {addColor: "#a3be8c"}
+  views:
+    table:
+      fgColor: "#d8dee9"
+      bgColor: "#2e3440"
+      cursorColor: "#434c5e"
+      header: {fgColor: "#ebcb8b"}

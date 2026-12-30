@@ -143,21 +143,33 @@ func ownColor(p palette, bg skin.Color) skin.Color {
 	return c
 }
 
+// deckColor is deck's own color on a skin's background: where it does not read, the skin's body text takes its place.
+func deckColor(p palette, s *skin.Skin, bg skin.Color) skin.Color {
+	c := ownColor(p, bg)
+	if bg.Set && skin.Contrast(c, bg) < minContrast {
+		return firstSet(bodyText(s), c)
+	}
+	return c
+}
+
 // textPairs are the text elements the skin changes, with the colors each is drawn in. A color deck cannot know, such as
 // the terminal's own, is unset.
 func textPairs(s *skin.Skin) []pair {
 	body := s.Background
 	tabBg := firstSet(s.TabBackground, body)
+	own := func(skinColor skin.Color, p palette, bg skin.Color) skin.Color {
+		return firstSet(skinColor, deckColor(p, s, bg))
+	}
 	out := []pair{
 		{"body text", bodyText(s), body},
 		{"row text", s.TableText, body},
-		{"group headings", firstSet(s.Heading, ownColor(yellowColor, body)), body},
-		{"up state", firstSet(s.Added, ownColor(greenColor, body)), body},
-		{"error state", firstSet(s.Error, ownColor(redColor, body)), body},
-		{"header labels", firstSet(s.Label, ownColor(cyanColor, body)), body},
-		{"hint keys", firstSet(s.HintKey, ownColor(cyanColor, body)), body},
-		{"key hints", firstSet(s.Hint, ownColor(mutedColor, body)), body},
-		{"tabs", firstSet(s.Tab, ownColor(mutedColor, tabBg)), tabBg},
+		{"group headings", own(s.Heading, yellowColor, body), body},
+		{"up state", own(s.Added, greenColor, body), body},
+		{"error state", own(s.Error, redColor, body), body},
+		{"header labels", own(s.Label, cyanColor, body), body},
+		{"hint keys", own(s.HintKey, cyanColor, body), body},
+		{"key hints", own(s.Hint, mutedColor, body), body},
+		{"tabs", own(s.Tab, mutedColor, tabBg), tabBg},
 		{"banner", s.Logo, body},
 	}
 	if s.Cursor.Set {
@@ -189,22 +201,7 @@ func Contrast(s *skin.Skin) []string {
 			say(p.name, skin.Contrast(p.fg, p.bg))
 		}
 	}
-	if s.Background.Set {
-		say("deck's other colors", weakestOwnColor(s.Background))
-	}
 	return out
-}
-
-// keptColors are deck's colors that no skin key replaces: the titles, the kinds and what is on its way.
-var keptColors = []palette{tealColor, cyanColor, yellowColor, amberColor}
-
-// weakestOwnColor is the lowest contrast of the colors deck keeps on the background.
-func weakestOwnColor(bg skin.Color) float64 {
-	lowest := math.Inf(1)
-	for _, p := range keptColors {
-		lowest = min(lowest, skin.Contrast(ownColor(p, bg), bg))
-	}
-	return lowest
 }
 
 // ContrastLine words the shortfall of a skin, or "" when every element reads.

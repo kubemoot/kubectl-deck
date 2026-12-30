@@ -46,6 +46,8 @@ type Choice struct {
 	Skin *Skin
 	// Name is the skin asked for, and Origin who asked: FromFlag, FromSettings or FromK9s.
 	Name, Origin string
+	// Source is where the skin was read: SourceBuiltin, SourceFolder or SourceFile.
+	Source string
 	// Problem says why the asked skin is not used.
 	Problem string
 	// Follow says deck follows k9s, so a problem is told only where the settings are told.
@@ -61,7 +63,7 @@ const ownTheme = "deck's own theme"
 func (c Choice) Describe() string {
 	switch {
 	case c.Skin != nil:
-		return "skin: " + c.Name + ", from " + c.Origin
+		return "skin: " + c.Name + ", from " + c.Origin + " (" + c.Source + ")"
 	case c.Absent:
 		return ""
 	case c.Problem != "" && c.Name != "":
@@ -87,20 +89,20 @@ func (e Env) Choose(r Request) Choice {
 		return c
 	}
 	c := Choice{Name: spec, Origin: origin}
-	c.Skin, c.Problem = e.load(spec, base)
+	c.Skin, c.Source, c.Problem = e.load(spec, base)
 	return c
 }
 
-// isPath says the value names a file rather than a skin of the k9s skins folder.
-func isPath(spec string) bool {
+// IsPath says the value names a file rather than a skin of the k9s skins folder.
+func IsPath(spec string) bool {
 	lower := strings.ToLower(spec)
 	return strings.ContainsRune(spec, '/') || strings.ContainsRune(spec, filepath.Separator) ||
 		strings.HasSuffix(lower, ".yaml") || strings.HasSuffix(lower, ".yml")
 }
 
 // load reads the skin a name or a path says, or says why it cannot.
-func (e Env) load(spec, base string) (*Skin, string) {
-	if !isPath(spec) {
+func (e Env) load(spec, base string) (*Skin, string, string) {
+	if !IsPath(spec) {
 		return e.loadNamed(spec)
 	}
 	path := spec
@@ -112,24 +114,28 @@ func (e Env) load(spec, base string) (*Skin, string) {
 	}
 	s, err := readSkin(path)
 	if err != nil {
-		return nil, reason(err)
+		return nil, "", reason(err)
 	}
-	return s, ""
+	return s, SourceFile, ""
 }
 
-// loadNamed looks the name up in k9s's skins folders.
-func (e Env) loadNamed(name string) (*Skin, string) {
+// loadNamed looks the name up in k9s's skins folders, then among the built-in skins, so a person's own copy wins. It
+// gives the skin and its source, or why there is none.
+func (e Env) loadNamed(name string) (*Skin, string, string) {
 	for _, dir := range e.skinDirs() {
 		s, err := readSkin(filepath.Join(dir, name+".yaml"))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			continue
 		case err != nil:
-			return nil, reason(err)
+			return nil, "", reason(err)
 		}
-		return s, ""
+		return s, SourceFolder, ""
 	}
-	return nil, "there is no such file in the k9s skins folder"
+	if s := builtin(name); s != nil {
+		return s, SourceBuiltin, ""
+	}
+	return nil, "", "there is no skin of that name, built in or in the k9s skins folder"
 }
 
 func readSkin(path string) (*Skin, error) {

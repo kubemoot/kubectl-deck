@@ -104,6 +104,67 @@ func TestTheFlagWinsOverTheSettingAndTheSettingOverK9s(t *testing.T) {
 	}
 }
 
+func TestANameIsTheK9sCopyThenTheBuiltInThenNothing(t *testing.T) {
+	m := newMachine(t)
+	c := m.choose(Request{Setting: "nord"})
+	if c.Skin == nil || c.Source != SourceBuiltin || c.Describe() != "skin: nord, from the settings (built-in)" {
+		t.Fatalf("built in: %+v", c)
+	}
+	m.write(skinsDir+"nord.yaml", aSkin)
+	c = m.choose(Request{Flag: "nord"})
+	red, _ := ParseColor("red")
+	if c.Skin == nil || c.Source != SourceFolder || c.Skin.Text != red {
+		t.Fatalf("the person's copy wins: %+v", c)
+	}
+	m.write(globalFile, globalSkinFile("dracula"))
+	if c := m.choose(Request{}); c.Origin != FromK9s || c.Source != SourceBuiltin {
+		t.Fatalf("k9s names a built-in it has no file for: %+v", c)
+	}
+}
+
+func TestANameNobodyHasKeepsDecksThemeAndAFileSaysItIsAFile(t *testing.T) {
+	m := newMachine(t)
+	if c := m.choose(Request{Setting: "none-such"}); c.Skin != nil || c.Problem == "" {
+		t.Fatalf("%+v", c)
+	}
+	m.write("mine.yaml", aSkin)
+	if c := m.choose(Request{Flag: m.root + "/mine.yaml"}); c.Source != SourceFile {
+		t.Fatalf("%+v", c)
+	}
+}
+
+func TestEveryBuiltInSkinParsesAndNamesItsPaletteAndLicense(t *testing.T) {
+	for _, b := range builtinSkins {
+		data, err := builtinFiles.ReadFile("builtin/" + b.name + ".yaml")
+		if err != nil || builtin(b.name) == nil {
+			t.Fatalf("%s: %v", b.name, err)
+		}
+		head, _, _ := strings.Cut(string(data), "k9s:")
+		for _, want := range []string{"https://", "MIT", "Copyright"} {
+			if !strings.Contains(head, want) {
+				t.Errorf("%s lacks %s", b.name, want)
+			}
+		}
+	}
+}
+
+func TestTheListIsTheBuiltInsThenTheK9sFolder(t *testing.T) {
+	m := newMachine(t)
+	m.write(skinsDir+"zed.yaml", aSkin)
+	m.write(skinsDir+"abc.yaml", aSkin)
+	m.write(skinsDir+"broken.yaml", "k9s: [")
+	m.write(skinsDir+"note.txt", "x")
+	m.write(skinsDir+"nord.yaml", aSkin)
+	var got []string
+	for _, l := range m.machineEnv().List() {
+		got = append(got, l.Name+"/"+l.Source)
+	}
+	want := "dracula/built-in solarized-dark/built-in solarized-light/built-in nord/k9s folder gruvbox-dark/built-in abc/k9s folder zed/k9s folder"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("%q", got)
+	}
+}
+
 func TestASkinByPathIsReadFromTheSettingsFolderOrHome(t *testing.T) {
 	m := newMachine(t)
 	m.write("settings/mine.yaml", aSkin)
@@ -125,7 +186,7 @@ func TestAMissingUnreadableOrInvalidSkinKeepsDecksThemeAndSaysWhy(t *testing.T) 
 	m.write(skinsDir+"broken.yaml", "k9s: [")
 	m.write(skinsDir+"big.yaml", "k9s: {}\n#"+strings.Repeat("x", MaxBytes))
 	for spec, want := range map[string]string{
-		"nothere": "no such file in the k9s skins folder", "./nothere.yaml": "there is no such file", "broken": "not a valid YAML skin",
+		"nothere": "no skin of that name", "./nothere.yaml": "there is no such file", "broken": "not a valid YAML skin",
 		"big": "too big", m.root + "/": "not a regular file",
 	} {
 		c := m.choose(Request{Setting: spec})

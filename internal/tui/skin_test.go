@@ -253,9 +253,44 @@ k9s:
 	if got := Contrast(nil); got != nil {
 		t.Errorf("deck's own theme: %v", got)
 	}
-	mid := Contrast(parsed(t, "k9s:\n  body: {bgColor: \"#808080\"}\n"))
-	if !strings.Contains(strings.Join(mid, " "), "deck's other colors") {
-		t.Errorf("deck's own colors on the skin's background: %v", mid)
+}
+
+func TestDecksColorGivesWayToTheTextWhereItDoesNotRead(t *testing.T) {
+	s := parsed(t, "k9s:\n  body: {fgColor: white, bgColor: \"#4a4a4a\"}\n")
+	if got := deckColor(tealColor, s, s.Background); got != skin.White {
+		t.Errorf("unreadable teal: %+v", got)
+	}
+	dark := parsed(t, "k9s:\n  body: {bgColor: black}\n")
+	if got := deckColor(tealColor, dark, dark.Background); got != ownColor(tealColor, dark.Background) {
+		t.Errorf("readable teal stays: %+v", got)
+	}
+}
+
+// No built-in skin may ever ship with the warning: every text element reads on its own background.
+func TestEveryBuiltInSkinPassesContrast(t *testing.T) {
+	var names []string
+	for _, l := range (skin.Env{GOOS: "linux", Getenv: func(string) string { return "" }}).List() {
+		names = append(names, l.Name)
+		if !l.Skin.Background.Set || !l.Skin.Text.Set {
+			t.Errorf("%s has no body colors", l.Name)
+		}
+		if short := Contrast(l.Skin); len(short) > 0 {
+			t.Errorf("%s: %v", l.Name, short)
+		}
+		theme := newTheme(Options{Color: true, Dark: skin.IsDark(l.Skin.Background), Skin: l.Skin})
+		for element, style := range map[string]lipgloss.Style{
+			"title": theme.title, "dim": theme.dim, "info": theme.info, "warn": theme.warn, "fail": theme.fail, "url": theme.url,
+			"forward": theme.forward, "command": theme.command, "hover": theme.hover, "disabled": theme.disabledTag, "up": theme.up, "down": theme.down,
+		} {
+			r, g, b, _ := style.GetForeground().RGBA()
+			fg := skin.Color{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), Set: true}
+			if ratio := skin.Contrast(fg, l.Skin.Background); ratio < minContrast {
+				t.Errorf("%s: %s %.2f:1", l.Name, element, ratio)
+			}
+		}
+	}
+	if got := strings.Join(names, " "); got != "dracula solarized-dark solarized-light nord gruvbox-dark" {
+		t.Fatalf("built in: %s", got)
 	}
 }
 

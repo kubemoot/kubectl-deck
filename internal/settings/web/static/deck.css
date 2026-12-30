@@ -110,3 +110,5 @@ fieldset.sub legend{padding:0;font-weight:600}
 .labelrow label{margin-right:0}
 .labelrow .infotext{flex-basis:100%}
 label.check:has(input:disabled){opacity:.6}
+.skins{border-collapse:collapse;font-size:.85rem}
+.skins th,.skins td{text-align:left;padding:.15rem .4rem}

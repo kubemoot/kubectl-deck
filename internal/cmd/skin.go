@@ -23,13 +23,18 @@ func (a *app) skinPicker(settingsPath string) skinPicker {
 	return skinPicker{flag: a.skinFlag, settingsPath: settingsPath, goos: platform.Current().GOOS, getenv: a.getenv}
 }
 
+// env is the machine the skins are looked up on.
+func (p skinPicker) env() skin.Env {
+	getenv := p.getenv
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
+	return skin.Env{GOOS: p.goos, Getenv: getenv}
+}
+
 // choose picks the skin for a setting and the context in use.
 func (p skinPicker) choose(setting string, cluster, context string) skin.Choice {
-	env := p.getenv
-	if env == nil {
-		env = func(string) string { return "" }
-	}
-	return skin.Env{GOOS: p.goos, Getenv: env}.Choose(skin.Request{
+	return p.env().Choose(skin.Request{
 		Flag: p.flag, Setting: setting, SettingsDir: filepath.Dir(p.settingsPath), Cluster: cluster, Context: context,
 	})
 }

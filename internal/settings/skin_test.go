@@ -5,28 +5,52 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/kubemoot/kubectl-deck/internal/skin"
 )
 
 const skinKey = `"skin"`
 
-func TestTheSkinChoiceOffersFollowingK9sFirst(t *testing.T) {
+func twoSkins() []SkinChoice {
+	return []SkinChoice{
+		{Name: "nord", Title: "Nord", Source: skin.SourceFolder, Builtin: true, Background: "#2e3440", Text: "#d8dee9"},
+		{Name: "mine", Title: "mine", Source: skin.SourceFolder},
+	}
+}
+
+func TestTheSkinChoiceListsFollowDeckTheSkinsAndAFileInOrder(t *testing.T) {
 	r, c, _ := categoryRig(t)
+	r.s.opts.Skins = twoSkins
 	text := r.do("GET", "/appearance", c, nil, nil).text
-	follow, own, named := strings.Index(text, "Follow k9s (default)"), strings.Index(text, "deck&#39;s theme"), strings.Index(text, "A named skin or path")
-	if follow < 0 || own < follow || named < own {
-		t.Fatalf("choices at %d %d %d", follow, own, named)
+	last := -1
+	for _, want := range []string{">Follow k9s (default)<", ">deck<", ">Nord (your k9s copy)<", ">mine (k9s folder)<", ">A skin file...<"} {
+		at := strings.Index(text, want)
+		if at <= last {
+			t.Fatalf("%s at %d, after %d", want, at, last)
+		}
+		last = at
+	}
+	// A swatch says its color in words and the settings page allows no inline style.
+	for _, want := range []string{`fill="#2e3440"`, "<code>#2e3440</code>", "your terminal&#39;s"} {
+		if !strings.Contains(text, want) && !strings.Contains(text, strings.ReplaceAll(want, "&#39;", "'")) {
+			t.Errorf("lacks %s", want)
+		}
+	}
+	if strings.Contains(text, "style=") {
+		t.Error("an inline style is refused by the content security policy")
 	}
 }
 
 func TestSavingTheSkinChoiceWritesTheSetting(t *testing.T) {
 	r, c, csrf := categoryRig(t)
-	save := func(mode, name string) reply {
-		return r.post("/settings", c, csrf, url.Values{"cat": {"appearance"}, "skinMode": {mode}, "skinName": {name}})
+	save := func(mode, path string) reply {
+		return r.post("/settings", c, csrf, url.Values{"cat": {"appearance"}, "skinMode": {mode}, "skinPath": {path}})
 	}
-	for _, tc := range []struct{ mode, name, want string }{
-		{"named", " dracula ", `"skin": "dracula"`}, {"deck", "left over", `"skin": "deck"`}, {"k9s", "", ""},
+	for _, tc := range []struct{ mode, path, want string }{
+		{"name:dracula", "left over", `"skin": "dracula"`}, {"file", " ~/x.yaml ", `"skin": "~/x.yaml"`},
+		{"file", "plain", `"skin": "./plain"`}, {"deck", "", `"skin": "deck"`}, {"k9s", "", ""},
 	} {
-		if got := save(tc.mode, tc.name); got.status != http.StatusOK {
+		if got := save(tc.mode, tc.path); got.status != http.StatusOK {
 			t.Fatalf("%s: %d %s", tc.mode, got.status, got.text)
 		}
 		config := r.config()
@@ -34,17 +58,21 @@ func TestSavingTheSkinChoiceWritesTheSetting(t *testing.T) {
 			t.Fatalf("%s: %s", tc.mode, config)
 		}
 	}
-	save("named", "mine")
-	if text := r.do("GET", "/appearance", c, nil, nil).text; !strings.Contains(text, `value="mine"`) {
-		t.Fatal("the name is not shown")
+	save("file", "team.yaml")
+	if text := r.do("GET", "/appearance", c, nil, nil).text; !strings.Contains(text, `value="team.yaml"`) {
+		t.Fatal("the path is not shown")
+	}
+	save("name:gone", "")
+	if text := r.do("GET", "/appearance", c, nil, nil).text; !strings.Contains(text, ">gone (not found)<") {
+		t.Fatal("a name with no skin is kept in the list")
 	}
 }
 
 func TestASkinChoiceThatIsIncompleteOrUnknownChangesNothing(t *testing.T) {
 	r, c, csrf := categoryRig(t)
 	r.seed(`{"skin":"k9s"}`)
-	for mode, name := range map[string]string{"named": "  ", "nonsense": "x"} {
-		got := r.post("/settings", c, csrf, url.Values{"cat": {"appearance"}, "skinMode": {mode}, "skinName": {name}})
+	for mode, path := range map[string]string{"file": "  ", "nonsense": "x", "name:": "", "name:a/b": ""} {
+		got := r.post("/settings", c, csrf, url.Values{"cat": {"appearance"}, "skinMode": {mode}, "skinPath": {path}})
 		if !strings.Contains(got.text, `class="err"`) || !strings.Contains(r.config(), `"skin":"k9s"`) {
 			t.Errorf("%s: %d %s", mode, got.status, r.config())
 		}

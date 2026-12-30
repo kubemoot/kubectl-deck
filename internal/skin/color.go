@@ -1,5 +1,6 @@
-// Package skin reads k9s skin files in their documented format (https://k9scli.io/topics/skins/) and finds the one
-// k9s is set to use. It reads colors and names only, from files it treats as untrusted. It uses no k9s code.
+// Package skin reads skins in the documented k9s format (https://k9scli.io/topics/skins/), ships a few of its own, and
+// finds the one k9s is set to use. It reads colors and names only, from files it treats as untrusted. It uses no k9s
+// code.
 package skin
 
 import (
@@ -52,6 +53,14 @@ func (c Color) RGBA() color.Color {
 		return nil
 	}
 	return color.RGBA{R: c.R, G: c.G, B: c.B, A: 0xff}
+}
+
+// Hex is the color as #rrggbb, or "" when unset.
+func (c Color) Hex() string {
+	if !c.Set {
+		return ""
+	}
+	return "#" + hex.EncodeToString([]byte{c.R, c.G, c.B})
 }
 
 // luminance is the relative luminance of WCAG 2.

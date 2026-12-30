@@ -68,22 +68,35 @@ shows up at once. Text fields refuse control characters.
 
 ## Skin
 
-deck reads [k9s skins](https://k9scli.io/topics/skins/) in their documented YAML format. It uses no k9s code and ships
-no skin.
+deck reads skins in the [k9s skin format](https://k9scli.io/topics/skins/). It uses no k9s code and copies no k9s skin
+file: the skins it ships are written by deck from published palettes.
 
 | `skin` | What deck draws with |
 |--------|----------------------|
-| unset, or `"k9s"` | the skin k9s is set to use (the default) |
+| unset, or `"k9s"` | the skin k9s is set to use (the default), and deck's own theme when k9s has none |
 | `"deck"` | deck's own theme, always |
-| a name, such as `"dracula"` | `dracula.yaml` in the k9s skins folder |
+| a name, such as `"nord"` | `nord.yaml` in the k9s skins folder, else deck's built-in skin of that name, else deck's theme with a message |
 | a path, such as `"team.yaml"` or `"~/skins/team.yaml"` | that file; a relative path starts at the settings file's folder |
 
 `--skin` takes the same values for one run and wins over the file. A value with a path separator, or ending in `.yaml`
-or `.yml`, is a path.
+or `.yml`, is a path. `kubectl deck settings` and `kubectl deck settings validate` name the skin in use, who asked for
+it, and where it was read: `built-in`, `k9s folder` or `file`.
+
+### Built-in skins
+
+| Name | Palette | License |
+|------|---------|---------|
+| `dracula` | [Dracula](https://draculatheme.com) | MIT, Copyright Dracula Theme |
+| `solarized-dark` | [Solarized](https://ethanschoonover.com/solarized) | MIT, Copyright Ethan Schoonover |
+| `solarized-light` | [Solarized](https://ethanschoonover.com/solarized) | MIT, Copyright Ethan Schoonover |
+| `nord` | [Nord](https://www.nordtheme.com) | MIT, Copyright Sven Greb |
+| `gruvbox-dark` | [Gruvbox](https://github.com/morhetz/gruvbox) | MIT/X11, Copyright Pavel Pertsev |
+
+Every text element of each passes 4.5:1 contrast on its own background.
 
 ### Following k9s
 
-deck takes the first skin named here:
+deck takes the first skin named here, and looks the name up as above, so a built-in name needs no file:
 
 1. the `K9S_SKIN` environment variable;
 2. `k9s.skin` in k9s's file for the current context, `clusters/<cluster>/<context>/config.yaml` (k9s writes `:` and `/`
@@ -102,7 +115,7 @@ k9s's folders are `$K9S_CONFIG_DIR` when that is set, for everything. Otherwise:
 | macOS | `$XDG_CONFIG_HOME/k9s`, else `~/Library/Application Support/k9s` | `$XDG_DATA_HOME/k9s`, else `~/Library/Application Support/k9s` |
 | Windows | `$XDG_CONFIG_HOME/k9s`, else `%LOCALAPPDATA%\k9s` | `$XDG_DATA_HOME/k9s`, else `%LOCALAPPDATA%\k9s` |
 
-A skin name is looked up in the first folder's `skins/`, then in the second's.
+A skin name is looked up in the first folder's `skins/`, then in the second's, then among the built-in skins.
 
 ### What a skin colors
 
@@ -121,7 +134,8 @@ A skin name is looked up in the first folder's `skins/`, then in the second's.
 
 deck paints `body.bgColor` under the whole screen, as k9s does; with none, or `default`, your terminal's background
 stays. A color is a name, `#rrggbb` or `default` (your terminal's own). A key the skin lacks keeps deck's color for that
-element, and keys not listed here are ignored. A named color has its web value, not your terminal palette's.
+element; where that color is under 4.5:1 on the skin's background, the skin's text color takes its place. Keys not
+listed here are ignored. A named color has its web value, not your terminal palette's.
 `--no-color`, `NO_COLOR` and `TERM=dumb` turn every color off, a skin included.
 
 A skin file is read as untrusted input: a regular file of at most 256 KiB, and only colors are taken from it. A skin

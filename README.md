@@ -42,6 +42,7 @@ come from the catalog (Observability, Kubernetes, Delivery and so on).
 - **Groups.** Press `M` to move an entry to another group.
 - **Settings.** Press `s` for the settings page in your browser: rename, hide, reorder, add your own entries and
   build pages.
+- **Skins.** If you use k9s, deck uses your k9s skin. It also ships Dracula, Solarized (dark and light), Nord and Gruvbox: [Skins](docs/usage.md#skins).
 - **Contexts.** Press `x` to switch deck's own session to another kubeconfig context. The kubeconfig is never written. While deck connects, `Esc` cancels.
 - **Copy and mouse.** Press `y` to copy the selected entry's address, and `m` to turn the mouse off or on. The header says `Mouse on` or `Mouse off`, or `mouse off` beside `? help` where it shows no other key, and `m` leaves the status line as it is. With the mouse off, or with Shift+drag, the terminal selects text.
 - **Commands.** Press `:` in the menu to type a deck command without leaving it: what you would type after `kubectl deck`, such as `status grafana`.
