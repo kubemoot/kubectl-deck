@@ -9,8 +9,15 @@ DEFINE NAME verification-function AS verifiedRecords
 DEFINE NAME program-checks AS Program IsDeck
 DEFINE NAME port-check-function AS portProblem
 DEFINE NAME port-reader AS Holds
-NEVER [signals-only-a-verified-deck] deck signals a process it has not verified to be kubectl-deck holding the port of a lock record that names its pid: only the stopper package signals, and only after its verification function has checked the program and the port
-NEVER [signals-only-a-verified-deck/signals-outside-the-stopper] a source outside the stopper package calls one of the signal calls, as a method or through a package such as syscall
+# up -- passes a signal to the command it started: deck holds that process, so there is nothing to verify.
+DEFINE PATH command-relay-package AS internal/execx
+DEFINE NAME held-command AS cmd.Process
+DEFINE NAME passed-signals AS os.Interrupt syscall.SIGTERM
+NEVER [signals-only-a-verified-deck] deck signals a process it has not verified to be kubectl-deck holding the port of a lock record that names its pid: only the stopper package signals, and only after its verification function has checked the program and the port; the one exception is the command the up command started itself and still holds, which the command relay package passes SIGINT and SIGTERM
+NEVER [signals-only-a-verified-deck/signals-outside-the-stopper] a source outside the stopper package and the command relay package calls one of the signal calls, as a method or through a package such as syscall
+ASSERT [signals-only-a-verified-deck/passes-on-to-its-own-command] the up command may pass SIGINT and SIGTERM, and only those, to the one command it started itself and still holds: in the command relay package a call of Signal on the held command, sending the signal received, is allowed in a function that first returns unless that signal is one of the passed signals
+NEVER [signals-only-a-verified-deck/passes-on-to-another-process] a source of the command relay package makes a signal call on anything but the held command, such as a process found by pid, by name or from a lock record, or through a package such as syscall
+NEVER [signals-only-a-verified-deck/passes-on-other-signals] a source of the command relay package makes a signal call that sends a signal other than the passed signals: Kill or TerminateProcess on the held command, another signal named in the call, or the signal received without first returning unless it is one of the passed signals
 ASSERT [signals-only-a-verified-deck/signal-zero-is-a-liveness-check] a call of Signal whose argument is syscall.Signal(0) delivers nothing and is allowed anywhere, and the conversion syscall.Signal(0) is not a call that signals
 NEVER [signals-only-a-verified-deck/terminates-without-verifying] a function calls the terminate call on a process without calling the verification function earlier in its own source text
 NEVER [signals-only-a-verified-deck/verification-skips-the-program] the verification function does not call each of the program checks

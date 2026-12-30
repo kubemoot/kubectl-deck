@@ -67,7 +67,7 @@ entry is not run. Changes of a forward's state after "ready" go to standard erro
 With -- and a command, up starts the forwards, waits until every one is up, then runs the command with its input and
 output attached. If one cannot come up, the command does not run. The command's environment has DECK_<NAME>_URL and
 DECK_<NAME>_PORT for each forward, <NAME> being the entry name uppercased with every other character turned into "_";
-two names that give the same variables are refused. Ctrl-C in a terminal reaches the command too. When it exits, up
+two names that give the same variables are refused. SIGINT and SIGTERM go to the command. When it exits, up
 stops the forwards it started and exits with the command's status. The lines up prints go to standard error.
 
 Exit status: 0 after a clean stop, 1 when a forward failed to start (the others stay up until you stop up; when none
