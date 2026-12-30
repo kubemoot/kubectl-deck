@@ -132,7 +132,7 @@ func (a *app) addFlags(fs *pflag.FlagSet) {
 	fs.BoolVar(&a.insecure, "insecure-settings", false, "load a settings file that other users can write or that another user owns (deck runs the commands it lists)")
 	fs.BoolVar(&a.noBanner, "no-banner", false, "do not show the deck banner at the top of the text UI")
 	fs.BoolVar(&a.noColor, "no-color", false, "do not use color in the text UI (also off with NO_COLOR, TERM=dumb, or when output is not a terminal)")
-	fs.StringVar(&a.skinFlag, "skin", "", "the colors of the text UI for this run: deck, k9s (what no setting means), or a k9s skin name or path")
+	fs.StringVar(&a.skinFlag, "skin", "", "the colors of the text UI for this run: deck, k9s (what no setting means), or a skin name or path")
 	fs.BoolVar(&a.noBrowser, "no-browser", false, "do not start a browser: print the address to open")
 	fs.BoolVar(&a.noMouse, "no-mouse", false, "do not use the mouse in the text UI")
 	fs.BoolVar(&a.noMotion, "no-motion", false, "do not animate the text UI: a starting forward shows a still dot (also REDUCE_MOTION=1, NO_COLOR and TERM=dumb)")

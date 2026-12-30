@@ -92,6 +92,9 @@ func newTheme(o Options) theme {
 	}
 	pick := lipgloss.LightDark(o.Dark)
 	fg := func(p palette) lipgloss.Style {
+		if o.Skin != nil && o.Skin.Background.Set {
+			return fgStyle(lipgloss.NewStyle(), deckColor(p, o.Skin, o.Skin.Background))
+		}
 		return lipgloss.NewStyle().Foreground(pick(lipgloss.Color(p.light), lipgloss.Color(p.dark)))
 	}
 	selected := lipgloss.NewStyle().Reverse(true).Bold(true)

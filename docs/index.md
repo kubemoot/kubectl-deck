@@ -42,6 +42,7 @@ come from the catalog.
 
 - **Favorites.** `*` marks the page's favorite. Ctrl+Enter or `o` opens it, whatever is selected.
 - **Settings.** `s` opens the settings page in your browser.
+- **Skins.** If you use k9s, deck uses your k9s skin. It also ships [built-in skins](usage.md#skins).
 - **Contexts.** `x` switches deck's own session to another kubeconfig context.
 
 More in [Usage](usage.md) and the [Settings reference](settings.md).

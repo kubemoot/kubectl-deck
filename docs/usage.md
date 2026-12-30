@@ -261,10 +261,39 @@ With `--no-browser`, the menu, `kubectl deck open` and `kubectl deck settings` s
 
 ### Skins
 
-**If you use k9s, deck uses your k9s skin.** There is nothing to set: deck reads the skin k9s is set to use, for the
-current context or for all of them, and draws the text UI with it. `"skin": "deck"` in the settings file, or
-`--skin deck` for one run, keeps deck's own theme. `"skin"` also takes a skin name or the path of a skin file; see
-[Skin](settings.md#skin). `kubectl deck settings` and the settings page name the skin in use and where it came from.
+**If you use k9s, deck uses your k9s skin, including k9s's skin for the current cluster. Nothing to set up.** A switch
+of context takes that context's skin.
+
+To choose otherwise:
+
+- **The settings page** (`s` in the menu, or `kubectl deck settings`), under Appearance: follow k9s, deck's own theme,
+  one of the built-in skins, a skin of your k9s skins folder, or a skin file. A swatch table shows each skin's colors.
+- **The `skin` setting** in the [settings file](settings.md#skin), such as `"skin": "nord"`.
+- **`--skin`**, for one run: `kubectl deck --skin solarized-light`.
+
+deck ships five skins, written by deck from each palette's published colors. It copies no k9s skin file.
+
+| Name | Palette and license |
+|------|---------------------|
+| `dracula` | [Dracula](https://draculatheme.com), MIT |
+| `solarized-dark` | [Solarized](https://ethanschoonover.com/solarized), MIT |
+| `solarized-light` | [Solarized](https://ethanschoonover.com/solarized), MIT |
+| `nord` | [Nord](https://www.nordtheme.com), MIT |
+| `gruvbox-dark` | [Gruvbox](https://github.com/morhetz/gruvbox), MIT/X11 |
+
+A name is looked up in your k9s skins folder first, so your own copy of a skin wins over deck's. A skin file of your
+own, in the [k9s skin format](https://k9scli.io/topics/skins/), is named by its path: `"skin": "~/skins/team.yaml"`.
+`"skin": "deck"`, or `--skin deck`, keeps deck's own theme.
+
+**Which skin wins:** `--skin`, then the `skin` setting, then k9s's own skin, then deck's theme.
+
+**Without k9s**, deck uses its own theme until you name a skin; the built-in names and skin files work the same.
+
+**Low contrast.** When a skin's text is under 4.5:1 against its background, deck applies it and says once, on the
+status line and in `kubectl deck settings`, which elements fall short. To act on it, pick another skin, raise the
+contrast of those colors in your skin file, or set `"skin": "deck"`. The built-in skins all pass.
+
+`NO_COLOR`, `TERM=dumb` and `--no-color` win over every skin: there is no color at all.
 
 ### Banner and colors
 

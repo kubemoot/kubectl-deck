@@ -109,13 +109,18 @@
 <fieldset class="group"><legend>Skin</legend>
 <label for="skinMode">Colors of the text menu</label>
 <select id="skinMode" name="skinMode">
-{{range .SkinModes}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+{{range .Skin.Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
 </select>
-<label for="skinName">Skin name or path (used with "A named skin or path")</label>
-<input type="text" id="skinName" name="skinName" value="{{.SkinName}}" aria-describedby="hint-skin" {{inv .Errors "skin"}}>
+<label for="skinPath">Path of the skin file (used with "A skin file...")</label>
+<input type="text" id="skinPath" name="skinPath" value="{{.Skin.Path}}" aria-describedby="hint-skin" {{inv .Errors "skin"}}>
 {{with index .Errors "skin"}}<span class="err" id="err-skin">{{.}}</span>{{end}}
-<small class="hint" id="hint-skin">A name is looked up in the k9s skins folder. A new skin shows in a running menu at once.</small>
-{{range .SkinNow}}<p class="hint">{{.}}</p>{{end}}
+<small class="hint" id="hint-skin">A relative path starts at the settings file's folder. A new skin shows in a running menu at once.</small>
+{{range .Skin.Now}}<p class="hint">{{.}}</p>{{end}}
+{{with .Skin.Choices}}<table class="skins"><caption>Colors of each skin</caption>
+<thead><tr><th scope="col">Skin</th><th scope="col">Background</th><th scope="col">Text</th><th scope="col">Accent</th></tr></thead>
+<tbody>
+{{range .}}<tr><th scope="row">{{.Title}}</th><td>{{template "swatch" .Background}}</td><td>{{template "swatch" .Text}}</td><td>{{template "swatch" .Accent}}</td></tr>
+{{end}}</tbody></table>{{end}}
 </fieldset>
 {{template "formEnd" (formArgs $ "" "" "" "")}}
 {{else}}
@@ -249,3 +254,4 @@ Tab inserts two spaces. To leave the editor with the keyboard press Escape, then
 <button type="button" data-discard-form>Discard changes</button>
 </div>
 </div>{{end}}
+{{define "swatch"}}{{if .}}<svg width="14" height="14" aria-hidden="true" focusable="false"><rect width="14" height="14" fill="{{.}}" stroke="currentColor"/></svg> <code>{{.}}</code>{{else}}your terminal's{{end}}{{end}}

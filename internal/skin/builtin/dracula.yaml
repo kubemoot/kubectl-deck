@@ -1,0 +1,16 @@
+# Dracula. Colors from the Dracula palette, https://draculatheme.com (MIT License, Copyright Dracula Theme).
+# Written for kubectl deck in the k9s skin format.
+k9s:
+  body: {fgColor: "#f8f8f2", bgColor: "#282a36", logoColor: "#bd93f9"}
+  info: {fgColor: "#ff79c6"}
+  frame:
+    border: {fgColor: "#6272a4"}
+    menu: {fgColor: "#f8f8f2", keyColor: "#8be9fd"}
+    crumbs: {fgColor: "#f8f8f2", bgColor: "#282a36", activeColor: "#44475a"}
+    status: {addColor: "#50fa7b", errorColor: "#ff5555"}
+  views:
+    table:
+      fgColor: "#f8f8f2"
+      bgColor: "#282a36"
+      cursorColor: "#44475a"
+      header: {fgColor: "#f1fa8c"}

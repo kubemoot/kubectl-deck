@@ -1,0 +1,16 @@
+# Gruvbox Dark. Colors from the Gruvbox palette, https://github.com/morhetz/gruvbox (MIT/X11 License,
+# Copyright Pavel Pertsev). Written for kubectl deck in the k9s skin format.
+k9s:
+  body: {fgColor: "#ebdbb2", bgColor: "#282828", logoColor: "#fe8019"}
+  info: {fgColor: "#fabd2f"}
+  frame:
+    border: {fgColor: "#665c54"}
+    menu: {fgColor: "#ebdbb2", keyColor: "#8ec07c"}
+    crumbs: {fgColor: "#ebdbb2", bgColor: "#282828", activeColor: "#504945"}
+    status: {addColor: "#b8bb26"}
+  views:
+    table:
+      fgColor: "#ebdbb2"
+      bgColor: "#282828"
+      cursorColor: "#504945"
+      header: {fgColor: "#fabd2f"}

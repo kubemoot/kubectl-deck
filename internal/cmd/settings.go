@@ -20,6 +20,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 	"github.com/kubemoot/kubectl-deck/internal/settings"
+	"github.com/kubemoot/kubectl-deck/internal/skin"
 	"github.com/kubemoot/kubectl-deck/internal/tui"
 )
 
@@ -89,7 +90,7 @@ func (h *settingsHost) server(ctx context.Context) (*settings.Server, error) {
 	}
 	srv := settings.New(settings.Options{Store: h.s.Store, DiscoveredFn: h.discoveredNow, Contexts: h.s.Current().Contexts, Pinned: h.s.Current().Context,
 		Current: func() string { return h.s.Current().Context }, Refused: h.refused,
-		SkinInUse: h.skinInUse})
+		SkinInUse: h.skinInUse, Skins: h.skinList})
 	if err := srv.Start(ctx); err != nil {
 		return nil, err
 	}
@@ -107,6 +108,23 @@ func (h *settingsHost) skinInUse(setting string) []string {
 		return []string{"skin: deck's own theme (k9s has no settings here)"}
 	}
 	return lines
+}
+
+// skinList is the skins a name chooses, for the settings page.
+func (h *settingsHost) skinList() []settings.SkinChoice {
+	var out []settings.SkinChoice
+	for _, l := range h.skin.env().List() {
+		s := l.Skin
+		accent := s.Logo
+		for _, c := range []skin.Color{s.HintKey, s.Label} {
+			if !accent.Set {
+				accent = c
+			}
+		}
+		out = append(out, settings.SkinChoice{Name: l.Name, Title: sanitize.Clean(l.Title), Source: l.Source, Builtin: l.Builtin,
+			Background: s.Background.Hex(), Text: s.Text.Hex(), Accent: accent.Hex()})
+	}
+	return out
 }
 
 // refused shows the technical reason of a request the page refused: in the text UI's status line, or on standard error

@@ -53,7 +53,7 @@ func TestThePickerFollowsThePinnedContext(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	lines := describeSkin(p.forPin("", pin))
-	if len(lines) != 2 || lines[0] != "skin: dim, from k9s" || !strings.Contains(lines[1], "body text 1.0:1") {
+	if len(lines) != 2 || lines[0] != "skin: dim, from k9s (k9s folder)" || !strings.Contains(lines[1], "body text 1.0:1") {
 		t.Fatalf("%q", lines)
 	}
 	if got := (skinPicker{}).choose("", "", ""); got.Skin != nil {
@@ -75,10 +75,10 @@ func TestSettingsValidateNamesTheSkinAndItsShortfall(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, "skin: everyone, from k9s\n"},
-		{[]string{"--skin", "dim"}, "skin: dim, from --skin\nskin dim (from --skin): text under 4.5:1 contrast"},
+		{nil, "skin: everyone, from k9s (k9s folder)\n"},
+		{[]string{"--skin", "dim"}, "skin: dim, from --skin (k9s folder)\nskin dim (from --skin): text under 4.5:1 contrast"},
 		{[]string{"--skin", "deck"}, "skin: deck's own theme, from --skin\n"},
-		{[]string{"--skin", "gone"}, "skin: deck's own theme (gone from --skin is not used: there is no such file in the k9s skins folder)\n"},
+		{[]string{"--skin", "gone"}, "skin: deck's own theme (gone from --skin is not used: there is no skin of that name, built in or in the k9s skins folder)\n"},
 	} {
 		h.app.skinFlag = ""
 		h.out = newSyncBuffer()
@@ -97,6 +97,21 @@ func TestTheSettingsHostNamesTheSkinForThePage(t *testing.T) {
 	}
 	if got := h.skinInUse(skin.Own); got[0] != "skin: deck's own theme, from the settings" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestThePagesSkinListCarriesEachSkinsColors(t *testing.T) {
+	h := &settingsHost{skin: skinPicker{goos: "linux", getenv: skinEnv(skinHome(t))}}
+	got := map[string]string{}
+	for _, c := range h.skinList() {
+		got[c.Name] = c.Source + " " + c.Background + " " + c.Text + " " + c.Accent
+	}
+	for name, want := range map[string]string{
+		"dracula": "built-in #282a36 #f8f8f2 #bd93f9", "everyone": "k9s folder #000000 #ffffff ",
+	} {
+		if got[name] != want {
+			t.Errorf("%s: %q, want %q", name, got[name], want)
+		}
 	}
 }
 

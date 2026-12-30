@@ -5,3 +5,9 @@ This product is part of the Kubemoot project
 (https://kubemoot.org).
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The built-in skins (internal/skin/builtin) are written for kubectl deck from these published color palettes:
+Dracula, https://draculatheme.com, MIT License, Copyright Dracula Theme.
+Solarized (dark and light), https://ethanschoonover.com/solarized, MIT License, Copyright Ethan Schoonover.
+Nord, https://www.nordtheme.com, MIT License, Copyright Sven Greb.
+Gruvbox, https://github.com/morhetz/gruvbox, MIT/X11 License, Copyright Pavel Pertsev.

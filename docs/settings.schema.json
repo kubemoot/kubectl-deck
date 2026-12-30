@@ -45,7 +45,7 @@
     },
     "skin": {
       "$ref": "#/$defs/text",
-      "description": "The colors of the text UI. Empty or \"k9s\" (the default) uses the skin k9s is set to use, and deck's own theme when k9s has none. \"deck\" is deck's own theme always. Anything else is a k9s skin name, looked up in the k9s skins folder, or the path of a skin file (a relative path starts at this file's folder). --skin overrides it for one run."
+      "description": "The colors of the text UI. Empty or \"k9s\" (the default) uses the skin k9s is set to use, and deck's own theme when k9s has none. \"deck\" is deck's own theme always. Anything else is a skin name, looked up in the k9s skins folder and then among the built-in skins (dracula, solarized-dark, solarized-light, nord, gruvbox-dark), or the path of a skin file (a relative path starts at this file's folder). --skin overrides it for one run."
     },
     "mouse": {
       "oneOf": [{ "type": "boolean" }, { "const": "hover" }],
