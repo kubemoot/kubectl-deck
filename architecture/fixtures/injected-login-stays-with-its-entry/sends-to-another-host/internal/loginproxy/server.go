@@ -41,3 +41,7 @@ func stripSessionCookies(h http.Header) {
 		}
 	}
 }
+
+func newReverseProxy(p *Proxy, rt http.RoundTripper) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{Rewrite: p.rewrite, Transport: rt}
+}

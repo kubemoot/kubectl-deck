@@ -19,3 +19,7 @@ func transport(port int) http.RoundTripper {
 		},
 	}
 }
+
+func (p *Proxy) start(port int) {
+	p.rp = newReverseProxy(p, transport(port))
+}
