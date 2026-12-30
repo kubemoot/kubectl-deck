@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/spf13/pflag"
-	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
@@ -42,7 +41,7 @@ import (
 
 // app holds what the commands share.
 type app struct {
-	flags        *genericclioptions.ConfigFlags
+	flags        *cluster.Flags
 	settingsFlag string
 	insecure     bool
 	noBanner     bool
@@ -105,7 +104,7 @@ type app struct {
 }
 
 func newApp() *app {
-	a := &app{flags: genericclioptions.NewConfigFlags(false), getenv: os.Getenv}
+	a := &app{flags: cluster.NewFlags(), getenv: os.Getenv}
 	a.newSession = a.realSession
 	if isTerminal(os.Stderr) {
 		a.progress = os.Stderr
@@ -126,8 +125,6 @@ func newApp() *app {
 
 // addFlags registers the flags every command shares: the three kubectl flags deck honors and --settings.
 func (a *app) addFlags(fs *pflag.FlagSet) {
-	kubeconfig, ctxName, ns := "", "", ""
-	a.flags.KubeConfig, a.flags.Context, a.flags.Namespace = &kubeconfig, &ctxName, &ns
 	fs.StringVar(a.flags.KubeConfig, "kubeconfig", "", "path to the kubeconfig file (default: KUBECONFIG or ~/.kube/config)")
 	fs.StringVar(a.flags.Context, "context", "", "the kubeconfig context to use; deck resolves it once at start and keeps it")
 	fs.StringVarP(a.flags.Namespace, "namespace", "n", "", "the namespace to read when your account is not allowed to list all namespaces (deck then looks only here)")
@@ -230,7 +227,7 @@ func (a *app) connection(pin *cluster.Pinned, store config.Store) (*session.Conn
 // namespace and the other connection flags of the command line belong to the context deck started in. A context whose
 // API server does not answer is refused in words, before anything changes. deck reads the kubeconfig and never writes it.
 func (a *app) connectTo(ctx context.Context, store config.Store, name string) (*session.Connection, error) {
-	flags := genericclioptions.NewConfigFlags(false)
+	flags := cluster.NewFlags()
 	flags.KubeConfig = a.flags.KubeConfig
 	flags.Context = &name
 	pin, err := cluster.Pin(ctx, flags, reachable)

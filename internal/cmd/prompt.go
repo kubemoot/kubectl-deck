@@ -13,8 +13,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"k8s.io/cli-runtime/pkg/genericclioptions"
 
+	"github.com/kubemoot/kubectl-deck/internal/cluster"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
@@ -42,7 +42,7 @@ func (a *app) release(s *session.Session) {
 // settings of the global flags.
 func (a *app) menuApp(s *session.Session) *app {
 	return &app{
-		flags: genericclioptions.NewConfigFlags(false), getenv: a.getenv,
+		flags: cluster.NewFlags(), getenv: a.getenv,
 		newSession:  func(context.Context, io.Writer) (*session.Session, error) { return s, nil },
 		liveSession: func() *session.Session { return s },
 		newStopper:  a.newStopper, newAsker: a.newAsker, terminal: func() bool { return false }, inspect: a.inspect, routeBook: a.routeBook,
