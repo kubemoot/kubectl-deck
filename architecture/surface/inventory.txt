@@ -22,6 +22,7 @@ flag	deck	--no-color
 flag	deck	--no-motion	
 flag	deck	--no-mouse	
 flag	deck	--settings	
+flag	deck	--skin	
 flag	deck annotate	--output	-o
 flag	deck clipboard-clear	--after	
 flag	deck clipboard-clear	--sha256	

@@ -165,6 +165,7 @@ func (m Model) settingsEvent(ev Event) (tea.Model, tea.Cmd) {
 		m.page = clampPage(m.page, len(m.tabs))
 		m.clamp()
 		m.message = "settings saved in the browser and reloaded"
+		m.reskin()
 		return m, waitForSettings(m.ctl)
 	}
 	m.asks = append(m.asks, ev)

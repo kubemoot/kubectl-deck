@@ -5,6 +5,7 @@ import (
 
 	"github.com/kubemoot/kubectl-deck/internal/banner"
 	"github.com/kubemoot/kubectl-deck/internal/menu"
+	"github.com/kubemoot/kubectl-deck/internal/skin"
 
 	"charm.land/lipgloss/v2"
 )
@@ -37,6 +38,11 @@ type Options struct {
 	Note string
 	// Repository is the address the help shows and opens.
 	Repository string
+	// Skin is the k9s skin laid over the theme, or nil. Color off, it is not used.
+	Skin *skin.Skin
+	// Skinning is the skin to start with, and Reskin, when set, says which to use after the context or the settings changed.
+	Skinning Skinning
+	Reskin   func() Skinning
 }
 
 // theme holds every style the view uses. With color off each one is the empty style, which renders its text unchanged.
@@ -47,6 +53,8 @@ type theme struct {
 	hover                         lipgloss.Style
 	forward, url, command         lipgloss.Style
 	up, down, hidden, disabledTag lipgloss.Style
+	// hint is the words of a key hint; rule, tab and tabOpen are the line under the header.
+	hint, rule, tab, tabOpen lipgloss.Style
 }
 
 // palette is a color for light terminals and one for dark terminals.
@@ -84,10 +92,15 @@ func newTheme(o Options) theme {
 	fg := func(p palette) lipgloss.Style {
 		return lipgloss.NewStyle().Foreground(pick(lipgloss.Color(p.light), lipgloss.Color(p.dark)))
 	}
+	selected := lipgloss.NewStyle().Reverse(true).Bold(true)
 	return theme{
+		hint:        fg(mutedColor),
+		rule:        fg(mutedColor),
+		tab:         fg(mutedColor),
+		tabOpen:     selected,
 		title:       fg(tealColor).Bold(true),
 		dim:         fg(mutedColor),
-		selected:    lipgloss.NewStyle().Reverse(true).Bold(true),
+		selected:    selected,
 		group:       fg(yellowColor).Bold(true),
 		info:        fg(tealColor),
 		warn:        fg(amberColor),
@@ -102,7 +115,7 @@ func newTheme(o Options) theme {
 		down:        fg(redColor),
 		hidden:      fg(mutedColor),
 		disabledTag: fg(amberColor),
-	}
+	}.skinned(o.Skin)
 }
 
 // kind styles the kind badge of a row.

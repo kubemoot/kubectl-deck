@@ -12,7 +12,6 @@ What may come next, with no dates. An item moves when someone needs it.
 
 ## Next
 
-- **k9s skins.** Read a k9s skin YAML and use it for the body mapping, the header labels, the key hints, the selected row, the tab rule and the banner. deck looks in the k9s skins folder, or takes a path from the settings file. deck's own theme stays the default, and a skin whose text falls under 4.5:1 contrast gets a warning. deck reads only the documented format, at <https://k9scli.io/topics/skins/>; it uses no k9s code and copies no skin files.
 
 ## Later
 

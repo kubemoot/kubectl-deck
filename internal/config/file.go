@@ -161,6 +161,8 @@ type File struct {
 	BannerColor string `json:"bannerColor,omitempty"`
 	// BannerLink is the address a click on the banner art opens; empty means deck's README.
 	BannerLink string `json:"bannerLink,omitempty"`
+	// Skin is the colors of the text UI: "deck", "k9s" (what empty means), or a k9s skin name or path.
+	Skin string `json:"skin,omitempty"`
 	// Mouse false turns the mouse off in the text UI.
 	Mouse *Mouse `json:"mouse,omitempty"`
 	// Motion false shows a static "starting" dot instead of the turning spinner.

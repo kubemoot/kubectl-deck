@@ -59,16 +59,16 @@ func (m Model) mouseHint(k hint) hint {
 
 // draw is the hint as styled text and as plain text: the key, the label and, for a switch, its state.
 func (h hint) draw(th theme) (styled, plain string) {
-	styled = th.key.Render(h.key) + th.dim.Render(" "+h.label)
+	styled = th.key.Render(h.key) + th.hint.Render(" "+h.label)
 	plain = h.key + " " + h.label
 	if h.state == "" {
 		return styled, plain
 	}
-	style := th.dim
+	style := th.hint
 	if h.on {
 		style = th.up
 	}
-	return styled + th.dim.Render(" ") + style.Render(h.state), plain + " " + h.state
+	return styled + th.hint.Render(" ") + style.Render(h.state), plain + " " + h.state
 }
 
 // hints are the key hints, in the order the grid fills them (down each column), then the hotkeys of the entries.
@@ -249,7 +249,7 @@ func (m Model) addCompactHeader(s *screen) {
 	if v := sanitize.Clean(m.opts.Version); v != "" {
 		version = m.th.label.Render("deck ") + v
 	}
-	tail := m.mouseMarker() + m.th.key.Render("?") + m.th.dim.Render(" help")
+	tail := m.mouseMarker() + m.th.key.Render("?") + m.th.hint.Render(" help")
 	room := m.width - ansi.StringWidth(tail)
 	left := joinParts(context, page, version)
 	for _, shorter := range []string{joinParts(context, page), joinParts(context)} {
@@ -293,7 +293,7 @@ func (m Model) mouseMarker() string {
 	if m.mouseOn() {
 		return ""
 	}
-	return m.th.dim.Render(mouseOffWords) + partGap
+	return m.th.hint.Render(mouseOffWords) + partGap
 }
 
 // infoLines are the labelled facts of the left column.
@@ -346,15 +346,7 @@ func (m Model) bannerBlock() ([]string, int) {
 	if !m.showBanner() {
 		return nil, 0
 	}
-	art := m.art()
-	if m.opts.Color && !m.opts.Dark {
-		art = art.ForLight()
-	}
-	plain := art.Plain()
-	lines := plain
-	if m.opts.Color {
-		lines = art.Colored(m.opts.Tint)
-	}
+	lines, plain := m.bannerLines()
 	w := 0
 	for _, l := range plain {
 		w = max(w, ansi.StringWidth(l))
@@ -410,7 +402,7 @@ func (m Model) addRule(s *screen, clip *clipInfo) {
 		b.WriteString(styled)
 		x += ansi.StringWidth(plain)
 	}
-	put(m.th.dim.Render(m.ruleChar()+" "), m.ruleChar()+" ")
+	put(m.th.rule.Render(m.ruleChar()+" "), m.ruleChar()+" ")
 	names := m.tabs
 	if len(names) == 0 {
 		names = []string{"Entries"}
@@ -418,13 +410,13 @@ func (m Model) addRule(s *screen, clip *clipInfo) {
 	for i, name := range names {
 		name = sanitize.Clean(name)
 		text := name
-		styled := m.th.dim.Render(name)
+		styled := m.th.tab.Render(name)
 		if i == clampPage(m.page, len(names)) {
 			text = fmt.Sprintf("%s [%d]", name, len(m.visible()))
 			if clip != nil {
 				text = fmt.Sprintf("%s [%d of %d]", name, clip.at, clip.total)
 			}
-			styled = m.th.selected.Render(text)
+			styled = m.th.tabOpen.Render(text)
 		}
 		if len(m.tabs) > 1 {
 			s.hit(hit{kind: hitTab, y: y, x0: x, x1: x + ansi.StringWidth(text), arg: i})
@@ -436,7 +428,7 @@ func (m Model) addRule(s *screen, clip *clipInfo) {
 		put(m.th.dim.Render(n), n)
 	}
 	if rest := m.width - x; rest > 0 {
-		b.WriteString(m.th.dim.Render(strings.Repeat(m.ruleChar(), rest)))
+		b.WriteString(m.th.rule.Render(strings.Repeat(m.ruleChar(), rest)))
 	}
 	s.add(b.String())
 }

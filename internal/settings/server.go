@@ -77,6 +77,8 @@ type Options struct {
 	Current  func() string
 	// Refused is told the technical reason of each refused request, for deck's terminal; the browser gets a friendly page.
 	Refused func(why string)
+	// SkinInUse names the skin a "skin" setting gives now, one line each; nil says nothing.
+	SkinInUse func(setting string) []string
 	// Clock is the time source for the idle shutdown; nil is the system clock.
 	Clock Clock
 	// Idle is the idle time before the server exits; zero is DefaultIdle.

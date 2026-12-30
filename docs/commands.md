@@ -25,6 +25,7 @@ These flags work on every command.
 | `--no-banner` | no banner at the top of the text UI |
 | `--no-color` | no color in the text UI |
 | `--no-motion` | no animation in the text UI: a starting forward shows a still dot |
+| `--skin <name\|path>` | the colors of the text UI for this run: `deck`, `k9s`, or a skin name or path ([Skin](settings.md#skin)) |
 | `--no-mouse` | no mouse in the text UI |
 
 ## `kubectl deck`
@@ -482,7 +483,7 @@ browser is saved.
 | Command | What it does |
 |---------|--------------|
 | `settings path` | print the settings file's path, whether or not the file exists |
-| `settings validate` | check the file against the schema and the rules a schema cannot state, and the [shared files](settings.md#shared-files) it lists, and print every note `list` and the menu report; a missing file is valid |
+| `settings validate` | check the file against the schema and the rules a schema cannot state, and the [shared files](settings.md#shared-files) it lists, and print every note `list` and the menu report, and the [skin](settings.md#skin) in use; a missing file is valid |
 | `settings edit` | open a copy in `$VISUAL` or `$EDITOR` (`vi`, or `notepad` on Windows), validate it, and put it in place only if it is valid |
 
 When the file has shared files, overrides or pages, `settings validate` reads the cluster, so it finds a new name that

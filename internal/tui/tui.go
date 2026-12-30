@@ -262,6 +262,9 @@ type Model struct {
 	page      int
 	opts      Options
 	th        theme
+	// baseDark is the terminal's own background, and skinSaid the last word said about a skin.
+	baseDark bool
+	skinSaid string
 	// probes holds the reads of pod state for the detail pane, shared by the copies of the model.
 	probes *probeView
 }
@@ -281,6 +284,10 @@ func (m Model) WithOptions(o Options) Model {
 	if m.message == "" {
 		m.message = sanitize.Clean(o.Note)
 	}
+	m.baseDark = o.Dark
+	s := o.Skinning
+	s.Note = sanitize.Clean(s.Note)
+	m.applySkinning(s)
 	return m
 }
 
@@ -500,6 +507,7 @@ func (m Model) opened(msg openedMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.message = sanitize.Clean(joinNonEmpty(msg.res.Message, msg.res.Warning))
+	m.reskin()
 	return m, nil
 }
 
@@ -528,6 +536,7 @@ func (m Model) switched(msg switchedMsg) (tea.Model, tea.Cmd) {
 	m.clamp()
 	m.header = m.ctl.Header()
 	m.message = sanitize.Clean(joinNonEmpty(msg.res.Message, msg.res.Warning))
+	m.reskin()
 	return m, nil
 }
 
