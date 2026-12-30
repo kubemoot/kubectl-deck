@@ -21,7 +21,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/settings/web"
 )
 
-// htmxSHA256 is the hash of the pinned htmx 2.0.4 file; changing the file means changing this on purpose.
+// htmxSHA256 is the hash of the pinned htmx file; changing the file means changing this on purpose.
 const htmxSHA256 = "e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447"
 
 func TestTheVendoredHTMXIsThePinnedFile(t *testing.T) {

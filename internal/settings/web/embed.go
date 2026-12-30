@@ -4,9 +4,9 @@ package web
 
 import "embed"
 
-// Files is the embedded static and template files. static/htmx.min.js is htmx 2.0.4, fetched from
-// https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js, SHA-256
-// e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447; a test in internal/settings checks the hash.
+// Files is the embedded static and template files. static/htmx.min.js is htmx, the file
+// dist/htmx.min.js of the npm package htmx.org; its version is recorded in internal/settings/vendored_test.go, and
+// tests there check the version and the SHA-256.
 //
 //go:embed static templates
 var Files embed.FS

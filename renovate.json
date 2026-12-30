@@ -46,6 +46,20 @@
       ]
     },
     {
+      "description": "htmx and axe-core are vendored files, each pinned with a SHA-256 in the tests; Renovate cannot replace the file or compute the hash, so the update waits for approval in the dashboard issue",
+      "matchFileNames": [
+        "internal/settings/vendored_test.go"
+      ],
+      "matchPackageNames": [
+        "htmx.org",
+        "axe-core"
+      ],
+      "dependencyDashboardApproval": true,
+      "prBodyNotes": [
+        "Replace the vendored file and update its SHA-256 (htmxSHA256 or axeSHA256) in the same pull request: Renovate cannot."
+      ]
+    },
+    {
       "description": "Node majors are bumped by hand: the Pages workflow reads site/.nvmrc, so a major moves only when someone changes that file",
       "matchFileNames": [
         "site/.nvmrc"
@@ -112,6 +126,16 @@
       "depNameTemplate": "gohugoio/hugo",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "The versions of the vendored htmx.min.js and axe.min.js, each under a renovate comment; the file and its pinned SHA-256 are updated by hand, so the update waits for approval",
+      "managerFilePatterns": [
+        "/^internal/settings/vendored_test\\.go$/"
+      ],
+      "matchStrings": [
+        "// renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n\\s+[A-Za-z]+ = \"(?<currentValue>[^\"]+)\""
+      ]
     }
   ],
   "ignorePaths": [
