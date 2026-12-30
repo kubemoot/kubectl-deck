@@ -12,11 +12,11 @@ What may come next, with no dates. An item moves when someone needs it.
 
 ## Next
 
-Nothing is scheduled next. An item from Later moves up when someone needs it.
+Nothing is scheduled next.
 
 ## Later
 
-- A header-injection proxy, so logins need no clipboard.
+Nothing is listed here now.
 
 ## Not planned
 

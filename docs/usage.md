@@ -456,7 +456,7 @@ Each entry in the list has a star button for every page that shows it (pressed w
 - **A command is never saved from the browser alone.** Adding or changing a command entry, a command in an override, or
   a credential read from a command or an environment variable puts the change in a waiting list on the page. So does
   anything that would send an existing credential somewhere new: a new `url`, `target`, `namespace`, `path`, `context`, `remotePort` or `localPort` on an
-  entry or override that has a credential, a changed credential source, namespace, name or key, and a credential added
+  entry or override that has a credential, turning its `login` to `header`, a changed credential source, namespace, name or key, and a credential added
   to an entry. The terminal that runs deck asks, with each argument of a command in quotes and the old and the new value
   of a change, for example `Allow command for Run: "echo" "hi"? [y/N]`. In the text UI the question is a full-screen
   modal that wraps all of its text: `y` allows, `n` or Esc refuses, and every other key, a held key, a key pressed
@@ -515,6 +515,36 @@ the temporary directory).
 
 If the credential cannot be read or the clipboard is not available, deck says so and still opens the browser.
 
+### Logging in without the clipboard
+
+A forward can have its login sent by deck instead of copied. Set `"login": "header"` on the entry or an override (the
+settings page calls it "The login reaches it by"), or use `kubectl deck open grafana --login header` for one open;
+`--login clipboard` copies it, whatever the entry says. The default is the clipboard.
+
+deck then opens your browser through a local proxy in front of the port-forward, on `http://<name>.localhost:<port>`
+with a port of its own, and the proxy adds the credential to every request as an `Authorization` header: a token as
+`Bearer`, a password with the entry's `user` as `Basic`. Nothing is put on the clipboard. It is the credential the
+clipboard would have held, read the same way.
+
+The browser is opened at a one-time address that gives it a session cookie, so only that browser is served; any other
+request is answered with "open this entry through kubectl deck". The address is handed over in a launcher file, never
+on a command line. With `--no-browser`, or when no browser starts, deck prints the one-time address for you to open. The
+session ends when the forward stops, so open the entry again after a restart. A token is read when you open the entry
+and is not renewed: open it again when it expires.
+
+The application must accept the header on every request. deck copies the credential instead, and says why, when a
+header cannot be used:
+
+- a password with no `user` (deck cannot tell it from a token), a `user` with a colon, or a token with a space or a
+  character outside plain ASCII;
+- a link entry, or a forward that another terminal runs;
+- the service proxy: the Kubernetes API server removes the `Authorization` header;
+- an entry that opens on plain `localhost`, whose cookies every forward on `localhost` shares;
+- a forward that starts on its first use and still waits for it, under `up` or `--no-browser`.
+
+A header login always uses deck's own forward, never a public route. The details pane shows how the login is sent. Its
+`opens` address is the forward itself, which asks for a login; the logged-in address is made at each open.
+
 ### Logins and the first open
 
 An entry asks for a login when its forwarded page answers 401 or 403 or redirects to a login, or when the catalog says how the application signs in. When such an entry has no login set, deck copies nothing and says so in a warning that stays until your next key: the clipboard may still hold a credential for something else. For a catalog app it names the command that makes the login, with `--context` filled in (for Headlamp, `kubectl create token headlamp -n headlamp --context <context>`). The first time you open a catalog app that has no login and whose service account deck can name (Headlamp, for example), the text UI asks in the terminal: use that service account for it from now on? `y` saves a token login for this entry in the current context only, in your settings, and opens with a token minted for you; `n` opens with nothing copied and is remembered in deck's state for that entry and context, so it asks once. `kubectl deck open` never asks: it prints the hint with the command. Press `c` to set the login: for an app that signs in with a service account token, the form starts with the chart's account and shows the entry only in the context you are in. When you switch context, deck clears a credential it copied if the clipboard still holds it, so a token of the old cluster cannot be pasted into the new one.
@@ -565,7 +595,7 @@ Every task has a way from the command line and a way in the menu. The menu's `:`
 | Task | Command line | Menu |
 |------|--------------|------|
 | List the entries | `list` | the menu itself; `/` filters, also by `tag:<t>` |
-| Open an entry, a Service or a Pod | `open <target>` | Enter, `p`, or `:open <target> [--port N] [--via proxy] [-n ns]` |
+| Open an entry, a Service or a Pod | `open <target>` | Enter, `p`, or `:open <target> [--port N] [--via proxy] [--login header] [-n ns]` |
 | Hold several forwards for a script | `up` | none: the menu holds the forwards you open |
 | Readiness of the pods | `status <target>` | space, or `:status <target>` |
 | Public routes of a Service | `routes <svc/name>` | space, or `:routes <svc/name>` |
