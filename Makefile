@@ -34,6 +34,11 @@ test-race-concurrent: ## The packages with concurrency, 20 times over, with the 
 test-browser: ## The settings page in a real Chrome (set DECK_CHROME to the Chrome binary when the first one found cannot read /tmp)
 	DECK_BROWSER_TEST=1 go test -tags medium -count=1 -run 'Browser|Axe' ./internal/settings
 
+.PHONY: test-browser-webkit
+test-browser-webkit: ## The same tests in WebKit, Safari's engine (needs Node; downloads Playwright's WebKit)
+	cd internal/settings/testdata/webkit && npm ci && npx playwright install webkit
+	DECK_BROWSER_TEST=1 DECK_BROWSER_ENGINE=webkit go test -tags medium -count=1 -run 'Browser|Axe' ./internal/settings
+
 .PHONY: test-medium
 test-medium: ## Medium tier: a fake API server and real local sockets
 	go test -run Medium -tags=medium ./...

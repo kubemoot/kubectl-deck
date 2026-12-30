@@ -14,28 +14,27 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chromedp/cdproto/emulation"
-	"github.com/chromedp/cdproto/page"
-	"github.com/chromedp/cdproto/runtime"
-	"github.com/chromedp/chromedp"
-
 	"github.com/kubemoot/kubectl-deck/internal/config"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 )
 
-// These tests drive the settings page in a real Chrome: the sign-in through the launcher file, the cookie, every
+// These tests drive the settings page in a real browser: the sign-in through the launcher file, the cookie, every
 // category in the light and the dark theme under axe-core, and the page used by keyboard alone. They are in the medium
 // tier but not named Medium, so the six-platform job (which has no browser) does not run them; the Staging workflow's
-// browser job runs them with DECK_BROWSER_TEST=1, where a missing Chrome fails instead of skipping.
+// browser jobs run them with DECK_BROWSER_TEST=1, where a missing browser fails instead of skipping.
 //
-// Run them locally with make test-browser.
+// The browser is Chrome (browser_chromium_medium_test.go), or Safari's engine, WebKit, with DECK_BROWSER_ENGINE=webkit
+// (browser_webkit_medium_test.go). Run them locally with make test-browser or make test-browser-webkit.
 
 // axeSHA256 is the hash of the pinned axe-core 4.14.1 file; changing the file means changing this on purpose.
 const axeSHA256 = "29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c"
 
 const (
 	browserEnv   = "DECK_BROWSER_TEST"
+	engineEnv    = "DECK_BROWSER_ENGINE"
+	engineWebKit = "webkit"
+	pollLimit    = 15 * time.Second // a safety net: a poll ends on the page's state
 	browserLimit = 90 * time.Second
 	bodyReady    = "#page-title"
 	tabLimit     = 80 // a safety net for a Tab walk: the walks end on state (the control reached), never on this count
@@ -52,17 +51,37 @@ func TestTheVendoredAxeIsThePinnedFile(t *testing.T) {
 	}
 }
 
-// browserRig is a started settings server and a Chrome tab signed in to it.
+// driver is the one tab the tests drive, in whichever browser engine. Every wait in it ends on the page's state.
+type driver interface {
+	navigate(address string) error
+	waitVisible(selector string) error
+	location() (string, error)
+	// evaluate runs a JavaScript expression, awaits it when it is a promise, and decodes its value into res unless
+	// res is nil.
+	evaluate(js string, res any) error
+	// poll waits until the expression is true.
+	poll(js string) error
+	// press presses Tab ("\t"), Enter ("\r") or Escape ("\x1b"), or types any other text.
+	press(keys string) error
+	// traverse moves the focus to the next control, or the previous one, the way this browser's keyboard users do.
+	traverse(back bool) error
+	focus(selector string) error
+	colorScheme(scheme string) error
+	// watchDialogs dismisses every native dialog from now on and answers a function giving their messages.
+	watchDialogs() (func() []string, error)
+}
+
+// browserRig is a started settings server and a browser tab signed in to it.
 type browserRig struct {
 	t      *testing.T
-	ctx    context.Context
+	tab    driver
 	origin string
 	prefix string
 	store  config.Store
 	srv    *Server
 }
 
-// startBrowser starts the server and a headless Chrome, and signs in the way a person does: through the launcher file.
+// startBrowser starts the server and a headless browser, and signs in the way a person does: through the launcher file.
 func startBrowser(t *testing.T) *browserRig {
 	t.Helper()
 	dir := t.TempDir()
@@ -83,43 +102,38 @@ func startBrowser(t *testing.T) *browserRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bctx := newChrome(ctx, t)
-	r := &browserRig{t: t, ctx: bctx, store: store, srv: srv}
+	r := &browserRig{t: t, tab: newDriver(ctx, t), store: store, srv: srv}
 	r.signIn(launcher)
 	return r
 }
 
-func newChrome(parent context.Context, t *testing.T) context.Context {
+// newDriver starts the engine DECK_BROWSER_ENGINE names; Chrome when it names none.
+func newDriver(ctx context.Context, t *testing.T) driver {
 	t.Helper()
-	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", true), chromedp.Flag("disable-gpu", true))
-	if exe := os.Getenv("DECK_CHROME"); exe != "" {
-		opts = append(opts, chromedp.ExecPath(exe)) // a confined snap Chromium cannot read the launcher file
+	switch engine := os.Getenv(engineEnv); engine {
+	case engineWebKit:
+		return newWebKit(ctx, t)
+	case "", "chrome":
+		return newChrome(ctx, t)
+	default:
+		t.Fatalf("%s names no engine these tests drive: %q", engineEnv, engine)
+		return nil
 	}
-	if os.Getenv("CI") != "" {
-		opts = append(opts, chromedp.NoSandbox)
+}
+
+// noBrowser skips, or fails when DECK_BROWSER_TEST says the browser must be there.
+func noBrowser(t *testing.T, engine string, err error) {
+	t.Helper()
+	if os.Getenv(browserEnv) == "" {
+		t.Skipf("no %s to drive (set %s=1 to make that a failure): %v", engine, browserEnv, err)
 	}
-	alloc, cancelAlloc := chromedp.NewExecAllocator(parent, opts...)
-	t.Cleanup(cancelAlloc)
-	ctx, cancel := chromedp.NewContext(alloc)
-	t.Cleanup(cancel)
-	if err := chromedp.Run(ctx); err != nil {
-		if os.Getenv(browserEnv) == "" {
-			t.Skipf("no Chrome to drive (set %s=1 to make that a failure): %v", browserEnv, err)
-		}
-		t.Fatalf("Chrome did not start: %v", err)
-	}
-	return ctx
+	t.Fatalf("%s did not start: %v", engine, err)
 }
 
 // signIn opens the launcher file; the page redirects to the one-time address, which trades its token for the cookie.
 func (r *browserRig) signIn(launcher string) {
 	r.t.Helper()
-	var location string
-	err := chromedp.Run(r.ctx,
-		chromedp.Navigate("file://"+filepath.ToSlash(launcher)),
-		chromedp.WaitVisible(bodyReady, chromedp.ByQuery),
-		chromedp.Location(&location),
-	)
+	location, err := r.load("file://"+filepath.ToSlash(launcher), true)
 	if err != nil {
 		r.t.Fatalf("sign in: %v", err)
 	}
@@ -137,19 +151,31 @@ func (r *browserRig) signIn(launcher string) {
 	}
 }
 
+// load goes to an address and waits for the page heading; where asks for the address the browser ended on.
+func (r *browserRig) load(address string, where bool) (string, error) {
+	if err := r.tab.navigate(address); err != nil {
+		return "", err
+	}
+	if err := r.tab.waitVisible(bodyReady); err != nil {
+		return "", err
+	}
+	if !where {
+		return "", nil
+	}
+	return r.tab.location()
+}
+
 // open goes to a category (a full page load: the cookie must carry it) and waits for its heading.
 func (r *browserRig) open(path string) {
 	r.t.Helper()
-	err := chromedp.Run(r.ctx, chromedp.Navigate(r.origin+r.prefix+path), chromedp.WaitVisible(bodyReady, chromedp.ByQuery))
-	if err != nil {
+	if _, err := r.load(r.origin+r.prefix+path, false); err != nil {
 		r.t.Fatalf("open %s: %v", path, err)
 	}
 }
 
 func (r *browserRig) theme(scheme string) {
 	r.t.Helper()
-	err := chromedp.Run(r.ctx, emulation.SetEmulatedMedia().WithFeatures([]*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}}))
-	if err != nil {
+	if err := r.tab.colorScheme(scheme); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -193,10 +219,10 @@ const axeScript = `axe.run(document).then(function (res) {
 func (r *browserRig) axeViolations(axe string) []string {
 	r.t.Helper()
 	var out string
-	err := chromedp.Run(r.ctx,
-		chromedp.Evaluate(axe, nil),
-		chromedp.Evaluate(axeScript, &out, awaitPromise),
-	)
+	err := r.tab.evaluate(axe, nil)
+	if err == nil {
+		err = r.tab.evaluate(axeScript, &out)
+	}
 	if err != nil {
 		r.t.Fatalf("axe: %v", err)
 	}
@@ -226,7 +252,7 @@ type focusInfo struct {
 func (r *browserRig) focused() focusInfo {
 	r.t.Helper()
 	var raw string
-	if err := chromedp.Run(r.ctx, chromedp.Evaluate(focusProbe, &raw)); err != nil {
+	if err := r.tab.evaluate(focusProbe, &raw); err != nil {
 		r.t.Fatal(err)
 	}
 	var f focusInfo
@@ -238,7 +264,15 @@ func (r *browserRig) focused() focusInfo {
 
 func (r *browserRig) key(k string) {
 	r.t.Helper()
-	if err := chromedp.Run(r.ctx, chromedp.KeyEvent(k)); err != nil {
+	if err := r.tab.press(k); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// traverse is Tab, or Shift+Tab, as a walk through the page's controls.
+func (r *browserRig) traverse(back bool) {
+	r.t.Helper()
+	if err := r.tab.traverse(back); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -248,7 +282,7 @@ func (r *browserRig) tabThrough(limit int) []focusInfo {
 	r.t.Helper()
 	var stops []focusInfo
 	for i := 0; i < limit; i++ {
-		r.key("\t")
+		r.traverse(false)
 		f := r.focused()
 		if f.ID == "" || (len(stops) > 0 && f.ID == stops[0].ID) {
 			return stops // the focus left the page's last control, or came round to the first
@@ -301,7 +335,7 @@ func indexLike(at map[string]int, fragment string) (int, bool) {
 func (r *browserRig) tabTo(match string) {
 	r.t.Helper()
 	for i := 0; i < tabLimit; i++ {
-		r.key("\t")
+		r.traverse(false)
 		if f := r.focused(); strings.Contains(f.ID+" "+f.Label, match) {
 			return
 		}
@@ -311,18 +345,13 @@ func (r *browserRig) tabTo(match string) {
 
 func TestBrowserKeyboardLeavePromptStayDiscardAndSave(t *testing.T) {
 	r := startBrowser(t)
-	native := make(chan string, 4)
-	chromedp.ListenTarget(r.ctx, func(ev any) {
-		if d, ok := ev.(*page.EventJavascriptDialogOpening); ok {
-			native <- d.Message
-			go func() { _ = chromedp.Run(r.ctx, page.HandleJavaScriptDialog(false)) }()
-		}
-	})
-	r.open("/entries?new=1")
-	r.tabTo("f-name")
-	if err := chromedp.Run(r.ctx, chromedp.KeyEvent("Draft")); err != nil {
+	native, err := r.tab.watchDialogs()
+	if err != nil {
 		t.Fatal(err)
 	}
+	r.open("/entries?new=1")
+	r.tabTo("f-name")
+	r.key("Draft")
 	// Leaving through the navigation with an edit asks first, in the page: Stay keeps the form and what was typed.
 	r.tabBackTo("a@" + r.prefix + "/pages")
 	r.key("\r")
@@ -349,10 +378,8 @@ func TestBrowserKeyboardLeavePromptStayDiscardAndSave(t *testing.T) {
 	r.tabTo("Save changes")
 	r.key("\r")
 	r.expectText("#content", "Draft")
-	select {
-	case msg := <-native:
+	for _, msg := range native() {
 		t.Errorf("a native prompt opened: %q", msg)
-	default:
 	}
 }
 
@@ -360,9 +387,9 @@ func TestBrowserKeyboardLeavePromptStayDiscardAndSave(t *testing.T) {
 func (r *browserRig) waitDialogOpen() {
 	r.t.Helper()
 	js := `!!document.querySelector("dialog#leave[open]") && document.querySelector("dialog#leave").contains(document.activeElement)`
-	if err := chromedp.Run(r.ctx, chromedp.Poll(js, nil, chromedp.WithPollingTimeout(15*time.Second))); err != nil {
+	if err := r.tab.poll(js); err != nil {
 		var st string
-		_ = chromedp.Run(r.ctx, chromedp.Evaluate(`(document.querySelector("dialog#leave")||{outerHTML:"none"}).outerHTML.slice(0,80)+" | active="+(document.activeElement.outerHTML||"").slice(0,100)+" | "+location.href`, &st))
+		_ = r.tab.evaluate(`(document.querySelector("dialog#leave")||{outerHTML:"none"}).outerHTML.slice(0,80)+" | active="+(document.activeElement.outerHTML||"").slice(0,100)+" | "+location.href`, &st)
 		r.t.Fatalf("the leave prompt did not open with the focus inside it: %v: %s", err, st)
 	}
 }
@@ -370,7 +397,7 @@ func (r *browserRig) waitDialogOpen() {
 func (r *browserRig) waitDialogClosed() {
 	r.t.Helper()
 	js := `!document.querySelector("dialog#leave[open]")`
-	if err := chromedp.Run(r.ctx, chromedp.Poll(js, nil, chromedp.WithPollingTimeout(15*time.Second))); err != nil {
+	if err := r.tab.poll(js); err != nil {
 		r.t.Fatalf("the leave prompt did not close: %v", err)
 	}
 }
@@ -378,9 +405,7 @@ func (r *browserRig) waitDialogClosed() {
 func (r *browserRig) tabBackTo(match string) {
 	r.t.Helper()
 	for i := 0; i < tabLimit; i++ {
-		if err := chromedp.Run(r.ctx, chromedp.KeyEvent("\t", chromedp.KeyModifiers(1<<3))); err != nil { // shift
-			r.t.Fatal(err)
-		}
+		r.traverse(true)
 		if f := r.focused(); strings.Contains(f.ID+" "+f.Label, match) {
 			return
 		}
@@ -392,7 +417,7 @@ func (r *browserRig) tabBackTo(match string) {
 func (r *browserRig) expectValue(sel, want string) {
 	r.t.Helper()
 	js := fmt.Sprintf("document.querySelector(%q) && document.querySelector(%q).value === %q", sel, sel, want)
-	if err := chromedp.Run(r.ctx, chromedp.Poll(js, nil, chromedp.WithPollingTimeout(15*time.Second))); err != nil {
+	if err := r.tab.poll(js); err != nil {
 		r.t.Fatalf("%s never held %q: %v", sel, want, err)
 	}
 }
@@ -401,7 +426,7 @@ func (r *browserRig) expectValue(sel, want string) {
 func (r *browserRig) expectNoDraft() {
 	r.t.Helper()
 	js := `!document.querySelector("#f-name") || document.querySelector("#f-name").value !== "Draft"`
-	if err := chromedp.Run(r.ctx, chromedp.Poll(js, nil, chromedp.WithPollingTimeout(15*time.Second))); err != nil {
+	if err := r.tab.poll(js); err != nil {
 		r.t.Fatalf("Cancel did not discard the draft: %v", err)
 	}
 }
@@ -409,11 +434,9 @@ func (r *browserRig) expectNoDraft() {
 func (r *browserRig) expectText(sel, want string) {
 	r.t.Helper()
 	js := fmt.Sprintf("document.querySelector(%q) && document.querySelector(%q).textContent.indexOf(%q) >= 0", sel, sel, want)
-	if err := chromedp.Run(r.ctx, chromedp.Poll(js, nil, chromedp.WithPollingTimeout(15*time.Second))); err != nil {
+	if err := r.tab.poll(js); err != nil {
 		var text string
-		_ = chromedp.Run(r.ctx, chromedp.Text(sel, &text, chromedp.ByQuery))
+		_ = r.tab.evaluate(fmt.Sprintf("document.querySelector(%q).textContent", sel), &text)
 		r.t.Fatalf("%s never showed %q: %v; it shows %q", sel, want, err, text)
 	}
 }
-
-func awaitPromise(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }

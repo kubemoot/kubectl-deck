@@ -1,0 +1,10 @@
+{
+  "name": "kubectl-deck-webkit-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Drives the settings page in WebKit for the browser tests (internal/settings)",
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

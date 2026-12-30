@@ -10,23 +10,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/chromedp/chromedp"
 )
 
 const brokenSettings = "{\n  \"entries\": [\n    {\"name\": \"Docs\" \"kind\": \"url\", \"url\": \"https://docs.example\"}\n  ]\n}\n"
 
 func (r *browserRig) eval(js string, res any) {
 	r.t.Helper()
-	if err := chromedp.Run(r.ctx, chromedp.Evaluate(js, res)); err != nil {
+	if err := r.tab.evaluate(js, res); err != nil {
 		r.t.Fatalf("%s: %v", js, err)
 	}
 }
 
 func (r *browserRig) poll(js, why string) {
 	r.t.Helper()
-	if err := chromedp.Run(r.ctx, chromedp.Poll(js, nil, chromedp.WithPollingTimeout(15*time.Second))); err != nil {
+	if err := r.tab.poll(js); err != nil {
 		r.t.Fatalf("%s: %v", why, err)
 	}
 }
@@ -68,7 +65,7 @@ func (r *browserRig) axeTheBrokenJSONPage(t *testing.T) {
 // checkTabKeys: Tab inserts two spaces, and Escape then Tab leaves the editor.
 func (r *browserRig) checkTabKeys(t *testing.T) {
 	t.Helper()
-	if err := chromedp.Run(r.ctx, chromedp.Focus("#json-text", chromedp.ByQuery)); err != nil {
+	if err := r.tab.focus("#json-text"); err != nil {
 		t.Fatal(err)
 	}
 	r.eval(`(function(){var t=document.getElementById("json-text");t.setSelectionRange(0,0);return 0})()`, nil)

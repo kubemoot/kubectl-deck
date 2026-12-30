@@ -11,6 +11,9 @@ cover.out
 *.out
 catalog-drift.md
 
+# The WebKit browser tests' packages
+internal/settings/testdata/webkit/node_modules/
+
 # Documentation site output
 site/public
 site/resources
