@@ -22,19 +22,21 @@ const (
 	// cookiePrefix starts the name of every session cookie of deck's login proxies.
 	cookiePrefix = "deck-login-"
 	cookieHeader = "Cookie"
+	originHeader = "Origin"
 )
 
 // Words the browser is given when deck refuses or cannot serve a request. They name no address, user or token.
 const (
 	refusedHost    = "deck: this address is not this dashboard's own\n"
 	refusedSession = "deck: open this entry through kubectl deck\n"
+	refusedSite    = "deck: this request comes from another site\n"
 	notReady       = "deck: the port-forward is not up right now\n"
 	noAnswer       = "deck: the dashboard did not answer\n"
 	internalFail   = "deck: internal error\n"
 )
 
 // ServeHTTP is the one gate every request passes: the Host must be the entry's own name on this port, and every request
-// but the one-time address needs the session cookie.
+// but the one-time address needs the session cookie and must not come from elsewhere.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	leave, ok := p.enter()
 	if !ok {
@@ -59,11 +61,39 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, refusedSession, http.StatusForbidden)
 		return
 	}
+	if p.fromElsewhere(r) {
+		http.Error(w, refusedSite, http.StatusForbidden)
+		return
+	}
 	if !p.ready() {
 		http.Error(w, notReady, http.StatusBadGateway)
 		return
 	}
 	p.rp.ServeHTTP(w, r)
+}
+
+// fromElsewhere says whether a page other than the dashboard's own made the request. The session cookie does not say:
+// a browser ignores the port for cookies and for SameSite, so a server on the same name and another port is same-site.
+// Fetch Metadata and Origin do. A browser that sends neither may only read.
+func (p *Proxy) fromElsewhere(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	if site != "" && site != "same-origin" && site != "none" {
+		return true
+	}
+	own := p.URL("")
+	origins := r.Header.Values(originHeader)
+	for _, origin := range origins {
+		if origin != own {
+			return true
+		}
+	}
+	if len(origins) > 0 {
+		return false
+	}
+	if r.Header.Get("Upgrade") != "" {
+		return true // a WebSocket is read by the page that opens it, so it names its page
+	}
+	return site == "" && r.Method != http.MethodGet && r.Method != http.MethodHead
 }
 
 // guardPanic turns a panic into a plain 500 without printing its value. http.ErrAbortHandler is how the reverse proxy
@@ -99,7 +129,7 @@ func (p *Proxy) matchScheme(h http.Header, host string) {
 		return
 	}
 	own := "http://" + host
-	for _, name := range []string{"Origin", "Referer"} {
+	for _, name := range []string{originHeader, "Referer"} {
 		v := h.Get(name)
 		if rest, ok := strings.CutPrefix(v, own); ok && (rest == "" || rest[0] == '/') {
 			h.Set(name, "https://"+host+rest)

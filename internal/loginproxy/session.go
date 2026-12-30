@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"html"
 	"net/http"
 	"slices"
@@ -17,6 +18,9 @@ const (
 	// maxHeld bounds the sessions and the unused one-time addresses kept; the oldest goes first.
 	maxHeld = 16
 )
+
+// errClosed refuses an address for a listener that has ended, which nothing would ever redeem or remove.
+var errClosed = errors.New("the header login has ended")
 
 type digest = [sha256.Size]byte
 
@@ -76,6 +80,10 @@ func (p *Proxy) Mint(landing string) (*Token, error) {
 	}
 	t := &Token{Address: p.URL(sessionPath + "?" + tokenParam + "=" + value), hash: sha256.Sum256([]byte(value)), landing: landing}
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, errClosed
+	}
 	var dropped *Token
 	if len(p.tokens) >= maxHeld {
 		dropped, p.tokens = p.tokens[0], p.tokens[1:]

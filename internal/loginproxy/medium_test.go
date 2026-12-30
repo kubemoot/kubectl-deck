@@ -89,9 +89,38 @@ func checkSession(t *testing.T, p *Proxy) {
 	if code, body, _ := fetch(t, b, p.URL("/page")); code != http.StatusOK || body != "auth="+secretValue()+" cookie=" {
 		t.Fatalf("page: %d %q", code, body)
 	}
+	checkUpgrades(t, b, p)
 	if code, _, h := fetch(t, b, p.URL("/away")); code != http.StatusFound || h.Get("Location") != "https://elsewhere.example/" {
 		t.Fatalf("redirect: %d %v", code, h)
 	}
+}
+
+func checkUpgrades(t *testing.T, b *http.Client, p *Proxy) {
+	t.Helper()
+	if code := upgrade(t, b, p.URL("/page"), "http://"+label+".localhost:1"); code != http.StatusForbidden {
+		t.Fatalf("a WebSocket from another origin: %d", code)
+	}
+	if code := upgrade(t, b, p.URL("/page"), p.URL("")); code == http.StatusForbidden {
+		t.Fatalf("a WebSocket from the dashboard: %d", code)
+	}
+}
+
+// upgrade asks for a WebSocket as the page at origin does, and returns the status.
+func upgrade(t *testing.T, c *http.Client, address, origin string) int {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, address, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	req.Header.Set("Origin", origin)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
 }
 
 // dialLoopback sends every name to 127.0.0.1 on the port asked for.
