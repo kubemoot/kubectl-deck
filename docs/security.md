@@ -103,7 +103,8 @@ token in its path or query is stored in your settings file and shown in notes, s
   package name any address but those two. Pages open as `http://<name>.localhost:<port>` (or `http://localhost:<port>` for an entry whose application pins its origin to it), which browsers resolve to those two addresses; deck's own checks of a page dial the loopback addresses and send the host `localhost`. A name is made of letters, digits and hyphens only, so an entry name cannot put another host, a port or a path in the address.
   A forward that starts on first use listens on the same two addresses and passes each connection to a port-forward it
   starts on a second loopback port; any local user who can reach the first port can start it, as they could use a running
-  forward.
+  forward. A forward that is `lost` because the cluster did not answer also holds its port, on the same two addresses:
+  it reads nothing from a connection, closes it, and checks the cluster once.
 - **No shell, except PowerShell for Windows.** Programs start from an argument array. A `command` entry is not expanded,
   split or interpreted. On Windows and WSL deck runs PowerShell for a few jobs: on WSL two fixed scripts read and set
   the clipboard (the text travels on standard input); a fixed script finds the Windows application data folder (WSL)

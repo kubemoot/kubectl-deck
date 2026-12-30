@@ -8,6 +8,7 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -97,7 +98,7 @@ func serve(rt http.RoundTripper, base *url.URL, up *upstream, spec forward.Spec)
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &handle{up: up, port: got, cancel: cancel, updates: make(chan forward.Status, 1), done: make(chan struct{})}
 	h.srv = &http.Server{
-		Handler:           newServer(got, spec.Label, up, base, rt, h.enter),
+		Handler:           newServer(cmp.Or(spec.FrontPort, got), spec.Label, up, base, rt, h.enter),
 		ReadHeaderTimeout: readHeaderTimeout,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
