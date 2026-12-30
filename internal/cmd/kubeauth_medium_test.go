@@ -2,7 +2,8 @@
 
 package cmd
 
-// The sign-in plugins a kubeconfig can name work through deck's flags.
+// The credential plugin a kubeconfig can name works through deck's flags. The auth-provider plugins are registered by
+// main, so their test builds main: see auth_plugins_medium_test.go.
 
 import (
 	"context"
@@ -15,10 +16,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
-
-	// registers the auth-provider plugins, as main does
-	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
 	"github.com/kubemoot/kubectl-deck/internal/cluster"
 )
@@ -64,15 +61,6 @@ func TestMediumAnExecPluginOfTheKubeconfigSignsIn(t *testing.T) {
 	user := "    exec:\n      apiVersion: client.authentication.k8s.io/v1\n      interactiveMode: Never\n      command: " + string(command) +
 		"\n      args: [\"-test.run=^TestMediumExecPluginHelper$\"]\n      env: [{name: " + execHelperVariable + ", value: " + token + "}]\n"
 	if got := askedWith(t, user); got != "Bearer "+token {
-		t.Fatalf("asked with %q", got)
-	}
-}
-
-func TestMediumAnAuthProviderPluginOfTheKubeconfigSignsIn(t *testing.T) {
-	part := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
-	idToken := part(`{"alg":"none"}`) + "." + part(fmt.Sprintf(`{"exp":%d}`, time.Now().Add(time.Hour).Unix())) + "." + part("x")
-	user := "    auth-provider:\n      name: oidc\n      config:\n        idp-issuer-url: https://issuer.invalid\n        client-id: deck\n        id-token: " + idToken + "\n"
-	if got := askedWith(t, user); got != "Bearer "+idToken {
 		t.Fatalf("asked with %q", got)
 	}
 }
