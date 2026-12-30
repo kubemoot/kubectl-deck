@@ -553,6 +553,15 @@ func (s *Session) spec(e entry.Entry, port int) forward.Spec {
 	return out
 }
 
+// startSpec is the spec of a first start: a forward refused only at its first use is given what to fall back to.
+func (s *Session) startSpec(c Connection, e entry.Entry, port int, via string) forward.Spec {
+	spec := s.spec(e, port)
+	if spec.OnFirstUse && via == "" && e.Via == "" && c.Proxy != nil {
+		spec.Fallback = s.proxyFallback(c, e)
+	}
+	return spec
+}
+
 // startOne takes the lock, starts the forward with the forwarder and waits until it is up or lost.
 func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key lock.Key, port int, fw forward.Forwarder, via string) (launch, error) {
 	info := s.record(c, e)
@@ -561,7 +570,7 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 	if err != nil {
 		return launch{}, err
 	}
-	h, err := fw.Start(context.WithoutCancel(ctx), s.spec(e, port))
+	h, err := fw.Start(context.WithoutCancel(ctx), s.startSpec(c, e, port, via))
 	if err != nil {
 		held.Release()
 		return launch{}, err

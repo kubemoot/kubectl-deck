@@ -22,6 +22,8 @@ import (
 type echoBackend struct {
 	started chan string
 	fail    error
+	// kill ends the running forward with an error.
+	kill chan error
 }
 
 func (b *echoBackend) Forward(ctx context.Context, _, pod string, local, _ int, ready func(int)) error {
@@ -48,8 +50,12 @@ func (b *echoBackend) Forward(ctx context.Context, _, pod string, local, _ int, 
 		}
 	}()
 	ready(ln.Addr().(*net.TCPAddr).Port)
-	<-ctx.Done()
-	return nil
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-b.kill:
+		return err
+	}
 }
 
 func lazyStart(t *testing.T, cs *fake.Clientset, be *echoBackend) Handle {

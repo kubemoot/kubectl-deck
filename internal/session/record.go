@@ -26,6 +26,9 @@ func (r *podRecord) follow(st forward.Status) {
 		next.Pod = st.Pod
 	}
 	next.State, next.Reason = string(st.State), st.Reason
+	if st.Via != "" {
+		next.Via = st.Via
+	}
 	if next == r.info {
 		return
 	}

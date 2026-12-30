@@ -348,7 +348,10 @@ to standard error.
 With `--on-first-use`, or for an entry whose [`start`](settings.md#entries) is `on-first-use`, `up` binds the local port
 at once and reports `waiting for first use`. The first connection to the port starts the port-forward and is carried once
 it is up; later connections use the running forward. When the forward cannot come up (the target is gone, access is
-denied), the connection is closed and the state on standard error says why. A connection that waits for a pod for two
+denied), the connection is closed and the state on standard error says why; the next connection tries again. A
+port-forward the cluster refuses as Forbidden turns to the [service proxy](#through-the-service-proxy) on the same port,
+under the same rules as an open: your account must be allowed to use it, and `via: forward` never falls back. The address
+of an `https` port is then `http`. A connection that waits for a pod for two
 minutes is closed. `kubectl deck stop` and Ctrl-C work in every state. An entry that goes through the service proxy
 (`via: proxy`) has no port-forward to delay, so it starts as usual.
 

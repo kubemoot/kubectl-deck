@@ -180,7 +180,9 @@ retry on a timer. It looks again when something changes:
 
 - the pod watch opens again or delivers a change;
 - the machine wakes from sleep (noticed when the wall clock has run ahead of the monotonic clock);
-- the network addresses of the machine change.
+- the network addresses of the machine change;
+- something connects to the forward's local port. deck holds the port while the forward is `lost` this way, closes that
+  connection, and checks the cluster once. This works when your account may not watch pods; reload the page afterwards.
 
 The forward shows `reconnecting`, then `up` or `lost`, and it keeps the same local port, so open browser tabs keep
 working. When another program took the port meanwhile, the forward stays `lost` and names it. A forward that ended
@@ -191,7 +193,10 @@ systems the monotonic clock counts the time asleep, so a wake is noticed through
 
 `kubectl deck up --on-first-use`, or `"start": "on-first-use"` on an entry, binds the local port at once and starts the
 port-forward when the first connection arrives (see [Commands](commands.md#kubectl-deck-up-name)). The state reads
-`waiting for first use` until then.
+`waiting for first use` until then. A later connection to a forward that is `lost` makes it check again. When the
+cluster refuses the port-forward and your account may use the service proxy, the forward turns to the
+[service proxy](#when-the-cluster-refuses-a-port-forward) as any other does; the address of an `https` port is then
+`http`.
 
 ### Why a pod is not ready
 

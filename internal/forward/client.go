@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,8 @@ type Client struct {
 	RetryDelay time.Duration
 	// Events says the machine woke or its network changed; nil hears nothing of it.
 	Events Signals
+	// FirstUseTimeout is the safety net of a connection waiting for a forward's first use; zero is the default.
+	FirstUseTimeout time.Duration
 }
 
 var _ Forwarder = (*Client)(nil)
@@ -75,6 +78,13 @@ func (c *Client) retryDelay() time.Duration {
 		return c.RetryDelay
 	}
 	return DefaultRetryDelay
+}
+
+func (c *Client) firstUseTimeout() time.Duration {
+	if c.FirstUseTimeout > 0 {
+		return c.FirstUseTimeout
+	}
+	return firstUseTimeout
 }
 
 // run is one forward.
@@ -115,6 +125,10 @@ type run struct {
 	dormant bool
 	// seq counts the news that may mean the cluster is back; checked is its value when the last check began.
 	seq, checked int
+	// asked waits for the next look to be done; looking is what waits for the look under way.
+	asked, looking []chan struct{}
+	// door is the listener of a dormant forward, on its local port; only the loop uses it.
+	door []net.Listener
 }
 
 func (r *run) Status() Status {
@@ -199,6 +213,57 @@ func (r *run) news() {
 	r.poke()
 }
 
+// knock is news from a person at the port; the channel closes when the look it asks for is done.
+func (r *run) knock() <-chan struct{} {
+	looked := make(chan struct{})
+	r.mu.Lock()
+	r.asked = append(r.asked, looked)
+	r.mu.Unlock()
+	r.news()
+	return looked
+}
+
+// looked tells those who waited for the look that it is done.
+func (r *run) looked() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.looking {
+		close(c)
+	}
+	r.looking = nil
+}
+
+// openDoor listens on the local port of a forward that has no connection and waits for news, so that a connection to
+// it is news too. The connection is closed; the next one meets the forward the check brought up. A port that cannot be
+// bound is left alone.
+func (r *run) openDoor() {
+	r.mu.Lock()
+	local := r.local
+	r.mu.Unlock()
+	if local == 0 || r.door != nil {
+		return
+	}
+	listeners, err := loopback.ListenBoth(local)
+	if err != nil {
+		return
+	}
+	r.door = listeners
+	for _, ln := range listeners {
+		safego.Go(func() {
+			acceptEach(r.ctx, ln, r.c.retryDelay(), func(conn net.Conn) {
+				_ = conn.Close()
+				r.news()
+			})
+		})
+	}
+}
+
+// closeDoor frees the local port.
+func (r *run) closeDoor() {
+	closeAll(r.door)
+	r.door = nil
+}
+
 // events is the machine's news for this run, and how to stop hearing it.
 func (r *run) events() (<-chan struct{}, func()) {
 	if r.c.Events == nil {
@@ -219,6 +284,7 @@ func (r *run) loop() {
 		select {
 		case <-r.ctx.Done():
 			r.stopForward()
+			r.closeDoor()
 			r.mu.Lock()
 			r.current = ""
 			r.mu.Unlock()
@@ -234,6 +300,7 @@ func (r *run) loop() {
 // reconcile moves the forward to what the cluster says now.
 func (r *run) reconcile() {
 	prefer, ok := r.beginCheck()
+	defer r.looked()
 	if !ok {
 		return
 	}
@@ -269,7 +336,9 @@ func (r *run) beginCheck() (prefer string, ok bool) {
 		return "", false
 	}
 	r.checked = r.seq
+	r.looking, r.asked = r.asked, nil
 	if r.dormant {
+		r.closeDoor()
 		r.dormant = false
 		r.setLocked(Reconnecting, "checking whether the cluster answers")
 	}
@@ -283,13 +352,17 @@ func (r *run) cannotReach(err error) bool {
 		return false
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.dropped || r.fwdCancel != nil {
+	idle := r.dropped && r.fwdCancel == nil
+	r.mu.Unlock()
+	if !idle {
 		return false
 	}
+	r.openDoor() // before the state says Lost, so the port answers whoever reads it
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.dormant = true
 	r.setLocked(Lost, "the connection ended and the cluster did not answer ("+kubeerr.Cause(err)+
-		"); deck checks again after a wake, a network change or a pod change")
+		"); deck checks again after a wake, a network change, a pod change or a new connection to the port")
 	return true
 }
 

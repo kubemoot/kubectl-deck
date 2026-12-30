@@ -59,6 +59,21 @@ func (s *Session) startForward(ctx context.Context, c Connection, e entry.Entry,
 	return l, nil
 }
 
+// proxyFallback is what startForward does on a refusal, for a forward that is refused only at its first use.
+func (s *Session) proxyFallback(c Connection, e entry.Entry) forward.Fallback {
+	return func(ctx context.Context) (forward.Forwarder, string, bool) {
+		resource, ok := s.proxyAllowed(ctx, c, e)
+		if !ok {
+			return nil, "", false
+		}
+		note := fmt.Sprintf(fallbackNote, verbGet, resource)
+		if entry.SchemeVia("", e.RemotePort) != entry.SchemeVia(entry.ViaProxy, e.RemotePort) {
+			note += "; its address is now " + entry.SchemeVia(entry.ViaProxy, e.RemotePort)
+		}
+		return c.Proxy, note, true
+	}
+}
+
 // proxyAllowed asks the API server, with a SelfSubjectAccessReview, whether this account may get the proxy of the
 // entry's object: services/proxy of the Service, or pods/proxy of the pod a workload or a pod target goes through. It
 // returns the resource asked, in words. Anything that goes wrong asking is "not allowed": the port-forward's own

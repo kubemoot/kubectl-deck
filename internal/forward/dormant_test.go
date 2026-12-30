@@ -94,7 +94,7 @@ func (l *link) event() {
 
 // Forward dials through the link: while it is cut the forward cannot start.
 type cutBackend struct {
-	*fakeBackend
+	Backend
 	link *link
 }
 
@@ -105,7 +105,7 @@ func (b cutBackend) Forward(ctx context.Context, ns, pod string, local, remote i
 	if down {
 		return errDown
 	}
-	return b.fakeBackend.Forward(ctx, ns, pod, local, remote, ready)
+	return b.Backend.Forward(ctx, ns, pod, local, remote, ready)
 }
 
 // signals is a Signals a test fires.
@@ -133,7 +133,7 @@ type rig struct {
 }
 
 // lostRig is a forward that was up, whose connection ended while the cluster did not answer.
-func lostRig(t *testing.T) rig {
+func lostRig(t *testing.T, whileUp ...func(port int)) rig {
 	t.Helper()
 	cs := fake.NewClientset(service(httpPort()), slice("a", "http", 3000, endpoint{pod: "g-1", ready: yes()}))
 	l, sig, be := newLink(cs), newSignals(), newFakeBackend()
@@ -144,6 +144,9 @@ func lostRig(t *testing.T) rig {
 	}
 	t.Cleanup(h.Stop)
 	up := waitFor(t, h, "up", upOn("g-1"))
+	for _, f := range whileUp {
+		f(up.LocalPort)
+	}
 	l.set(true)
 	l.closeWatches()
 	be.kill <- errors.New("lost connection to pod")
@@ -188,10 +191,8 @@ func TestAWakeMakesADroppedForwardLookAndStayLostWhileNothingAnswers(t *testing.
 	before := r.link.reads()
 	r.sig.ch <- struct{}{}
 	waitFor(t, r.h, "checking", func(s Status) bool { return s.State == Reconnecting })
-	waitFor(t, r.h, "lost again", unreachable)
-	if r.link.reads() == before {
-		t.Fatal("the wake made no look")
-	}
+	// A look that news from the start of the watches asked for may still be ending, so wait for one that read.
+	waitFor(t, r.h, "lost again after a look", func(s Status) bool { return unreachable(s) && r.link.reads() > before })
 }
 
 func TestADormantForwardLooksOnlyWhenThereIsNews(t *testing.T) {
@@ -232,12 +233,13 @@ func TestAPodWatchEventMakesADroppedForwardLook(t *testing.T) {
 }
 
 func TestAProgramThatTookThePortKeepsTheForwardLostAndIsNamed(t *testing.T) {
-	r := lostRig(t)
-	other, err := loopback.Listen(r.port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = other.Close() }()
+	r := lostRig(t, func(port int) {
+		other, err := loopback.Listen(port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = other.Close() })
+	})
 	r.link.set(false)
 	r.sig.ch <- struct{}{}
 	got := waitFor(t, r.h, "port in use", func(s Status) bool { return s.State == Lost && !s.Unreachable })

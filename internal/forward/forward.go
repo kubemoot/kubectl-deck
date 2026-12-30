@@ -51,6 +51,10 @@ type Status struct {
 	Unreachable bool
 }
 
+// Fallback gives the forwarder to use in place of a refused port-forward and the note saying why; false when there is
+// none.
+type Fallback func(ctx context.Context) (fw Forwarder, note string, ok bool)
+
 // Spec says what to forward.
 type Spec struct {
 	Namespace  string
@@ -69,6 +73,10 @@ type Spec struct {
 	Of string
 	// OnFirstUse binds the local port at once and starts the forward when the first connection arrives.
 	OnFirstUse bool
+	// Fallback is asked, by a forward that starts on its first use, what to turn to when the cluster refuses it.
+	Fallback Fallback
+	// FrontPort is the local port a browser uses when another listener stands in front of this forward; 0 for none.
+	FrontPort int
 }
 
 // Handle is a running forward.

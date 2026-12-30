@@ -2,6 +2,7 @@ package forward
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -35,7 +36,11 @@ type lazy struct {
 	status Status
 	// inner is the forward behind the listener, nil until the first connection.
 	inner Handle
-	// changed is closed and replaced at every new status, so any number of connections can wait for one.
+	// note says why the fallback serves, and is its reason while it is up.
+	note string
+	// noFallback is true once the fallback was asked for and there is none: a refusal then stands.
+	noFallback bool
+	// changed is closed and replaced at every report, so any number of connections can wait for one.
 	changed chan struct{}
 }
 
@@ -105,28 +110,44 @@ func (l *lazy) publish(s Status) {
 	l.publishLocked(s)
 }
 
+// publishLocked wakes the waiting connections at every report, and delivers a state that changed.
 func (l *lazy) publishLocked(s Status) {
-	if s == l.status {
-		return
-	}
-	l.status = s
 	close(l.changed)
 	l.changed = make(chan struct{})
-	deliver(l.updates, s)
+	if s != l.status {
+		l.status = s
+		deliver(l.updates, s)
+	}
 }
 
 func (l *lazy) accept(ln net.Listener) {
 	defer l.wg.Done()
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			return // the listener was closed
-		}
+	acceptEach(l.ctx, ln, l.c.retryDelay(), func(conn net.Conn) {
 		l.wg.Add(1)
 		safego.Go(func() {
 			defer l.wg.Done()
 			l.serve(conn)
 		})
+	})
+}
+
+// acceptEach hands every connection to handle until the listener is closed. Any other error is taken to be passing
+// (too many open files, say), and accepting goes on after a pause.
+func acceptEach(ctx context.Context, ln net.Listener, pause time.Duration, handle func(net.Conn)) {
+	for {
+		conn, err := ln.Accept()
+		switch {
+		case err == nil:
+			handle(conn)
+		case errors.Is(err, net.ErrClosed):
+			return
+		default:
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(pause):
+			}
+		}
 	}
 }
 
@@ -176,33 +197,67 @@ func copyHalf(dst, src net.Conn) {
 	}
 }
 
-// awaitForward starts the forward behind the listener once, and waits for its state: up gives its port, lost or refused
-// gives nothing.
+// knocker is a forward that can be asked to look at the cluster again; the channel closes when that look is done.
+type knocker interface{ knock() <-chan struct{} }
+
+// awaitForward waits for the forward behind the listener, starting it for the first connection: up gives its port, lost
+// or refused gives nothing. A connection that finds it lost makes it look at the cluster once more first.
 func (l *lazy) awaitForward() (int, bool) {
 	inner := l.startInner()
 	if inner == nil {
 		return 0, false
 	}
-	limit := time.NewTimer(firstUseTimeout)
+	limit := time.NewTimer(l.c.firstUseTimeout())
 	defer limit.Stop()
+	if k, ok := inner.(knocker); ok && inner.Status().State == Lost && !l.wait(k.knock(), limit.C) {
+		return 0, false
+	}
 	for {
-		l.mu.Lock()
-		st, changed := l.status, l.changed
-		l.mu.Unlock()
-		switch {
-		case st.State == Up:
-			return inner.Status().LocalPort, true
-		case st.State == Lost || st.Denied:
-			return 0, false
+		port, done, changed := l.look()
+		if done {
+			return port, port != 0
 		}
-		select {
-		case <-changed:
-		case <-l.ctx.Done():
-			return 0, false
-		case <-limit.C:
+		if !l.wait(changed, limit.C) {
 			return 0, false
 		}
 	}
+}
+
+// wait is true when the channel closed, and false when the forward was stopped or the safety net ran out.
+func (l *lazy) wait(done <-chan struct{}, limit <-chan time.Time) bool {
+	select {
+	case <-done:
+		return true
+	case <-l.ctx.Done():
+	case <-limit:
+	}
+	return false
+}
+
+// look reads the forward behind the listener: done with its port when it is up, done with 0 when it will not come up,
+// and otherwise the channel that closes at its next report.
+func (l *lazy) look() (port int, done bool, changed <-chan struct{}) {
+	l.mu.Lock()
+	inner, changed, standing := l.inner, l.changed, l.spec.Fallback == nil || l.noFallback
+	l.mu.Unlock()
+	if inner == nil {
+		return 0, true, changed
+	}
+	st := inner.Status()
+	switch {
+	case st.State == Up:
+		return st.LocalPort, true, changed
+	case st.State == Lost || st.Denied && standing:
+		return 0, true, changed
+	}
+	return 0, false, changed
+}
+
+// innerSpec is the spec of the forward behind the listener: on a port of its own, started now.
+func (l *lazy) innerSpec() Spec {
+	spec := l.spec
+	spec.LocalPort, spec.OnFirstUse, spec.Fallback, spec.FrontPort = 0, false, nil, l.port
+	return spec
 }
 
 // startInner is the forward behind the listener, started by the first caller.
@@ -212,34 +267,77 @@ func (l *lazy) startInner() Handle {
 	if l.inner != nil || l.ctx.Err() != nil {
 		return l.inner
 	}
-	spec := l.spec
-	spec.LocalPort, spec.OnFirstUse = 0, false
-	inner, err := l.c.Start(l.ctx, spec)
+	inner, err := l.c.Start(l.ctx, l.innerSpec())
 	if err != nil {
 		l.publishLocked(Status{State: Lost, Reason: describe(err), LocalPort: l.port})
 		return nil
 	}
-	l.inner = inner
+	l.inner, l.note, l.noFallback = inner, "", false
 	l.publishLocked(Status{State: Starting, Reason: reasonFirstConnection, LocalPort: l.port})
 	l.wg.Add(1)
 	safego.Go(func() { l.follow(inner) })
 	return inner
 }
 
-// follow shows the state of the forward behind the listener as this one's own, on this one's port.
+// follow shows the state of the forward behind the listener as this one's own, on this one's port. A refusal by the
+// cluster turns to the fallback, once.
 func (l *lazy) follow(inner Handle) {
 	defer l.wg.Done()
-	for {
+	for inner != nil {
 		select {
-		case <-inner.Updates():
+		case st := <-inner.Updates():
+			if st.Denied && l.mayFallBack() {
+				inner = l.fallBack(inner, st)
+			} else if st.State != Stopped {
+				l.show(st)
+			}
 		case <-l.ctx.Done():
 			return
 		}
-		st := inner.Status()
-		if st.State == Stopped {
-			continue
-		}
-		st.LocalPort = l.port
-		l.publish(st)
 	}
+}
+
+func (l *lazy) show(st Status) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	st.LocalPort = l.port
+	if st.State == Up && l.note != "" {
+		st.Reason = l.note
+	}
+	l.publishLocked(st)
+}
+
+func (l *lazy) mayFallBack() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.spec.Fallback != nil && !l.noFallback
+}
+
+// fallBack puts the fallback's forward in the place of the refused one and returns the one to follow from here; nil when
+// the fallback failed too, so the next connection starts over.
+func (l *lazy) fallBack(refused Handle, st Status) Handle {
+	fw, note, ok := l.spec.Fallback(l.ctx)
+	if !ok {
+		l.mu.Lock()
+		l.noFallback = true
+		l.mu.Unlock()
+		l.show(st)
+		return refused
+	}
+	refused.Stop()
+	next, err := fw.Start(l.ctx, l.innerSpec())
+	l.mu.Lock()
+	l.inner, l.note = next, note
+	if err != nil {
+		l.inner = nil
+		l.publishLocked(Status{State: Lost, Denied: true, LocalPort: l.port,
+			Reason: st.Reason + "; the service proxy was tried and failed: " + describe(err)})
+	}
+	l.mu.Unlock()
+	if err != nil {
+		return nil
+	}
+	// A forward that is up from its start reports nothing until it changes.
+	l.show(next.Status())
+	return next
 }
