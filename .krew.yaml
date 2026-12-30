@@ -11,13 +11,15 @@ metadata:
 spec:
   version: "{{ .TagName }}"
   homepage: https://kubemoot.github.io/kubectl-deck/
-  shortDescription: Open the dashboards of your cluster from a menu
+  shortDescription: Open your cluster's web UIs and tools from a menu
   description: |
-    kubectl deck lists the dashboards your cluster advertises with Homepage
-    annotations, starts the port-forward for the one you choose, copies its
-    login to the clipboard and opens your browser. It keeps the forward up when
-    the pod is replaced, uses the cluster, context and credentials kubectl
-    already uses, and binds only to this machine's loopback address.
+    kubectl deck is a menu of your cluster's web UIs (Grafana, Swagger UI,
+    Argo CD and more) and of local tools such as VS Code. It finds web UIs by
+    their standard labels and Homepage annotations, opens the one you choose
+    through a port-forward or a route, copies its login to the clipboard and
+    opens your browser. It keeps the forward up when the pod is replaced, uses
+    the cluster, context and credentials kubectl already uses, and binds only to
+    this machine's loopback address.
   platforms:
   - selector:
       matchLabels:

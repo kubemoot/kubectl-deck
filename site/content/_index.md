@@ -1,6 +1,6 @@
 ---
 title: kubectl deck
-description: "kubectl deck is a kubectl plugin with a terminal UI that lists the web dashboards a cluster runs and opens them in your browser."
+description: "kubectl deck is a kubectl plugin with a terminal UI that lists the web UIs a cluster runs and opens them in your browser."
 ---
 
 <!-- The tagline and the intro below repeat README.md word for word: change README.md first, then
@@ -9,10 +9,10 @@ description: "kubectl deck is a kubectl plugin with a terminal UI that lists the
 {{< blocks/cover image_anchor="top" height="med" color="table" >}}
 <div class="mx-auto">
   <h1 class="deck-hero-title">{{< deck-logo >}}<span class="deck-hero-name">kubectl deck</span></h1>
-  <p class="h4 mb-3">Every dashboard on your cluster, one keystroke away.</p>
+  <p class="h4 mb-3">Every web UI and tool for your cluster, one keystroke away.</p>
   <p class="lead mt-3">
     kubectl deck is a kubectl plugin with a terminal UI. Run <code>kubectl deck</code> and it lists the web
-    dashboards your cluster already runs (Grafana, Headlamp, Argo CD, Prometheus and more), grouped into a menu.
+    UIs your cluster already runs (Grafana, Headlamp, Argo CD, Prometheus and more), grouped into a menu.
     The aim of the project is to make a cluster's web UIs as easy to reach as its resources. Pick one and deck
     opens it in your browser, through a port-forward or its public address, with the login token copied when deck
     knows the login. It uses only the access kubectl already has and installs nothing in the cluster.

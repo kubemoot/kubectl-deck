@@ -5,7 +5,7 @@ labels:
 body:
   - type: markdown
     attributes:
-      value: "Something that worked or should work does not? Use this form. Something new or different belongs in a Feature request. This repository is kubectl deck, the kubectl plugin that lists, opens and port-forwards your cluster's dashboards."
+      value: "Something that worked or should work does not? Use this form. Something new or different belongs in a Feature request. This repository is kubectl deck, the kubectl plugin that lists, opens and port-forwards your cluster's web UIs."
   - type: checkboxes
     id: searched
     attributes:

@@ -8,7 +8,7 @@ aliases: ["/security.html"]
 
 # Security
 
-kubectl deck handles three things that attackers want: your cluster access, the logins to your dashboards, and
+kubectl deck handles three things that attackers want: your cluster access, the logins to your web UIs, and
 text that other people can write into your cluster. This page says what it defends, what it assumes, and what it
 cannot do. To report a problem, see [SECURITY.md](../SECURITY.md).
 
@@ -24,7 +24,7 @@ points; deck makes no request to it after it hands the address over.
 
 ## Assets
 
-- the credentials of your dashboards (passwords, tokens);
+- the credentials of your web UIs (passwords, tokens);
 - your kubeconfig and the cluster access it holds;
 - the commands deck can run for you, listed in your settings file;
 - the integrity of what you see in the menu and what the browser opens.

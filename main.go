@@ -1,4 +1,4 @@
-// Command kubectl-deck is the kubectl plugin deck: a menu of the dashboards in your cluster.
+// Command kubectl-deck is the kubectl plugin deck: a menu of your cluster's web UIs and tools.
 package main
 
 import (

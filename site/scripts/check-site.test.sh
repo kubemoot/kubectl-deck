@@ -8,7 +8,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 check="$here/check-site.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-readonly TAGLINE="Every dashboard on your cluster, one keystroke away."
+readonly TAGLINE="Every web UI and tool for your cluster, one keystroke away."
 readonly BASE="/kubectl-deck/"
 failures=0
 cases=0
