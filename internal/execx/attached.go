@@ -39,6 +39,10 @@ func Attached(argv, env []string, in io.Reader, out, errOut io.Writer, relay Rel
 	}
 	cmd.Env = append(cmd.Environ(), env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errOut
+	// A signal already here stops the start. One that comes in the few instructions between this check and Start is
+	// read by wait once the program runs; at a terminal it is then taken for one the terminal gave the program, which
+	// had not started, so the program runs and a second Ctrl+C reaches it. That window is accepted: closing it would
+	// pass on every interrupt that arrives just after Start, which the program already got from the terminal.
 	select {
 	case <-relay.Signals:
 		return 0, ErrNotStarted
