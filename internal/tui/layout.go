@@ -559,9 +559,9 @@ func routeLine(rt menu.RouteRow) string {
 // loginModeWords names how the login reaches the application, for the detail pane.
 func loginModeWords(mode string) string {
 	switch mode {
-	case "header":
+	case menu.LoginHeader:
 		return "header, added by deck to each request"
-	case "clipboard":
+	case menu.LoginClipboard:
 		return "clipboard, for you to paste"
 	}
 	return ""

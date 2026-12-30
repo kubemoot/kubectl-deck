@@ -319,3 +319,19 @@ func TestAHeaderLoginStaysWhenTheForwardMovesToAnotherPod(t *testing.T) {
 		t.Fatal("the listener outlived the moved forward")
 	}
 }
+
+func TestAHeaderLoginReplacedByOneForAnotherPortIsClosed(t *testing.T) {
+	r, br, _ := headerRig(t)
+	e := headerEntry()
+	if _, err := r.s.Open(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	address := br.address(t)
+	p, _, err := r.s.loginFor(r.s.conn(), e, "http://grafana.localhost:3001/", &auth.Header{})
+	if err != nil || p.Upstream() != 3001 {
+		t.Fatalf("%v", err)
+	}
+	if listening(hostPort(t, address)) {
+		t.Fatal("the replaced listener is left open")
+	}
+}
