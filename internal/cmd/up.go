@@ -72,7 +72,8 @@ stops the forwards it started and exits with the command's status. The lines up 
 
 Exit status: 0 after a clean stop, 1 when a forward failed to start (the others stay up until you stop up; when none
 started, up ends at once) or one could not be taken over (up ends at once), 2 for a usage error, 3 when nothing
-matched.`,
+matched. With -- and a command, a forward that cannot be taken over does not end up: it is said on standard error, the
+command goes on, and up exits with the command's status.`,
 		Example: `  kubectl deck up grafana --context homelab
   kubectl deck up --tag lab --context homelab -o json
   kubectl deck up grafana prometheus --context staging -n monitoring
