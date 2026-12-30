@@ -1,0 +1,23 @@
+package loginproxy
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"strconv"
+
+	"github.com/kubemoot/kubectl-deck/internal/loopback"
+)
+
+func transport(port int) http.RoundTripper {
+	var d net.Dialer
+	return &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return d.DialContext(ctx, network, net.JoinHostPort(loopback.HostV4, strconv.Itoa(port)))
+		},
+	}
+}
+
+func (p *Proxy) start(port int) {
+	p.rp = newReverseProxy(p, http.DefaultTransport)
+}

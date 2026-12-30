@@ -1,0 +1,47 @@
+package loginproxy
+
+import (
+	"net/http"
+	"net/http/httputil"
+	"strings"
+
+	"github.com/kubemoot/kubectl-deck/internal/loopback"
+)
+
+func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !loopback.HostIn(r.Host, p.port, p.host) {
+		http.Error(w, refused, http.StatusForbidden)
+		return
+	}
+	if r.URL.Path == sessionPath {
+		p.redeem(w, r)
+		return
+	}
+	if !p.hasSession(r) {
+		http.Error(w, refused, http.StatusForbidden)
+		return
+	}
+	p.rp.ServeHTTP(w, r)
+}
+
+func (p *Proxy) rewrite(pr *httputil.ProxyRequest) {
+	out := pr.Out
+	out.URL.Scheme, out.URL.Host, out.Host = p.scheme, loopback.Addr(p.upstream), pr.In.Host
+	out.Header.Del("Authorization")
+	p.login.Apply(out.Header)
+	stripSessionCookies(out.Header)
+}
+
+func stripSessionCookies(h http.Header) {
+	lines := h.Values("Cookie")
+	h.Del("Cookie")
+	for _, line := range lines {
+		if !strings.HasPrefix(line, cookiePrefix) {
+			h.Add("Cookie", line)
+		}
+	}
+}
+
+func newReverseProxy(p *Proxy, rt http.RoundTripper) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{Rewrite: p.rewrite}
+}
