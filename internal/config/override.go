@@ -93,6 +93,13 @@ func applyKind(d entry.Entry, o entry.Override) entry.Entry {
 	return d
 }
 
+// setGiven puts the override's value in place when the override gives one.
+func setGiven(field *string, value string) {
+	if value != "" {
+		*field = value
+	}
+}
+
 func applyForwardFields(d entry.Entry, o entry.Override) entry.Entry {
 	if d.Kind != entry.KindForward {
 		return d
@@ -110,18 +117,10 @@ func applyForwardFields(d entry.Entry, o entry.Override) entry.Entry {
 	if o.LocalPort != 0 {
 		d.LocalPort = o.LocalPort
 	}
-	if o.Host != "" {
-		d.Host = o.Host
-	}
-	if o.Via != "" {
-		d.Via = o.Via
-	}
-	if o.Start != "" {
-		d.Start = o.Start
-	}
-	if o.Login != "" {
-		d.Login = o.Login
-	}
+	setGiven(&d.Host, o.Host)
+	setGiven(&d.Via, o.Via)
+	setGiven(&d.Start, o.Start)
+	setGiven(&d.Login, o.Login)
 	return withPath(d, o)
 }
 
