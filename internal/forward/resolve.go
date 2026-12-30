@@ -12,9 +12,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 )
 
@@ -39,7 +39,7 @@ type errUnforwardable struct {
 func (e errUnforwardable) Error() string { return e.reason }
 
 type resolver struct {
-	client kubernetes.Interface
+	client kube.Client
 }
 
 // resolve finds the Ready pod and port for the spec. prefer is the pod the forward uses now: it is
@@ -119,17 +119,17 @@ func (g getter[T]) read(ctx context.Context, name string) (workloadParts, error)
 }
 
 // workloadReaders names the typed client of each kind of workload; nothing else differs between them.
-var workloadReaders = map[entry.ResourceKind]func(c kubernetes.Interface, ns string) workloadReader{
-	entry.ResDeployment: func(c kubernetes.Interface, ns string) workloadReader {
+var workloadReaders = map[entry.ResourceKind]func(c kube.Client, ns string) workloadReader{
+	entry.ResDeployment: func(c kube.Client, ns string) workloadReader {
 		return getter[*appsv1.Deployment](c.AppsV1().Deployments(ns).Get)
 	},
-	entry.ResReplicaSet: func(c kubernetes.Interface, ns string) workloadReader {
+	entry.ResReplicaSet: func(c kube.Client, ns string) workloadReader {
 		return getter[*appsv1.ReplicaSet](c.AppsV1().ReplicaSets(ns).Get)
 	},
-	entry.ResStatefulSet: func(c kubernetes.Interface, ns string) workloadReader {
+	entry.ResStatefulSet: func(c kube.Client, ns string) workloadReader {
 		return getter[*appsv1.StatefulSet](c.AppsV1().StatefulSets(ns).Get)
 	},
-	entry.ResDaemonSet: func(c kubernetes.Interface, ns string) workloadReader {
+	entry.ResDaemonSet: func(c kube.Client, ns string) workloadReader {
 		return getter[*appsv1.DaemonSet](c.AppsV1().DaemonSets(ns).Get)
 	},
 }
@@ -160,7 +160,7 @@ func partsOf[T podSpecOwner](obj T, err error) (workloadParts, error) {
 
 // ReadWorkload reads a Deployment, ReplicaSet, StatefulSet or DaemonSet. A failed read is the API's own error; a workload
 // with no usable selector is reported as such.
-func ReadWorkload(ctx context.Context, c kubernetes.Interface, namespace string, ref entry.Ref) (Workload, error) {
+func ReadWorkload(ctx context.Context, c kube.Client, namespace string, ref entry.Ref) (Workload, error) {
 	newReader, ok := workloadReaders[ref.Kind]
 	if !ok {
 		return Workload{}, fmt.Errorf("%s is not a workload deck follows through a selector", ref.Kind)

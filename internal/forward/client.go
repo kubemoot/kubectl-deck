@@ -10,9 +10,9 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/watch"
-	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/loopback"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
@@ -37,7 +37,7 @@ type Backend interface {
 
 // Client is the Forwarder that follows its target through the Kubernetes API.
 type Client struct {
-	Kubernetes kubernetes.Interface
+	Kubernetes kube.Client
 	Backend    Backend
 	RetryDelay time.Duration
 }

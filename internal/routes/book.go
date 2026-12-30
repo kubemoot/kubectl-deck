@@ -5,8 +5,8 @@ import (
 	"sync"
 
 	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/kubernetes"
 
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 )
 
@@ -24,7 +24,7 @@ type Job struct {
 // answers.
 type Book struct {
 	dynamic dynamic.Interface
-	client  kubernetes.Interface
+	client  kube.Client
 
 	mu     sync.Mutex
 	finder *Finder
@@ -33,7 +33,7 @@ type Book struct {
 }
 
 // NewBook returns a Book that reads the cluster through the clients.
-func NewBook(dyn dynamic.Interface, client kubernetes.Interface) *Book {
+func NewBook(dyn dynamic.Interface, client kube.Client) *Book {
 	return &Book{dynamic: dyn, client: client, finder: NewFinder(dyn, client), found: map[string]Found{}}
 }
 

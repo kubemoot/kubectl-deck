@@ -9,11 +9,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/kubemoot/kubectl-deck/internal/auth"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/resource"
 	"github.com/kubemoot/kubectl-deck/internal/session"
@@ -157,7 +157,7 @@ func TestAnnotateWithSeveralPortsAndNoPageSuggestsNoPort(t *testing.T) {
 
 func TestAnnotateNeverWritesToTheCluster(t *testing.T) {
 	h, _ := resourceHarness(t, nsApps, []runtime.Object{annotatedService(httpPorts(), nil)})
-	var client kubernetes.Interface
+	var client kube.Client
 	inner := h.app.newSession
 	h.app.newSession = func(ctx context.Context, errOut io.Writer) (*session.Session, error) {
 		s, err := inner(ctx, errOut)
@@ -231,7 +231,7 @@ func TestAnnotateReadsNoCredentialOfAListedEntry(t *testing.T) {
 		Cluster: fakeIdentity, Credential: &entry.Credential{Source: entry.CredSecret, Namespace: "foo", Name: "pw", Key: "k"}}
 	h, _ := resourceHarness(t, nsApps, []runtime.Object{annotatedService(httpPorts(), nil)}, listed)
 	watch := &credentialWatch{}
-	var client kubernetes.Interface
+	var client kube.Client
 	inner := h.app.newSession
 	h.app.newSession = func(ctx context.Context, errOut io.Writer) (*session.Session, error) {
 		s, err := inner(ctx, errOut)

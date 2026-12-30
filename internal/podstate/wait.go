@@ -6,10 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"k8s.io/client-go/kubernetes"
-
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 )
 
 // noPodsCause is why a Service that selects no pod cannot be opened.
@@ -39,7 +38,7 @@ func (w Wait) Note() string {
 
 // ReadWait reads what a forward to the source waits for. A Service with a ready pod costs one read of the Service, its
 // slices and its pods; only one with none is read further.
-func ReadWait(ctx context.Context, c kubernetes.Interface, src Source, now time.Time) (Wait, error) {
+func ReadWait(ctx context.Context, c kube.Client, src Source, now time.Time) (Wait, error) {
 	if ready, total, err := readyBehindService(ctx, c, src); err != nil || ready > 0 {
 		return Wait{Ready: ready, Total: total}, err
 	}
@@ -51,7 +50,7 @@ func ReadWait(ctx context.Context, c kubernetes.Interface, src Source, now time.
 }
 
 // readyBehindService counts the ready pods of a Service source, and nothing for any other source.
-func readyBehindService(ctx context.Context, c kubernetes.Interface, src Source) (ready, total int, err error) {
+func readyBehindService(ctx context.Context, c kube.Client, src Source) (ready, total int, err error) {
 	name, ok := serviceOf(src)
 	if !ok {
 		return 0, 0, nil

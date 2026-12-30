@@ -8,8 +8,8 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
-	"k8s.io/client-go/kubernetes"
 
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/resource"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
@@ -28,7 +28,7 @@ func (e elsewhereError) Error() string { return e.missing.Error() + e.hint }
 func (e elsewhereError) Unwrap() error { return e.missing }
 
 // withElsewhere adds to a Service's "not found" the namespaces that do have it.
-func withElsewhere(ctx context.Context, c kubernetes.Interface, err error) error {
+func withElsewhere(ctx context.Context, c kube.Client, err error) error {
 	var missing resource.NotFoundError
 	if !errors.As(err, &missing) || missing.Kind != resource.Service {
 		return err
@@ -40,7 +40,7 @@ func withElsewhere(ctx context.Context, c kubernetes.Interface, err error) error
 }
 
 // foundIn names the namespaces the Service is in, or "" when there is none or the person may not list across them.
-func foundIn(ctx context.Context, c kubernetes.Interface, missing resource.NotFoundError) string {
+func foundIn(ctx context.Context, c kube.Client, missing resource.NotFoundError) string {
 	list, err := c.CoreV1().Services(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: fields.OneTermEqualSelector("metadata.name", missing.Name).String()})
 	if err != nil {
 		return ""

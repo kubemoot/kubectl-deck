@@ -6,9 +6,9 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
@@ -23,7 +23,7 @@ const maxEvents = 100
 // fillEvents finds the newest Unhealthy event of the shown pods, one list per pod by the pod's name, so the server does the
 // selecting. Without the right to list events it only records that, so the reader can say so in one line; it is never an
 // error.
-func (st *State) fillEvents(ctx context.Context, c kubernetes.Interface, namespace string, shown []forward.Replica, now time.Time) {
+func (st *State) fillEvents(ctx context.Context, c kube.Client, namespace string, shown []forward.Replica, now time.Time) {
 	var best *corev1.Event
 	for _, r := range shown {
 		list, err := c.CoreV1().Events(namespace).List(ctx, metav1.ListOptions{

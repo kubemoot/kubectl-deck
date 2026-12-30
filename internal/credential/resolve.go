@@ -9,10 +9,10 @@ import (
 
 	authv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/execx"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 )
 
 // MinTokenTTL is the shortest lifetime the API server grants a ServiceAccount token.
@@ -27,7 +27,7 @@ var ErrNone = errors.New("the entry has no credential")
 
 // Resolver reads credentials with the person's own access.
 type Resolver struct {
-	Client kubernetes.Interface
+	Client kube.Client
 	Runner execx.Runner
 	Getenv func(string) string
 }

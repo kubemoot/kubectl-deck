@@ -7,10 +7,9 @@ import (
 	"strings"
 	"sync"
 
-	"k8s.io/client-go/kubernetes"
-
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 )
 
 // apiRoot is where the namespaced objects of the core group live; a proxy to a Service or a Pod hangs under it.
@@ -19,7 +18,7 @@ const apiRoot = "/api/v1/namespaces/"
 // upstream says which object of the cluster the page is served from and builds the API path of its proxy. A Service
 // is proxied as itself: the API server picks a pod for each request. A Pod, and any workload, goes through one pod.
 type upstream struct {
-	client kubernetes.Interface
+	client kube.Client
 	spec   forward.Spec
 	scheme string
 	// service is the Service name for a service proxy, and empty when the page goes through a pod.
@@ -34,7 +33,7 @@ type upstream struct {
 var errNoSegment = errors.New("a name in the target is not a valid object name")
 
 // newUpstream reads what the spec's target stands for. It reads the cluster only for a target that goes through a pod.
-func newUpstream(ctx context.Context, c kubernetes.Interface, spec forward.Spec) (*upstream, error) {
+func newUpstream(ctx context.Context, c kube.Client, spec forward.Spec) (*upstream, error) {
 	u := &upstream{client: c, spec: spec, scheme: spec.RemotePort.Scheme()}
 	if ref, err := entry.ParseRef(spec.Target); err == nil && ref.Kind == entry.ResService && spec.Pod == "" {
 		u.service = ref.Name
