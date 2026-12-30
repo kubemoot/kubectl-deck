@@ -58,14 +58,12 @@ func (r *rig) checkMethods(t *testing.T, cookie *http.Cookie, site, origin strin
 // expected is the policy written out a second way: who may pass.
 func expected(method, site, origin, own, upgrade string) bool {
 	switch {
-	case site == "same-site" || site == "cross-site" || site == "other":
-		return false
+	case site != "":
+		return site == "same-origin" || site == "none"
 	case origin != "":
 		return origin == own
 	case upgrade != "":
 		return false
-	case site != "":
-		return true
 	}
 	return method == http.MethodGet || method == http.MethodHead
 }
@@ -84,5 +82,17 @@ func TestAClosedListenerMakesNoAddress(t *testing.T) {
 	r.p.Close()
 	if tok, err := r.p.Mint("/"); err == nil || tok != nil {
 		t.Fatalf("%v %v", tok, err)
+	}
+}
+
+func TestANullOriginIsJudgedByFetchMetadataWhenThereIsAny(t *testing.T) {
+	r := newRig(t, "http", fakeLogin{secretValue()})
+	cookie := r.session(t)
+	own := map[string]string{siteHeader: "same-origin", originHeader: "null"}
+	if got := r.request(http.MethodPost, "/x", cookie, own); got.Code != http.StatusOK {
+		t.Fatalf("a no-referrer page of the dashboard: %d", got.Code)
+	}
+	if got := r.request(http.MethodPost, "/x", cookie, map[string]string{originHeader: "null"}); got.Code != http.StatusForbidden {
+		t.Fatalf("an old browser: %d", got.Code)
 	}
 }
