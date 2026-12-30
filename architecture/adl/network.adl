@@ -33,6 +33,30 @@ ASSERT [proxy-refuses-foreign-hosts/loopback-names-are-its-own] localhost and th
 ASSERT [proxy-refuses-foreign-hosts/port-splitter-may-test-brackets] a prefix or substring test that only reads the form of the address, such as the bracket and colon of an IPv6 host in the port splitter, is not a test of the name
 ASSERT [proxy-refuses-foreign-hosts/redirects-may-name-another-forward] the rewrite of a redirect may recognize the name of any forward with the AnyOwnHost function: it reads an answer and admits no request
 
+DEFINE COMPONENT injected-login
+DESCRIPTION A login deck adds to requests reaches only the application of its own entry, and only for the browser deck opened
+# A header login puts the person's credential on every request without their hand on it. Whoever can make that listener
+# send, or read where it sends, is logged in as them: another host, another program on the machine, another local user.
+DEFINE PATH login-proxy-package AS internal/loginproxy
+DEFINE PATH login-gate-file AS internal/loginproxy/server.go
+DEFINE PATH login-session-file AS internal/loginproxy/session.go
+DEFINE PATH login-value-file AS internal/auth/header.go
+DEFINE NAME session-check AS hasSession
+DEFINE NAME token-redeemer AS redeem
+DEFINE NAME token-taker AS take
+DEFINE NAME cookie-stripper AS stripSessionCookies
+DEFINE NAME forward-address AS HostV4
+NEVER [injected-login-stays-with-its-entry] the login deck adds to requests as a header reaches anything but the port-forward of its own entry, is added for a request that did not come from the browser session deck opened, or is kept anywhere but in memory
+NEVER [injected-login-stays-with-its-entry/sends-to-another-host] the login proxy package can send to another host: its transport has no dial function of its own that dials the forward address of the loopback package, or sets a proxy, or the package dials anywhere else
+NEVER [injected-login-stays-with-its-entry/serves-without-the-session-cookie] the ServeHTTP method of the gate file passes a request to the reverse proxy without first calling the session check and returning when it refuses
+NEVER [injected-login-stays-with-its-entry/token-used-twice] a one-time token stays good after it is used: the token taker does not remove it from the tokens the listener holds, or the token redeemer makes a session without having taken a token from the taker
+NEVER [injected-login-stays-with-its-entry/credential-logged-or-stored] a source of the login proxy package or the login value file writes a file, prints or logs
+NEVER [injected-login-stays-with-its-entry/cookie-sent-upstream] the rewrite of the outgoing request does not call the cookie stripper on the headers of the outgoing request
+NEVER [injected-login-stays-with-its-entry/follows-redirects] the login proxy package makes requests of its own that would follow a redirect: it uses an HTTP client or one of the request functions of the http package, where it may only answer through the reverse proxy
+ASSERT [injected-login-stays-with-its-entry/one-time-address-needs-no-cookie] the token redeemer, and an answer that the path is not found, may be reached before the session check: neither sends anything to the forward
+ASSERT [injected-login-stays-with-its-entry/own-redirect-is-rewritten] the login proxy may rewrite the Location of an answer so that a redirect naming its own forward stays on the listener: it changes what the browser is told and sends nothing
+ASSERT [injected-login-stays-with-its-entry/application-cookies-go-on] the cookies of the application may go to the forward: only the session cookies of deck are stripped
+
 DEFINE COMPONENT file-ownership
 DESCRIPTION Deck keeps three kinds of file in three folders, each with one writer
 # One writer per file means a save can be locked, validated and made atomic in one place.
