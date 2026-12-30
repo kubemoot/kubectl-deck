@@ -27,6 +27,8 @@ const (
 	// Lost: the forward cannot work until something changes (the target is gone, the port is not
 	// there, access is denied); the reason says what. The forward keeps watching and recovers.
 	Lost State = "lost"
+	// Waiting: the local port is bound and the forward starts on the first connection to it.
+	Waiting State = "waiting for first use"
 	// Stopped: deck ended it.
 	Stopped State = "stopped"
 )
@@ -44,6 +46,9 @@ type Status struct {
 	// Denied says the cluster refused this account the access the forward needs (Forbidden): it cannot come up until the
 	// account's rights change, which the session reads as the moment to try another way in.
 	Denied bool
+	// Unreachable says the forward is Lost because its connection ended and the cluster did not answer; it checks again
+	// after a wake, a change of the network or a change the pod watch delivers.
+	Unreachable bool
 }
 
 // Spec says what to forward.
@@ -62,6 +67,8 @@ type Spec struct {
 	// Of names the workload (deploy/web) the target selector was built from, so the pinned pod must belong to it by its
 	// owners and not by labels alone. Empty when the target is the Service, or a selector that stands for itself.
 	Of string
+	// OnFirstUse binds the local port at once and starts the forward when the first connection arrives.
+	OnFirstUse bool
 }
 
 // Handle is a running forward.

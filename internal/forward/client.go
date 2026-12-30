@@ -40,6 +40,8 @@ type Client struct {
 	Kubernetes kube.Client
 	Backend    Backend
 	RetryDelay time.Duration
+	// Events says the machine woke or its network changed; nil hears nothing of it.
+	Events Signals
 }
 
 var _ Forwarder = (*Client)(nil)
@@ -49,6 +51,9 @@ var _ Forwarder = (*Client)(nil)
 func (c *Client) Start(ctx context.Context, spec Spec) (Handle, error) {
 	if spec.LocalPort != 0 && !loopback.Available(spec.LocalPort) {
 		return nil, fmt.Errorf("%w (%s)", ErrPortInUse, loopback.Display(spec.LocalPort))
+	}
+	if spec.OnFirstUse {
+		return c.startLazy(ctx, spec)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	r := &run{
@@ -104,6 +109,12 @@ type run struct {
 	notReady bool
 	// denied is true while the last thing that went wrong was the cluster refusing this account (Forbidden).
 	denied bool
+	// dropped is true from the end of a connection that was up until the forward is up again.
+	dropped bool
+	// dormant is true while a dropped forward found the cluster not answering: only news (seq) makes it check again.
+	dormant bool
+	// seq counts the news that may mean the cluster is back; checked is its value when the last check began.
+	seq, checked int
 }
 
 func (r *run) Status() Status {
@@ -155,30 +166,53 @@ func (r *run) setLocked(state State, reason string) {
 	} else if state == Up && r.notReady {
 		reason = "pod " + r.current + " is not Ready; forwarding to it as chosen"
 	}
-	s := Status{State: state, Reason: reason, LocalPort: r.local, Pod: r.current, Denied: r.denied}
+	s := Status{State: state, Reason: reason, LocalPort: r.local, Pod: r.current, Denied: r.denied, Unreachable: r.dormant}
 	if s != r.status {
 		r.status = s
 		r.publish(s)
 	}
 }
 
-// publish delivers a state without blocking, so it is safe under mu; when the reader is slow the oldest is dropped.
-func (r *run) publish(s Status) {
+// publish delivers a state without blocking, so it is safe under mu.
+func (r *run) publish(s Status) { deliver(r.updates, s) }
+
+// deliver sends a state without blocking: when the reader is slow the oldest is dropped.
+func deliver(updates chan Status, s Status) {
 	for {
 		select {
-		case r.updates <- s:
+		case updates <- s:
 			return
 		default:
 			select {
-			case <-r.updates:
+			case <-updates:
 			default:
 			}
 		}
 	}
 }
 
+// news records something that may mean the cluster is back, and asks the loop to look.
+func (r *run) news() {
+	r.mu.Lock()
+	r.seq++
+	r.mu.Unlock()
+	r.poke()
+}
+
+// events is the machine's news for this run, and how to stop hearing it.
+func (r *run) events() (<-chan struct{}, func()) {
+	if r.c.Events == nil {
+		return nil, func() {
+			// Nothing was subscribed to.
+		}
+	}
+	return r.c.Events.Subscribe()
+}
+
 func (r *run) loop() {
 	defer close(r.done)
+	machine, unsubscribe := r.events()
+	defer unsubscribe()
 	r.startTargetWatch()
 	for {
 		r.reconcile()
@@ -191,19 +225,24 @@ func (r *run) loop() {
 			r.set(Stopped, "")
 			return
 		case <-r.wake:
+		case <-machine:
+			r.news()
 		}
 	}
 }
 
 // reconcile moves the forward to what the cluster says now.
 func (r *run) reconcile() {
-	r.mu.Lock()
-	prefer := r.current
-	r.mu.Unlock()
+	prefer, ok := r.beginCheck()
+	if !ok {
+		return
+	}
 	pk, notReady, err := r.resolveNow(prefer)
 	var bad errUnforwardable
 	switch {
 	case r.ctx.Err() != nil:
+		return
+	case r.cannotReach(err):
 		return
 	case err == nil:
 		r.ensureForward(pk, notReady)
@@ -219,6 +258,39 @@ func (r *run) reconcile() {
 		r.resolveFailed(err)
 		time.AfterFunc(r.c.retryDelay(), r.poke)
 	}
+}
+
+// beginCheck says whether to look at the cluster now, and for which pod. A dormant forward looks only when there is
+// news since its last look, and shows that it is looking.
+func (r *run) beginCheck() (prefer string, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.dormant && r.seq == r.checked {
+		return "", false
+	}
+	r.checked = r.seq
+	if r.dormant {
+		r.dormant = false
+		r.setLocked(Reconnecting, "checking whether the cluster answers")
+	}
+	return r.current, true
+}
+
+// cannotReach makes a dropped forward with no connection Lost and dormant when the look got no answer from the cluster:
+// it is not tried again on a timer, only when there is news.
+func (r *run) cannotReach(err error) bool {
+	if err == nil || kubeerr.Reachability(err) != kubeerr.NoAnswer {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.dropped || r.fwdCancel != nil {
+		return false
+	}
+	r.dormant = true
+	r.setLocked(Lost, "the connection ended and the cluster did not answer ("+kubeerr.Cause(err)+
+		"); deck checks again after a wake, a network change or a pod change")
+	return true
 }
 
 // resolveFailed records that the target could not be read. That says nothing about a forward that is running: an Up one
@@ -320,6 +392,7 @@ func (r *run) ready(gen, localPort int) {
 	}
 	r.local = localPort
 	r.denied = false
+	r.dropped, r.dormant = false, false
 	r.setLocked(Up, "")
 }
 
@@ -367,6 +440,7 @@ func (r *run) report(fctx context.Context, gen int, end forwardEnd) bool {
 		return true
 	}
 	r.denied = end.denied
+	r.dropped = r.dropped || (r.status.State == Up && !end.denied)
 	r.setLocked(Reconnecting, "the connection to pod "+r.current+" ended"+end.cause)
 	return true
 }
@@ -485,7 +559,7 @@ func (r *run) watchLoop(ctx context.Context, open func(context.Context) (watch.I
 			note(nil)
 			// A change between the last resolve and the watch opening is not in the stream:
 			// resolve once more now that nothing can be missed.
-			r.poke()
+			r.news()
 			r.drain(ctx, w)
 			w.Stop()
 			r.poke()
@@ -507,7 +581,7 @@ func (r *run) drain(ctx context.Context, w watch.Interface) {
 			if !ok {
 				return
 			}
-			r.poke()
+			r.news()
 		}
 	}
 }
