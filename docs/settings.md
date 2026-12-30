@@ -108,15 +108,19 @@ A skin name is looked up in the first folder's `skins/`, then in the second's.
 
 | deck | Skin key, under `k9s` |
 |------|-----------------------|
-| text and background | `body.fgColor`, `body.bgColor` |
+| plain text, and the background of the whole screen | `body.fgColor`, `body.bgColor` |
 | banner | `body.logoColor` (your own colored art, and `bannerColor`, stay as they are) |
 | header labels | `info.fgColor` |
 | key hints | `frame.menu.fgColor`, `frame.menu.keyColor` |
 | rule under the header | `frame.border.fgColor` |
 | page tabs, open tab | `frame.crumbs.fgColor`, `bgColor`, `activeColor` |
-| selected row | `views.table.cursorColor`, with `views.table.bgColor` as its text |
+| selected row | `views.table.cursorColor`, with whichever of the skin's text and background colors reads best on it |
+| rows | `views.table.fgColor` |
+| group headings | `views.table.header.fgColor` |
+| up, and failed | `frame.status.addColor`, `frame.status.errorColor` |
 
-A color is a name, `#rrggbb` or `default` (your terminal's own). A key the skin lacks keeps deck's color for that
+deck paints `body.bgColor` under the whole screen, as k9s does; with none, or `default`, your terminal's background
+stays. A color is a name, `#rrggbb` or `default` (your terminal's own). A key the skin lacks keeps deck's color for that
 element, and keys not listed here are ignored. A named color has its web value, not your terminal palette's.
 `--no-color`, `NO_COLOR` and `TERM=dumb` turn every color off, a skin included.
 

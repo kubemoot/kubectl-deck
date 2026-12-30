@@ -24,6 +24,10 @@ type Skin struct {
 	Tab, TabBackground, TabActive Color
 	// Cursor is views.table.cursorColor and TableBackground is views.table.bgColor: the selected row.
 	Cursor, TableBackground Color
+	// TableText and Heading are views.table.fgColor and views.table.header.fgColor: the rows and the group headings.
+	TableText, Heading Color
+	// Added and Error are frame.status.addColor and errorColor: what is up and what failed.
+	Added, Error Color
 }
 
 type document struct {
@@ -47,6 +51,10 @@ type sections struct {
 		Border struct {
 			Fg *string `yaml:"fgColor"`
 		} `yaml:"border"`
+		Status struct {
+			Added *string `yaml:"addColor"`
+			Error *string `yaml:"errorColor"`
+		} `yaml:"status"`
 		Crumbs struct {
 			Fg     *string `yaml:"fgColor"`
 			Bg     *string `yaml:"bgColor"`
@@ -55,8 +63,12 @@ type sections struct {
 	} `yaml:"frame"`
 	Views struct {
 		Table struct {
+			Fg     *string `yaml:"fgColor"`
 			Bg     *string `yaml:"bgColor"`
 			Cursor *string `yaml:"cursorColor"`
+			Header struct {
+				Fg *string `yaml:"fgColor"`
+			} `yaml:"header"`
 		} `yaml:"table"`
 	} `yaml:"views"`
 }
@@ -116,6 +128,10 @@ func colors(k *sections) (*Skin, error) {
 		{"frame.crumbs.activeColor", crumbs.Active, &s.TabActive},
 		{"views.table.cursorColor", table.Cursor, &s.Cursor},
 		{"views.table.bgColor", table.Bg, &s.TableBackground},
+		{"views.table.fgColor", table.Fg, &s.TableText},
+		{"views.table.header.fgColor", table.Header.Fg, &s.Heading},
+		{"frame.status.addColor", k.Frame.Status.Added, &s.Added},
+		{"frame.status.errorColor", k.Frame.Status.Error, &s.Error},
 	} {
 		if f.from == nil {
 			continue

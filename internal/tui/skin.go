@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"regexp"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -67,10 +68,30 @@ func firstSet(colors ...skin.Color) skin.Color {
 	return skin.Color{}
 }
 
-// selectedColors are the text and background of the selected row: the cursor color behind, and in front the table's or
-// the body's background, else black or white.
+// selectedColors are the text and background of the selected row: the cursor color behind, and in front whichever of
+// the skin's own text and background colors reads best on it, else black or white.
 func selectedColors(s *skin.Skin) (fg, bg skin.Color) {
-	return firstSet(s.TableBackground, s.Background, skin.Readable(s.Cursor)), s.Cursor
+	return bestOn(s.Cursor, s.TableBackground, s.Background, s.TableText, s.Text), s.Cursor
+}
+
+// bestOn is the set color with the most contrast on the background, or black or white when none is set.
+func bestOn(bg skin.Color, colors ...skin.Color) skin.Color {
+	best := skin.Color{}
+	for _, c := range colors {
+		if c.Set && (!best.Set || skin.Contrast(c, bg) > skin.Contrast(best, bg)) {
+			best = c
+		}
+	}
+	return firstSet(best, skin.Readable(bg))
+}
+
+// bodyText is the color of plain text: the skin's, or on a background of the skin with no text color, black or white.
+// Unset leaves the terminal's own.
+func bodyText(s *skin.Skin) skin.Color {
+	if s.Text.Set || !s.Background.Set {
+		return s.Text
+	}
+	return skin.Readable(s.Background)
 }
 
 // openTabColors are the text and background of the open tab.
@@ -83,6 +104,13 @@ func (t theme) skinned(s *skin.Skin) theme {
 	if s == nil {
 		return t
 	}
+	// Deck's secondary text is plain text to a skin.
+	text := bodyText(s)
+	t.dim, t.hidden = fgStyle(t.dim, text), fgStyle(t.hidden, text)
+	t.row = fgStyle(t.row, s.TableText)
+	t.group = fgStyle(t.group, s.Heading)
+	t.up = fgStyle(t.up, s.Added)
+	t.down, t.fail = fgStyle(t.down, s.Error), fgStyle(t.fail, s.Error)
 	t.label = fgStyle(t.label, s.Label)
 	t.key = fgStyle(t.key, s.HintKey)
 	t.hint = fgStyle(t.hint, s.Hint)
@@ -121,7 +149,11 @@ func textPairs(s *skin.Skin) []pair {
 	body := s.Background
 	tabBg := firstSet(s.TabBackground, body)
 	out := []pair{
-		{"body text", s.Text, body},
+		{"body text", bodyText(s), body},
+		{"row text", s.TableText, body},
+		{"group headings", firstSet(s.Heading, ownColor(yellowColor, body)), body},
+		{"up state", firstSet(s.Added, ownColor(greenColor, body)), body},
+		{"error state", firstSet(s.Error, ownColor(redColor, body)), body},
 		{"header labels", firstSet(s.Label, ownColor(cyanColor, body)), body},
 		{"hint keys", firstSet(s.HintKey, ownColor(cyanColor, body)), body},
 		{"key hints", firstSet(s.Hint, ownColor(mutedColor, body)), body},
@@ -158,15 +190,18 @@ func Contrast(s *skin.Skin) []string {
 		}
 	}
 	if s.Background.Set {
-		say("deck's state colors", weakestOwnColor(s.Background))
+		say("deck's other colors", weakestOwnColor(s.Background))
 	}
 	return out
 }
 
-// weakestOwnColor is the lowest contrast of deck's own colors on the background.
+// keptColors are deck's colors that no skin key replaces: the titles, the kinds and what is on its way.
+var keptColors = []palette{tealColor, cyanColor, yellowColor, amberColor}
+
+// weakestOwnColor is the lowest contrast of the colors deck keeps on the background.
 func weakestOwnColor(bg skin.Color) float64 {
 	lowest := math.Inf(1)
-	for _, p := range themePalettes {
+	for _, p := range keptColors {
 		lowest = min(lowest, skin.Contrast(ownColor(p, bg), bg))
 	}
 	return lowest
@@ -200,7 +235,64 @@ func (m Model) viewColors() (fg, bg color.Color) {
 	if !m.opts.Color || m.opts.Skin == nil {
 		return nil, nil
 	}
-	return m.opts.Skin.Text.RGBA(), m.opts.Skin.Background.RGBA()
+	return bodyText(m.opts.Skin).RGBA(), m.opts.Skin.Background.RGBA()
+}
+
+// sgr matches a color and style sequence; reset is one that starts by clearing every color.
+var sgr = regexp.MustCompile(`\x1b\[([0-9;]*)m`)
+
+// colorSequence is the sequence that sets the skin's text and background colors, or "" when it has neither.
+func colorSequence(fg, bg color.Color) string {
+	var out strings.Builder
+	for _, c := range []struct {
+		lead  int
+		color color.Color
+	}{{38, fg}, {48, bg}} {
+		if c.color != nil {
+			r, g, b, _ := c.color.RGBA()
+			fmt.Fprintf(&out, "\x1b[%d;2;%d;%d;%dm", c.lead, r>>8, g>>8, b>>8)
+		}
+	}
+	return out.String()
+}
+
+// recolor puts the base colors back after every sequence of the line that takes them away.
+func recolor(line, base string) string {
+	return sgr.ReplaceAllStringFunc(line, func(seq string) string {
+		params := seq[2 : len(seq)-1]
+		rest, more := strings.CutPrefix(params, "0;")
+		switch {
+		case params == "" || params == "0" || params == "39" || params == "49":
+			return seq + base
+		case more:
+			return "\x1b[0m" + base + "\x1b[" + rest + "m"
+		}
+		return seq
+	})
+}
+
+// content is the screen as one string. With a skin, its colors are painted under every cell, so they show whatever the
+// terminal's own are: with a background, each line is filled to the width and the screen to its height.
+func (m Model) content(lines []string) string {
+	fg, bg := m.viewColors()
+	base := colorSequence(fg, bg)
+	if base == "" {
+		return strings.Join(lines, "\n") + "\n"
+	}
+	if bg != nil {
+		for len(lines) < m.height {
+			lines = append(lines, "")
+		}
+	}
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		if bg != nil {
+			l = fit(l, m.width)
+		}
+		out[i] = base + recolor(l, base) + "\x1b[0m"
+	}
+	// No newline after the last line: it would scroll a full screen.
+	return strings.Join(out, "\n")
 }
 
 // logoColor is the skin's color for the banner, or unset.

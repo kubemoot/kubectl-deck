@@ -77,7 +77,7 @@ func (m Model) View() tea.View {
 		return tea.NewView("")
 	}
 	s := m.screen()
-	v := tea.NewView(strings.Join(s.lines, "\n") + "\n")
+	v := tea.NewView(m.content(s.lines))
 	v.AltScreen = true
 	v.ForegroundColor, v.BackgroundColor = m.viewColors()
 	if m.mouseOn() {
@@ -388,7 +388,7 @@ func (m Model) rowLine(r menu.Row, pos int) string {
 	if status != "" {
 		status = m.th.state(r.Status).Render(status)
 	}
-	return marker + dot.style.Render(dot.glyph) + " " + name + m.th.kind(r.Kind).Render(kind) + " " + status + tags
+	return m.th.row.Render(marker) + dot.style.Render(dot.glyph) + m.th.row.Render(" "+name) + m.th.kind(r.Kind).Render(kind) + " " + status + m.th.row.Render(tags)
 }
 
 // isFavoriteRow says the row is the favorite of the open page.
