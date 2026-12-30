@@ -2,8 +2,8 @@
 # Decides whether Publish Release opens the krew-index version-bump pull request (the krew-release-bot job).
 #
 # The bot runs only when all of these hold: the run is not a dry run, the krew_bump input is true, and the release is a
-# final one (vX.Y.Z; krew takes no prerelease). krew_bump stays false until the first krew-index pull request, which a
-# person opens by hand, has been accepted: the bot only bumps a plugin krew already lists.
+# final one (vX.Y.Z; krew takes no prerelease). The bot only bumps a plugin krew already lists;
+# deck's first krew-index pull request was opened by hand. krew_bump is true by default.
 #
 # Usage: krew-bump-plan.sh DRY_RUN KREW_BUMP FINAL_TAG
 # Output, two lines: run=true|false and reason=<one sentence>. Exit 64 on a usage error.
@@ -20,7 +20,7 @@ run=false
 if [ "${dry_run}" = true ]; then
   reason="a dry run never opens a krew-index pull request"
 elif [ "${krew_bump}" != true ]; then
-  reason="krew_bump is false (the default until the first krew-index pull request has been accepted)"
+  reason="krew_bump is false, so this release does not bump krew-index"
 elif ! [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   reason="the release tag \"${tag}\" is not a final vX.Y.Z (krew takes no prerelease)"
 else
