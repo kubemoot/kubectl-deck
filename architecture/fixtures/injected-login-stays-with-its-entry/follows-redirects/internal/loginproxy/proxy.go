@@ -25,3 +25,7 @@ func transport(port int) http.RoundTripper {
 func (p *Proxy) start(port int) {
 	p.rp = newReverseProxy(p, transport(port))
 }
+
+func (p *Proxy) URL(path string) string {
+	return "http://" + net.JoinHostPort(p.host, strconv.Itoa(p.port)) + path
+}

@@ -20,6 +20,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !p.hasSession(r) {
 		http.Error(w, refused, http.StatusForbidden)
 	}
+	if p.fromElsewhere(r) {
+		http.Error(w, refused, http.StatusForbidden)
+		return
+	}
 	p.rp.ServeHTTP(w, r)
 }
 
@@ -43,4 +47,25 @@ func stripSessionCookies(h http.Header) {
 
 func newReverseProxy(p *Proxy, rt http.RoundTripper) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{Rewrite: p.rewrite, Transport: rt}
+}
+
+func (p *Proxy) fromElsewhere(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	if site != "" && site != "same-origin" && site != "none" {
+		return true
+	}
+	own := p.URL("")
+	origins := r.Header.Values("Origin")
+	for _, origin := range origins {
+		if origin != own {
+			return true
+		}
+	}
+	if len(origins) > 0 {
+		return false
+	}
+	if r.Header.Get("Upgrade") != "" {
+		return true
+	}
+	return site == "" && r.Method != http.MethodGet && r.Method != http.MethodHead
 }
