@@ -44,6 +44,16 @@ install -m 0755 kubectl-deck ~/.local/bin/
 
 On Windows, unzip the archive and put `kubectl-deck.exe` in a folder on your PATH.
 
+## Upgrade and uninstall
+
+| Installed with | Upgrade | Uninstall |
+|----------------|---------|-----------|
+| krew | `kubectl krew upgrade deck` | `kubectl krew uninstall deck` |
+| Release archive | replace the binary with the newer one | delete `kubectl-deck` from your PATH |
+| From source | run `go install` again | delete `kubectl-deck` from `$(go env GOPATH)/bin` |
+
+Your settings file stays through both. `kubectl deck settings path` prints where it is.
+
 ## Completion
 
 ```sh

@@ -4,6 +4,34 @@ The process for issues, pull requests and commit conventions is on
 [kubemoot.org](https://kubemoot.org/docs/community/contributing/). This page covers what is specific to this
 repository.
 
+## Roles and decisions
+
+deck is a Kubemoot project and follows its
+[governance](https://kubemoot.org/docs/community/governance/) and
+[code of conduct](https://kubemoot.org/docs/community/code-of-conduct/).
+
+| Role | Held by | Responsibilities |
+|------|---------|------------------|
+| Maintainer | Jonathan Johnson (`@javajon`) | decides what goes in, reviews and merges pull requests, publishes releases, handles security reports and code of conduct concerns |
+| Contributor | anyone | issues, discussions and pull requests |
+
+The maintainer decides, in the pull request or issue where the question is raised.
+
+## How deck is built
+
+deck is one Go binary that runs on your machine. `main.go` starts the commands in `internal/cmd`.
+
+| Part | Packages | What it does |
+|------|----------|--------------|
+| Finding entries | `cluster`, `discovery`, `annotate`, `shared`, `config`, `entry` | read the cluster, the catalog, annotations and the settings files into one list of entries |
+| Showing them | `menu`, `pages`, `tui`, `sanitize` | arrange the entries and draw them; only cleaned rows reach the terminal |
+| Opening one | `session`, `forward`, `proxy`, `browser`, `credential`, `clipboard` | hold the port-forward or proxy, copy the login, open the browser |
+| Settings page | `settings` | a local web server that edits the settings file |
+| Doors to the system | `execx`, `loopback`, `lock` | the only places that start programs and open listeners, and the lock records |
+
+The command line and the text UI drive the same packages. The rules that hold the structure are in
+[architecture/adl/](architecture/adl/), and the security design is in [docs/security.md](docs/security.md).
+
 ## Commits and pull requests
 
 - Conventional commits drive the version: `feat` is a minor bump; `fix`, `docs`, `chore` and `refactor` are patch;
@@ -27,7 +55,18 @@ make hooks        # install the pre-commit gate (gofmt + lint)
 make verify       # what CI's short gate runs: tidy check, build, tests, lint
 ```
 
+A release build strips debug symbols. `make build LDFLAGS=` keeps them.
+
 Run `make verify` before every push. See [TESTING.md](TESTING.md) for the tiers.
+
+## Coding standards
+
+- Go follows [Effective Go](https://go.dev/doc/effective_go) and
+  [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments). `gofmt` and `goimports` set the format, and
+  `golangci-lint` with [.golangci.yml](.golangci.yml) enforces the rest; a finding fails CI.
+- Shell scripts follow what [ShellCheck](https://www.shellcheck.net/) reports.
+- The settings page's JavaScript, HTML and CSS have no linter. The browser tests check the page's behavior and
+  accessibility.
 
 ## Quality gates
 

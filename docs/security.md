@@ -240,6 +240,57 @@ the request line and headers is sent. Opening still hands the address to your br
 itself. Of a login redirect deck reads the host, the path and the names of the query keys, never a value, and prints no query.
 Every text from the cluster that deck prints (a condition reason, a name) is cut short and cleaned.
 
+## Assurance case
+
+The claim: deck gives nobody more access than your kubeconfig already gives you, and neither text from a cluster, nor
+a web page, nor another user of your machine can make it run a command or hand over a credential. The argument is the
+threat model above, the trust boundaries and design principles below, and a check for each rule. The limits are under
+[Assumptions](#assumptions) and [Remaining risks](#remaining-risks).
+
+### Trust boundaries
+
+| Data crosses from | Into | What holds the boundary |
+|-------------------|------|-------------------------|
+| Cluster objects and annotations, written by anyone allowed to edit them | the menu, the terminal and the browser opener | the sanitizer, the annotation rules (own namespace, no command), address validation |
+| Servers behind a forward or a route | deck's probes | bounded reads, time limits, no credential sent, cleaned output |
+| Shared files, written by other people | your menu | only names, groups, order, hiding, tags and descriptions are taken |
+| A web page or another local program | the settings server and the service proxy | loopback only, the Host check, and for the settings page the session cookie, Origin and CSRF checks |
+| The settings page | the settings file | validation, and a terminal confirmation for a command or a credential move |
+| Other local users | the files deck writes | private folders and modes, owner checks, OS file locks |
+
+The settings file, your account and your machine are inside the boundary: they are trusted.
+
+### Secure design principles
+
+| Principle | How deck applies it |
+|-----------|---------------------|
+| Least privilege | it uses your RBAC and adds none, installs nothing in the cluster and needs no administrator rights |
+| Fail-safe defaults | the link check covers only addresses you own, a loosely protected settings file is refused, and a confirmation defaults to no |
+| Complete mediation | every settings route passes one guard, every string from outside passes one sanitizer, every listener opens in one package |
+| Economy of mechanism | no daemon, no account, no log, no shell, no stored credential |
+| Separation of privilege | a browser alone cannot add a command: the terminal must answer too |
+| Least common mechanism | each forward has a host name of its own, so applications share no cookies |
+| Open design | the protections do not depend on secrecy of the code; the secrets are random values made at run time |
+| Acceptable to users | it works with no setup, and the protections ask a question only when a change can run something or move a credential |
+
+### Common weaknesses
+
+| Weakness | Countered by |
+|----------|--------------|
+| Command injection | programs start from an argument array (rule `commands-never-through-shell`, `forbidigo`) |
+| Cross-site scripting | Go's `html/template` escapes by context, and the Content Security Policy allows no inline script |
+| Cross-site request forgery and DNS rebinding | the Host, Origin and CSRF checks (rule `settings-server-guarded`, `proxy-refuses-foreign-hosts`) |
+| Terminal escape injection | the sanitizer (rule `terminal-strings-sanitized`), with fuzz tests |
+| Server-side request forgery | the link check settings, and refused loopback, link-local and metadata addresses (rule `links-probed-only-when-owned`) |
+| Secret exposure | a type that prints as redacted, and no logging (rules `credentials-never-logged`, `urls-without-userinfo`) |
+| Path traversal | `..` is refused by the service proxy, and each file deck writes has a fixed folder and one writer |
+| Unbounded input | size and time limits on every read from a server |
+| Memory safety | Go; no C code is built (`CGO_ENABLED=0`) |
+| Known vulnerabilities in dependencies | `govulncheck` fails the build, and Renovate proposes updates |
+
+Tests, the fuzz targets, the race detector, CodeQL and SonarQube check the code; [TESTING.md](../TESTING.md) says when
+each runs.
+
 ## Remaining risks
 
 These are not fixed by deck. You can reduce them.
