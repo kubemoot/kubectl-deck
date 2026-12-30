@@ -235,9 +235,9 @@ terminal, as every change that sends a credential somewhere new does.
 The listener refuses the cases where it cannot keep these promises, and the credential is copied instead: a forward
 another terminal runs (deck cannot tell when its port is given up), plain `localhost` (every forward on it shares
 cookies), the service proxy (the API server removes the header), and a forward that still waits for its first use, which
-deck does not make itself. When the application serves TLS, the listener
-speaks TLS to the forward without verifying the certificate: a pod's certificate cannot name a loopback address, and the
-connection to the pod is the tunnel through the API server, which is verified.
+deck does not make itself. When the application serves TLS, the listener speaks TLS to the forward without verifying the
+certificate. The hop is deck's own loopback port-forward, carried inside the API server's verified tunnel, to a pod whose
+certificate is usually self-signed.
 
 The architecture rule `injected-login-stays-with-its-entry` holds that line.
 

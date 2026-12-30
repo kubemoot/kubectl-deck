@@ -83,15 +83,15 @@ func Start(o Options, login Login) (*Proxy, error) {
 }
 
 // transport reaches the forward and nothing else: it dials the loopback port whatever a request names, and takes no
-// proxy from the environment. A forward ends inside the pod, whose certificate cannot name a loopback address, so it is
-// not verified: the path to the pod is the tunnel through the API server, which is.
+// proxy from the environment. The hop is deck's own port-forward, carried inside the API server's verified tunnel, to a
+// pod whose certificate is usually self-signed, so that certificate is not verified.
 func transport(port int, serverName string) http.RoundTripper {
 	var d net.Dialer
 	return &http.Transport{
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return d.DialContext(ctx, network, net.JoinHostPort(loopback.HostV4, fmt.Sprint(port)))
 		},
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12, ServerName: serverName}, //nolint:gosec // NOSONAR: our own port-forward on loopback; see above
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12, ServerName: serverName}, //nolint:gosec // our own port-forward on loopback, inside the API server's verified tunnel; the pod's certificate is usually self-signed
 	}
 }
 
