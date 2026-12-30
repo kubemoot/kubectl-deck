@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -218,4 +219,16 @@ func TestMediumAFallbackThatFailsSaysBothReasons(t *testing.T) {
 			t.Errorf("reason %q lacks %q", st.Reason, want)
 		}
 	}
+}
+
+func TestMediumAQuestionThatFailedOnceIsAskedAgainAtTheNextConnection(t *testing.T) {
+	proxy := echoProxy{specs: make(chan Spec, 4)}
+	var asked atomic.Int32
+	h := lazyOn(t, refusedClient(), func(context.Context) (Forwarder, string, bool) {
+		return proxy, "by the proxy", asked.Add(1) > 1
+	})
+	if got := ask(t, h.Status().LocalPort, "one"); got != "" {
+		t.Fatalf("answer = %q", got)
+	}
+	wantAnswer(t, h, "two")
 }

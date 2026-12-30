@@ -814,21 +814,31 @@ func (s *Session) Address(e entry.Entry) string {
 		}
 		return forwardURLVia(e, now.LocalPort, now.Via)
 	}
+	// Built from this entry, not from the holder's record: the holder may know the forward by another name, and so
+	// by another host name.
 	info, ok := s.Holder(e)
-	if !ok {
+	if !ok || info.LocalPort == 0 {
 		return ""
 	}
-	return withPath(info.Address, e.Path)
+	return forwardURLVia(e, info.LocalPort, info.Via)
 }
 
-// withPath puts the path on an address read from a record, or gives nothing for a record with no usable address.
-func withPath(origin, path string) string {
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
-		return ""
+// Moved is where a forward another deck holds answers, after it changed its address.
+type Moved struct{ Via, Address string }
+
+// MovedElsewhere gives, by entry name, the forwards another deck holds that answer on another address than they were
+// first said to.
+func (s *Session) MovedElsewhere(entries []entry.Entry) map[string]Moved {
+	out := map[string]Moved{}
+	for _, e := range entries {
+		if e.Kind != entry.KindForward || s.runningFor(forwardKey(s.Current().Identity, e)) != nil {
+			continue
+		}
+		if info, ok := s.Holder(e); ok && info.Changed {
+			out[e.Name] = Moved{Via: info.Via, Address: s.Address(e)}
+		}
 	}
-	u.Path = path
-	return u.String()
+	return out
 }
 
 // Status returns the state of the entry's forward in this deck, or the zero value.

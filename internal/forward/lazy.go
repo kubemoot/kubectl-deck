@@ -203,6 +203,7 @@ type knocker interface{ knock() <-chan struct{} }
 // awaitForward waits for the forward behind the listener, starting it for the first connection: up gives its port, lost
 // or refused gives nothing. A connection that finds it lost makes it look at the cluster once more first.
 func (l *lazy) awaitForward() (int, bool) {
+	l.retryRefused()
 	inner := l.startInner()
 	if inner == nil {
 		return 0, false
@@ -232,6 +233,21 @@ func (l *lazy) wait(done <-chan struct{}, limit <-chan time.Time) bool {
 	case <-limit:
 	}
 	return false
+}
+
+// retryRefused drops a forward whose refusal stood because there was nothing to fall back to, so that the next one
+// starts over and asks again: the question may have failed in passing.
+func (l *lazy) retryRefused() {
+	l.mu.Lock()
+	old := l.inner
+	drop := l.noFallback && old != nil && old.Status().State != Up
+	if drop {
+		l.inner, l.noFallback = nil, false
+	}
+	l.mu.Unlock()
+	if drop {
+		old.Stop()
+	}
 }
 
 // look reads the forward behind the listener: done with its port when it is up, done with 0 when it will not come up,
@@ -286,20 +302,34 @@ func (l *lazy) follow(inner Handle) {
 	for inner != nil {
 		select {
 		case st := <-inner.Updates():
-			if st.Denied && l.mayFallBack() {
+			switch {
+			case !l.follows(inner):
+				return // another took its place
+			case st.Denied && l.mayFallBack():
 				inner = l.fallBack(inner, st)
-			} else if st.State != Stopped {
+			case st.State != Stopped:
 				l.show(st)
 			}
+		case <-inner.Done():
+			return
 		case <-l.ctx.Done():
 			return
 		}
 	}
 }
 
+// follows says whether the forward is still the one behind the listener.
+func (l *lazy) follows(inner Handle) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.inner == inner
+}
+
 func (l *lazy) show(st Status) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// A cluster that stopped answering is news when it answers again: the question of a fallback is open again.
+	l.noFallback = l.noFallback && !st.Unreachable
 	st.LocalPort = l.port
 	if st.State == Up && l.note != "" {
 		st.Reason = l.note

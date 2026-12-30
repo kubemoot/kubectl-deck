@@ -7,6 +7,14 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/forward"
 )
 
+func TestARowOfAForwardHeldElsewhereShowsItsNewAddress(t *testing.T) {
+	r := Row{Opens: "g.localhost (port chosen when opened)"}
+	r.MovedElsewhere(entry.ViaProxy, "http://g.localhost:3000")
+	if r.Opens != "http://g.localhost:3000" || r.Address != r.Opens || r.Via != entry.ViaProxy {
+		t.Errorf("%+v", r)
+	}
+}
+
 func TestARowShowsTheWholeAddressWhenTheSchemeChanged(t *testing.T) {
 	e := entry.Entry{Name: "g", Kind: entry.KindForward, RemotePort: "https"}
 	up := forward.Status{State: forward.Up, LocalPort: 3000, Via: entry.ViaProxy}

@@ -91,6 +91,8 @@ func runTUI(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfi
 type controller struct {
 	// elsewhere is what the last refresh found held by other terminals; nil before the first.
 	elsewhere func(entry.Entry) string
+	// moved are the forwards other terminals hold that answer on a new address, by entry name.
+	moved map[string]session.Moved
 	// contextFlag is true when --context chose the context deck started in.
 	contextFlag bool
 	s           *session.Session
@@ -259,6 +261,7 @@ func (c *controller) Rows() []menu.Row {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	overlayElsewhere(rows, cur.Entries, c.elsewhere)
+	overlayMoved(rows, cur.Entries, c.moved)
 	addShared(rows, cur, c.s.Current().Context)
 	for i, e := range cur.Entries {
 		if code, ok := c.checks[e.Name]; ok && i < len(rows) {
@@ -287,9 +290,10 @@ func (c *controller) Changes() <-chan struct{} { return c.s.Changes() }
 // ports, so the text UI runs it in a command.
 func (c *controller) RefreshElsewhere(ctx context.Context) {
 	held := c.s.HeldElsewhere(ctx)
+	moved := c.s.MovedElsewhere(c.cur().Entries)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.elsewhere = held
+	c.elsewhere, c.moved = held, moved
 }
 
 // WaitingNote is what the open in progress waits for.

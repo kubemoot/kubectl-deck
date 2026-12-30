@@ -123,6 +123,13 @@ func NewRow(e entry.Entry, st forward.Status) Row {
 	return r
 }
 
+// MovedElsewhere shows the new address of a forward another terminal holds, as a row shows that of its own.
+func (r *Row) MovedElsewhere(via, address string) {
+	r.Via = sanitize.Line(firstOf(via, r.Via))
+	r.Address = sanitize.Line(address)
+	r.Opens = r.Address
+}
+
 // schemeChanged says a forward fell back to the service proxy from a port-forward that would have had another scheme.
 func schemeChanged(e entry.Entry, st forward.Status) bool {
 	return st.LocalPort > 0 && st.Via == entry.ViaProxy && e.Via != entry.ViaProxy &&
