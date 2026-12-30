@@ -74,11 +74,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // fromElsewhere says whether a page other than the dashboard's own made the request. The session cookie does not say:
 // a browser ignores the port for cookies and for SameSite, so a server on the same name and another port is same-site.
-// Fetch Metadata and Origin do. A browser that sends neither may only read.
+// Fetch Metadata says, and decides alone: a page with no-referrer posts Origin null from its own origin. A browser that
+// sends none is judged by Origin, and without one may only read.
 func (p *Proxy) fromElsewhere(r *http.Request) bool {
-	site := r.Header.Get("Sec-Fetch-Site")
-	if site != "" && site != "same-origin" && site != "none" {
-		return true
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		return site != "same-origin" && site != "none"
 	}
 	own := p.URL("")
 	origins := r.Header.Values(originHeader)
@@ -93,7 +93,7 @@ func (p *Proxy) fromElsewhere(r *http.Request) bool {
 	if r.Header.Get("Upgrade") != "" {
 		return true // a WebSocket is read by the page that opens it, so it names its page
 	}
-	return site == "" && r.Method != http.MethodGet && r.Method != http.MethodHead
+	return r.Method != http.MethodGet && r.Method != http.MethodHead
 }
 
 // guardPanic turns a panic into a plain 500 without printing its value. http.ErrAbortHandler is how the reverse proxy
