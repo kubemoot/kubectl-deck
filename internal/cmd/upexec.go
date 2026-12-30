@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/signal"
 	"slices"
@@ -86,9 +87,20 @@ func commandEnv(entries []entry.Entry, lines []upLine) []string {
 			continue
 		}
 		key := envPrefix + envName(e.Name)
-		env = append(env, key+envURL+"="+lines[i].Address, key+envPort+"="+strconv.Itoa(portOf(lines[i].Address)))
+		env = append(env, key+envURL+"="+envAddress(lines[i].Address), key+envPort+"="+strconv.Itoa(portOf(lines[i].Address)))
 	}
 	return env
+}
+
+// envAddress is the address as a variable holds it. An address whose path is only "/" loses it, so a command can append
+// a path of its own; a real path is kept as it is.
+func envAddress(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Path != "/" || u.RawQuery != "" || u.Fragment != "" {
+		return address
+	}
+	u.Path, u.RawPath = "", ""
+	return u.String()
 }
 
 // childSignals are the signals deck may pass to the command: whether an interrupt is one the terminal already gave it
