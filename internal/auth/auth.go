@@ -1,7 +1,6 @@
 // Package auth prepares the login for an entry before its link opens. Each entry has an
 // Authenticator: none opens the link as it is, clipboard puts the credential on the clipboard for
-// the person to paste into the login form. A later release adds header, which logs in through a
-// local proxy, without changing the callers.
+// the person to paste into the login form, and header hands it to the local proxy that adds it to each request.
 package auth
 
 import (
@@ -14,9 +13,11 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 )
 
-// Result tells the person what happened. It never holds the credential.
+// Result tells the person what happened. Its hint never holds the credential.
 type Result struct {
 	Hint string
+	// Header is what the local proxy adds to each request; nil when the login is not sent as a header.
+	Header *Header
 }
 
 // Authenticator prepares the login of one entry.
@@ -55,6 +56,11 @@ func (c Clipboard) Prepare(ctx context.Context, e entry.Entry) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	return c.put(ctx, e, secret)
+}
+
+// put copies a credential already read.
+func (c Clipboard) put(ctx context.Context, e entry.Entry, secret credential.Secret) (Result, error) {
 	board, err := c.Backend()
 	if err != nil {
 		return Result{}, err
@@ -93,8 +99,11 @@ func (c Clipboard) clearNote(ctx context.Context, secret credential.Secret) stri
 
 // For chooses the authenticator for an entry: none when the entry has no credential or says none.
 func For(e entry.Entry, withClipboard Authenticator) Authenticator {
-	if e.Credential == nil || e.Credential.Source == entry.CredNone || e.Credential.Source == "" {
+	if !e.HasCredential() {
 		return None{}
+	}
+	if cb, ok := withClipboard.(Clipboard); ok && e.HeaderLogin() {
+		return AsHeader{Clipboard: cb}
 	}
 	return withClipboard
 }
