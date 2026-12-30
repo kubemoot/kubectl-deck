@@ -155,6 +155,9 @@ func TestTheListIsTheBuiltInsThenTheK9sFolder(t *testing.T) {
 	m.write(skinsDir+"broken.yaml", "k9s: [")
 	m.write(skinsDir+"note.txt", "x")
 	m.write(skinsDir+"nord.yaml", aSkin)
+	// The setting's own words are not names a file can take.
+	m.write(skinsDir+Own+".yaml", aSkin)
+	m.write(skinsDir+Follow+".yaml", aSkin)
 	var got []string
 	for _, l := range m.machineEnv().List() {
 		got = append(got, l.Name+"/"+l.Source)

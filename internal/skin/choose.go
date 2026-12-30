@@ -59,19 +59,22 @@ type Choice struct {
 // ownTheme is how deck's own theme is named in words.
 const ownTheme = "deck's own theme"
 
+// describeLead starts every line that names the skin in use.
+const describeLead = "skin: "
+
 // Describe is one line that names the skin in use and where it came from, or "" when there is nothing to say.
 func (c Choice) Describe() string {
 	switch {
 	case c.Skin != nil:
-		return "skin: " + c.Name + ", from " + c.Origin + " (" + c.Source + ")"
+		return describeLead + c.Name + ", from " + c.Origin + " (" + c.Source + ")"
 	case c.Absent:
 		return ""
 	case c.Problem != "" && c.Name != "":
-		return "skin: " + ownTheme + " (" + c.Name + " from " + c.Origin + " is not used: " + c.Problem + ")"
+		return describeLead + ownTheme + " (" + c.Name + " from " + c.Origin + " is not used: " + c.Problem + ")"
 	case c.Problem != "":
-		return "skin: " + ownTheme + " (" + c.Problem + ")"
+		return describeLead + ownTheme + " (" + c.Problem + ")"
 	}
-	return "skin: " + ownTheme + ", from " + c.Origin
+	return describeLead + ownTheme + ", from " + c.Origin
 }
 
 // Choose picks the skin. It never fails: whatever goes wrong leaves deck's own theme and says why in the Choice.
