@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // webkit drives Safari's engine through Playwright. The DevTools protocol does not reach WebKit, so a small Node
@@ -21,7 +23,29 @@ import (
 type webkit struct {
 	in  io.Writer
 	out *bufio.Reader
-	log *strings.Builder
+	log *lockedLog
+}
+
+// bridgeExitWait is a safety net: how long cleanup waits for a bridge that has been told to stop, or was killed, before
+// its pipes are closed under it.
+const bridgeExitWait = 10 * time.Second
+
+// lockedLog collects the bridge's error stream: exec writes it from its own goroutine while a test reads it.
+type lockedLog struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.String()
 }
 
 type bridgeRequest struct {
@@ -39,7 +63,8 @@ func newWebKit(ctx context.Context, t *testing.T) *webkit {
 	t.Helper()
 	cmd := exec.CommandContext(ctx, "node", "bridge.mjs")
 	cmd.Dir = filepath.Join("testdata", "webkit")
-	log := &strings.Builder{}
+	cmd.WaitDelay = bridgeExitWait
+	log := &lockedLog{}
 	cmd.Stderr = log
 	in, err := cmd.StdinPipe()
 	if err != nil {
