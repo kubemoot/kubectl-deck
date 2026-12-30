@@ -592,6 +592,7 @@ kubectl deck list --all-contexts -o wide   # entries of every context, with wher
 kubectl deck open grafana          # open one entry; exits when you press Ctrl-C if deck owns the forward
 kubectl deck up --tag lab --context homelab   # hold several forwards, print their addresses, then "ready"
 kubectl deck status svc/grafana -n monitoring --wait   # exit 0 once a pod is ready
+kubectl deck up grafana --context homelab -- ./smoke-test.sh   # run a command with DECK_GRAFANA_URL set, then stop
 ```
 
 `list` and `open` print the context and the notes about a short menu on standard error, and the data on standard

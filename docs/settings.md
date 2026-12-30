@@ -212,7 +212,9 @@ Tab, Shift+Tab and `1` to `9` switch between pages, and a last tab, All, shows e
 
 ## Entries
 
-An entry has a `name` and a `kind`. Names are unique in the file.
+An entry has a `name` and a `kind`. Names are unique in the file. `kubectl deck up -- <command>` passes each forward's
+address to the command as `DECK_<NAME>_URL` and `DECK_<NAME>_PORT` (see [Commands](commands.md#run-a-command-with-the-forwards)), so
+two forwards you start together need names that differ in more than punctuation and case.
 
 | Field | Used by | Meaning |
 |-------|---------|---------|

@@ -106,7 +106,9 @@ token in its path or query is stored in your settings file and shown in notes, s
   forward. A forward that is `lost` because the cluster did not answer also holds its port, on the same two addresses:
   it reads nothing from a connection, closes it, and checks the cluster once.
 - **No shell, except PowerShell for Windows.** Programs start from an argument array. A `command` entry is not expanded,
-  split or interpreted. On Windows and WSL deck runs PowerShell for a few jobs: on WSL two fixed scripts read and set
+  split or interpreted, and neither is the command after `up --`: it is the one you typed, run as you. It gets the
+  addresses and ports of the forwards in its environment, never a credential, and deck does not filter its input or
+  output. On Windows and WSL deck runs PowerShell for a few jobs: on WSL two fixed scripts read and set
   the clipboard (the text travels on standard input); a fixed script finds the Windows application data folder (WSL)
   and another the program that opens `https` (Windows and WSL); and, on WSL, a `Start-Process` line opens an address,
   the settings launcher file or that program. Only the `Start-Process` lines hold values (an address, which may come

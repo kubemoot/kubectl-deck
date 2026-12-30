@@ -41,6 +41,9 @@ const (
 
 // TestMain lets the test binary stand in for a program a command entry runs.
 func TestMain(m *testing.M) {
+	if mode := os.Getenv(childEnv); mode != "" {
+		runChild(mode)
+	}
 	if os.Getenv(helperEnv) != "" {
 		_, _ = os.Stdout.WriteString("ran-by-command-entry\n")
 		os.Exit(0)
@@ -53,6 +56,7 @@ type fakeHandle struct {
 	updates chan forward.Status
 	status  forward.Status
 	done    chan struct{}
+	stopped bool
 }
 
 func (h *fakeHandle) set(st forward.Status) {
@@ -68,8 +72,12 @@ func (h *fakeHandle) Status() forward.Status {
 	return h.status
 }
 func (h *fakeHandle) Updates() <-chan forward.Status { return h.updates }
-func (h *fakeHandle) Stop()                          {}
-func (h *fakeHandle) Done() <-chan struct{}          { return h.done }
+func (h *fakeHandle) Stop() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.stopped = true
+}
+func (h *fakeHandle) Done() <-chan struct{} { return h.done }
 
 type fakeForwarder struct{ h *fakeHandle }
 
@@ -1036,4 +1044,18 @@ func TestHoverTrackingIsOnlyForTheHoverSetting(t *testing.T) {
 	if (uiConfig{NoMouse: true, Getenv: ui.Getenv}).options(&config.File{Mouse: &config.Mouse{Hover: true}}, false, nil, os.ReadFile).MouseHover {
 		t.Error("--no-mouse wins over hover")
 	}
+}
+
+// runIn is run with the given standard input.
+func (h *harness) runIn(t *testing.T, in io.Reader, args ...string) error {
+	t.Helper()
+	root := newRoot(h.app, Streams{In: in, Out: h.out, Err: h.errOut})
+	root.SetArgs(args)
+	return root.ExecuteContext(context.Background())
+}
+
+func (h *fakeHandle) isStopped() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.stopped
 }

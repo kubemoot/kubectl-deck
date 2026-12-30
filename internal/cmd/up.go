@@ -49,7 +49,7 @@ func (a *app) upCmd() *cobra.Command {
 	var output string
 	var onFirstUse bool
 	cmd := &cobra.Command{
-		Use:   "up [name...]",
+		Use:   "up [name...] [-- command [args...]]",
 		Short: "Start the forwards of entries for a script, with no menu and no browser",
 		Long: `Start the port-forwards of the named entries, and of every entry that has all the tags given with --tag, and hold
 them until Ctrl-C or SIGTERM. It opens no menu and no browser and copies nothing to the clipboard. --context is
@@ -64,22 +64,36 @@ JSON object per line. A forward another deck already holds is used as it is; whe
 over, on the same local port when it is free, and says so on standard error. A link entry is only printed, and a command
 entry is not run. Changes of a forward's state after "ready" go to standard error.
 
+With -- and a command, up starts the forwards, waits until every one is up, then runs the command with its input and
+output attached. If one cannot come up, the command does not run. The command's environment has DECK_<NAME>_URL and
+DECK_<NAME>_PORT for each forward, <NAME> being the entry name uppercased with every other character turned into "_";
+two names that give the same variables are refused. Ctrl-C in a terminal reaches the command too. When it exits, up
+stops the forwards it started and exits with the command's status. The lines up prints go to standard error.
+
 Exit status: 0 after a clean stop, 1 when a forward failed to start (the others stay up until you stop up; when none
 started, up ends at once) or one could not be taken over (up ends at once), 2 for a usage error, 3 when nothing
 matched.`,
 		Example: `  kubectl deck up grafana --context homelab
   kubectl deck up --tag lab --context homelab -o json
-  kubectl deck up grafana prometheus --context staging -n monitoring`,
+  kubectl deck up grafana prometheus --context staging -n monitoring
+  kubectl deck up grafana --context homelab -- sh -c 'curl -sf "$DECK_GRAFANA_URL"'`,
 		Args: cobra.ArbitraryArgs,
 		ValidArgsFunction: func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+			if cmd.ArgsLenAtDash() >= 0 {
+				return nil, cobra.ShellCompDirectiveDefault
+			}
 			return a.completeNames(cmd), cobra.ShellCompDirectiveNoFileComp
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			want, err := a.checkUp(args, tags, output)
+			names, command, err := splitAtDash(args, cmd.ArgsLenAtDash())
 			if err != nil {
 				return err
 			}
-			return a.runUp(cmd, args, want, output == outputJSON, onFirstUse)
+			want, err := a.checkUp(names, tags, output)
+			if err != nil {
+				return err
+			}
+			return a.runUp(cmd, names, want, command, output == outputJSON, onFirstUse)
 		},
 	}
 	addTagFlag(cmd, &tags, "also start every entry that has all the given tags (repeat the flag, or separate with commas)")
@@ -104,7 +118,7 @@ func (a *app) checkUp(names, tags []string, output string) ([]string, error) {
 	return tagFlag(tags)
 }
 
-func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON, onFirstUse bool) error {
+func (a *app) runUp(cmd *cobra.Command, names, tags, command []string, asJSON, onFirstUse bool) error {
 	ctx := cmd.Context()
 	s, err := a.clusterSession(ctx, cmd.ErrOrStderr())
 	if err != nil {
@@ -121,18 +135,25 @@ func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON, onFirstUse
 	if err != nil {
 		return err
 	}
+	if len(command) > 0 {
+		startNow(cmd.ErrOrStderr(), s, entries, onFirstUse)
+		return a.runWith(cmd, s, entries, command, asJSON)
+	}
 	s.HonorStart = true
 	if onFirstUse {
 		startOnFirstUse(entries)
 	}
-	lines := startAll(ctx, s, entries)
-	if ctx.Err() != nil {
+	return a.holdUp(cmd, s, entries, asJSON)
+}
+
+// holdUp starts the forwards, says they are ready and holds them until the run is told to end.
+func (a *app) holdUp(cmd *cobra.Command, s *session.Session, entries []entry.Entry, asJSON bool) error {
+	ctx := cmd.Context()
+	lines, last, err := startAndReport(ctx, cmd.OutOrStdout(), s, entries, asJSON, upLine{State: upReady})
+	if errors.Is(err, errEndedEarly) {
 		return a.endUp(cmd, s, nil)
 	}
-	// The states are read before the lines are printed: whatever reacts to "ready" may change one at once, and that
-	// change must not be taken as the starting state.
-	last := statuses(s, entries)
-	if err := writeUpLines(cmd.OutOrStdout(), append(lines, upLine{State: upReady}), asJSON); err != nil {
+	if err != nil {
 		return err
 	}
 	failed := failedStart(lines)
@@ -141,12 +162,27 @@ func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON, onFirstUse
 	}
 	following := followHeld(ctx, s, entries, lines)
 	said := &saidAddresses{out: cmd.OutOrStdout(), asJSON: asJSON, lines: lines}
-	lost := watchUp(ctx, cmd.ErrOrStderr(), s, entries, last, following, said)
+	lost := watchUp(ctx, cmd.ErrOrStderr(), s, entries, last, following, endOnFailure, said)
 	following.stop() // a take over that is under way ends before the forwards are stopped
 	if lost != nil {
 		failed = lost
 	}
 	return a.endUp(cmd, s, failed)
+}
+
+// errEndedEarly is that of a run told to end while the forwards were starting.
+var errEndedEarly = errors.New("ended while the forwards were starting")
+
+// startAndReport starts every entry and writes their lines to w, then those of tail. It returns the lines with the
+// states the forwards had before they were written: whatever reacts to a line may change a state at once, and that
+// change must not be taken as the starting state. A run told to end meanwhile writes nothing.
+func startAndReport(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, asJSON bool, tail ...upLine) ([]upLine, []forward.Status, error) {
+	lines := startAll(ctx, s, entries)
+	if ctx.Err() != nil {
+		return nil, nil, errEndedEarly
+	}
+	last := statuses(s, entries)
+	return lines, last, writeUpLines(w, slices.Concat(lines, tail), asJSON)
 }
 
 // endUp stops the forwards, releases their locks and says so when a termination signal ended the run.
@@ -201,6 +237,18 @@ func (a *app) upEntries(errOut io.Writer, m *session.Menu, names, tags []string)
 func startOnFirstUse(entries []entry.Entry) {
 	for i := range entries {
 		entries[i].Start = entry.StartOnFirstUse
+	}
+}
+
+// startNow has every forward start at once, whatever its entry or --on-first-use asks, because a command is about to
+// use them; it says so when that overrides one of them.
+func startNow(errOut io.Writer, s *session.Session, entries []entry.Entry, onFirstUse bool) {
+	s.HonorStart = false
+	overrides := func(e entry.Entry) bool {
+		return e.Kind == entry.KindForward && (onFirstUse || e.Start == entry.StartOnFirstUse)
+	}
+	if slices.ContainsFunc(entries, overrides) {
+		_, _ = fmt.Fprintln(errOut, "up -- starts every forward now, not on its first use, so that the command finds them up")
 	}
 }
 
@@ -313,15 +361,16 @@ func statuses(s *session.Session, entries []entry.Entry) []forward.Status {
 }
 
 // watchUp says on w when the state of a forward changes, and when one held by another deck passes to this one or to
-// another, until the context ends. It returns why a forward could not be taken over.
-func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, last []forward.Status, f *following, said *saidAddresses) error {
+// another, until the context ends. A forward that could not be taken over is given to failed, and its error ends the
+// watch. An address that changes is said again by said.
+func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, last []forward.Status, f *following, failed func(error) error, said *saidAddresses) error {
 	for {
 		said.again(s, entries)
 		select {
 		case <-ctx.Done():
 			return nil
 		case ev := <-f.events:
-			if err := f.hear(w, ev, entries, s, last); err != nil {
+			if err := f.hear(w, ev, entries, s, last, failed); err != nil {
 				return err
 			}
 		case <-s.Changes():
@@ -334,10 +383,10 @@ func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []ent
 	}
 }
 
-// hear says what an event of a followed forward brought, and returns why one could not be taken over.
-func (f *following) hear(w io.Writer, ev upEvent, entries []entry.Entry, s *session.Session, last []forward.Status) error {
+// hear says what an event of a followed forward brought.
+func (f *following) hear(w io.Writer, ev upEvent, entries []entry.Entry, s *session.Session, last []forward.Status, failed func(error) error) error {
 	if ev.err != nil {
-		return ev.err
+		return failed(ev.err)
 	}
 	// The state is read before the line is printed: whatever reacts to the line may change it at once.
 	if ev.taken {
@@ -348,6 +397,9 @@ func (f *following) hear(w io.Writer, ev upEvent, entries []entry.Entry, s *sess
 	}
 	return nil
 }
+
+// endOnFailure ends the watch on a forward that could not be taken over, as up without a command does.
+func endOnFailure(err error) error { return err }
 
 // saidAddresses are the lines up wrote, so that an address that changes is said again where it was said first.
 type saidAddresses struct {
