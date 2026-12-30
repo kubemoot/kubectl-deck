@@ -19,6 +19,10 @@ k9s:
   frame:
     border:
       fgColor: gray
+    status:
+      addColor: green
+      errorColor: red
+      killColor: gray
     menu:
       fgColor: white
       keyColor: pink
@@ -30,6 +34,9 @@ k9s:
     table:
       bgColor: default
       cursorColor: aqua
+      fgColor: snow
+      header:
+        fgColor: gold
     charts:
       defaultDialColors: [linegreen, redorange]
 `
@@ -46,7 +53,8 @@ func TestParseReadsTheColorsDeckUsesAndIgnoresTheRest(t *testing.T) {
 	}{
 		{&want.Text, "#f8f8f2"}, {&want.Background, "#282a36"}, {&want.Logo, "purple"}, {&want.Label, "orange"},
 		{&want.Hint, "white"}, {&want.HintKey, "pink"}, {&want.Rule, "gray"}, {&want.Tab, "black"}, {&want.TabBackground, "aqua"},
-		{&want.TabActive, "orange"}, {&want.Cursor, "aqua"},
+		{&want.TabActive, "orange"}, {&want.Cursor, "aqua"}, {&want.TableText, "snow"}, {&want.Heading, "gold"},
+		{&want.Added, "green"}, {&want.Error, "red"},
 	} {
 		*f.to, _ = ParseColor(f.name)
 	}

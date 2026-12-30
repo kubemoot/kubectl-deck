@@ -55,6 +55,8 @@ type theme struct {
 	up, down, hidden, disabledTag lipgloss.Style
 	// hint is the words of a key hint; rule, tab and tabOpen are the line under the header.
 	hint, rule, tab, tabOpen lipgloss.Style
+	// row is the text of a row in no particular state; only a skin colors it.
+	row lipgloss.Style
 }
 
 // palette is a color for light terminals and one for dark terminals.

@@ -2,9 +2,13 @@ package tui
 
 import (
 	"context"
+	"image/color"
 	"strconv"
 	"strings"
 	"testing"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kubemoot/kubectl-deck/internal/skin"
 )
@@ -51,6 +55,15 @@ func TestASkinnedScreenMatchesItsGolden(t *testing.T) {
 	}
 }
 
+// words is the screen's text without the filling a skin's background adds.
+func words(m Model) string {
+	lines := strings.Split(strings.TrimRight(viewText(m), "\n "), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " ")
+	}
+	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
+}
+
 func TestASkinChangesNoTextAndNoColorIgnoresIt(t *testing.T) {
 	s := parsed(t, testSkin)
 	plain := skinned(t, Options{Banner: true, Skinning: Skinning{Skin: s}})
@@ -59,7 +72,7 @@ func TestASkinChangesNoTextAndNoColorIgnoresIt(t *testing.T) {
 		t.Fatal("color off draws no skin")
 	}
 	color := skinned(t, Options{Color: true, Banner: true, Skinning: Skinning{Skin: s}})
-	if viewText(color) != viewText(skinned(t, Options{Color: true, Banner: true})) {
+	if words(color) != words(skinned(t, Options{Color: true, Banner: true})) {
 		t.Fatal("a skin changed the words")
 	}
 }
@@ -97,6 +110,122 @@ func TestTheBannerKeepsThePersonsOwnColorOverTheSkin(t *testing.T) {
 	}
 }
 
+const bodyOnly = "k9s:\n  body: {fgColor: \"#102030\", bgColor: \"#e0f0ff\"}\n"
+
+// cellsOf draws the view into a grid of cells, as a terminal would.
+func cellsOf(m Model, w, h int) *lipgloss.Canvas {
+	return lipgloss.NewCanvas(w, h).Compose(lipgloss.NewLayer(m.View().Content))
+}
+
+func sameColor(a color.Color, c skin.Color) bool {
+	if a == nil {
+		return false
+	}
+	r, g, b, _ := a.RGBA()
+	return uint8(r>>8) == c.R && uint8(g>>8) == c.G && uint8(b>>8) == c.B
+}
+
+func assertPainted(t *testing.T, name string, m Model, w, h int, bg skin.Color) {
+	t.Helper()
+	if got := strings.Count(m.View().Content, "\n") + 1; got != h {
+		t.Errorf("%s: %d lines on a screen of %d", name, got, h)
+	}
+	canvas := cellsOf(m, w, h)
+	for y := range h {
+		for x := range w {
+			// The cell behind a wide character has no content and no style of its own.
+			cell := canvas.CellAt(x, y)
+			if cell.Width > 0 && !sameColor(cell.Style.Bg, bg) {
+				t.Fatalf("%s: cell %d,%d %q has background %v", name, x, y, cell.Content, cell.Style.Bg)
+			}
+		}
+	}
+}
+
+func TestEveryCellHasTheSkinsBackground(t *testing.T) {
+	s := parsed(t, bodyOnly)
+	for _, size := range [][2]int{{140, 30}, {90, 24}, {50, 12}} {
+		m := sized(skinned(t, Options{Color: true, Banner: true, Skinning: Skinning{Skin: s}}), size[0], size[1])
+		help, _ := press(m, "?")
+		filter, _ := press(m, "/", "g")
+		for name, screen := range map[string]Model{"menu": m, "help": help, "filter": filter} {
+			assertPainted(t, name+" "+strconv.Itoa(size[0]), screen, size[0], size[1], s.Background)
+		}
+	}
+}
+
+func TestPlainTextTakesTheSkinsBodyColor(t *testing.T) {
+	s := parsed(t, bodyOnly)
+	m := skinned(t, Options{Color: true, Banner: true, Version: "vX.Y.Z", Skinning: Skinning{Skin: s}})
+	lines := strings.Split(viewText(m), "\n")
+	canvas := cellsOf(m, 140, 26)
+	// The version under the banner, the divider and a label of the details pane.
+	for _, word := range []string{"vX.Y.Z", " │ ", "Dashboards and alerts", "ports"} {
+		found := false
+		for y, line := range lines {
+			at := strings.Index(line, word)
+			if at < 0 {
+				continue
+			}
+			found = true
+			if cell := canvas.CellAt(ansi.StringWidth(line[:at])+len(word)-len(strings.TrimLeft(word, " ")), y); !sameColor(cell.Style.Fg, s.Text) {
+				t.Errorf("%s has the color %v", word, cell.Style.Fg)
+			}
+			break
+		}
+		if !found {
+			t.Errorf("%s is not on screen", word)
+		}
+	}
+}
+
+func TestASkinWithABackgroundAndNoTextColorStillReads(t *testing.T) {
+	s := parsed(t, "k9s:\n  body: {bgColor: black}\n")
+	if bodyText(s) != skin.White {
+		t.Fatalf("%+v", bodyText(s))
+	}
+	if got := bodyText(parsed(t, "k9s: {}")); got.Set {
+		t.Fatalf("the terminal keeps its own text color: %+v", got)
+	}
+}
+
+func TestTheTableAndStatusKeysColorTheirElements(t *testing.T) {
+	got := newTheme(Options{Color: true, Skin: parsed(t, `
+k9s:
+  frame:
+    status: {addColor: navy, errorColor: maroon}
+  views:
+    table: {fgColor: olive, header: {fgColor: purple}}
+`)})
+	for name, tc := range map[string]struct {
+		style lipgloss.Style
+		want  string
+	}{"row": {got.row, "olive"}, "group": {got.group, "purple"}, "up": {got.up, "navy"}, "down": {got.down, "maroon"}, "fail": {got.fail, "maroon"}} {
+		c, _ := skin.ParseColor(tc.want)
+		if !sameColor(tc.style.GetForeground(), c) {
+			t.Errorf("%s has %v", name, tc.style.GetForeground())
+		}
+	}
+}
+
+func TestTheSelectedRowTakesTheColorThatReads(t *testing.T) {
+	s := parsed(t, "k9s:\n  body: {fgColor: white, bgColor: black}\n  views:\n    table: {cursorColor: \"#44475a\"}\n")
+	if fg, _ := selectedColors(s); fg != skin.White {
+		t.Fatalf("%+v", fg)
+	}
+}
+
+func TestPaintingPutsTheColorsBackAfterAReset(t *testing.T) {
+	for in, want := range map[string]string{
+		"\x1b[m": "\x1b[mB", "\x1b[0m": "\x1b[0mB", "\x1b[49m": "\x1b[49mB", "\x1b[0;1;31m": "\x1b[0mB\x1b[1;31m", "\x1b[1;7m": "\x1b[1;7m",
+		"\x1b[38;2;0;0;0m": "\x1b[38;2;0;0;0m", "plain": "plain",
+	} {
+		if got := recolor(in, "B"); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestContrastNamesOnlyTheElementsUnderTheLimit(t *testing.T) {
 	if got := Contrast(parsed(t, "k9s:\n  body: {fgColor: white, bgColor: black}\n")); len(got) != 0 {
 		t.Fatalf("a readable skin: %v", got)
@@ -104,16 +233,18 @@ func TestContrastNamesOnlyTheElementsUnderTheLimit(t *testing.T) {
 	got := strings.Join(Contrast(parsed(t, `
 k9s:
   body: {fgColor: "#777777", bgColor: white, logoColor: yellow}
-  views:
-    table: {bgColor: black, cursorColor: navy}
 `)), "; ")
-	for _, want := range []string{"body text 4.4:1", "banner 1.0:1", "selected row 1.3:1"} {
+	for _, want := range []string{"body text 4.4:1", "banner 1.0:1"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lacks %q in %q", want, got)
 		}
 	}
 	if strings.Contains(got, "header labels") {
 		t.Errorf("deck's labels read on white: %q", got)
+	}
+	row := Contrast(parsed(t, "k9s:\n  body: {fgColor: \"#777777\", bgColor: \"#888888\"}\n  views:\n    table: {cursorColor: \"#808080\"}\n"))
+	if !strings.Contains(strings.Join(row, "; "), "selected row 1.1:1") {
+		t.Errorf("no color of the skin reads on the cursor: %v", row)
 	}
 	// The terminal's own background is unknown, so nothing on it is judged.
 	if got := Contrast(parsed(t, "k9s:\n  body: {fgColor: black}\n  info: {fgColor: black}\n")); len(got) != 0 {
@@ -123,7 +254,7 @@ k9s:
 		t.Errorf("deck's own theme: %v", got)
 	}
 	mid := Contrast(parsed(t, "k9s:\n  body: {bgColor: \"#808080\"}\n"))
-	if !strings.Contains(strings.Join(mid, " "), "deck's state colors") {
+	if !strings.Contains(strings.Join(mid, " "), "deck's other colors") {
 		t.Errorf("deck's own colors on the skin's background: %v", mid)
 	}
 }
