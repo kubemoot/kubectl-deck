@@ -77,20 +77,7 @@ func printSkin(w io.Writer, c skin.Choice) error {
 
 // rawNames are the cluster and the context the kubeconfig would give, read from the file with no request, for a
 // command that reports the settings and pins nothing.
-func (a *app) rawNames() (clusterName, context string) {
-	raw, err := a.flags.ToRawKubeConfigLoader().RawConfig()
-	if err != nil {
-		return "", ""
-	}
-	context = raw.CurrentContext
-	if a.flags.Context != nil && *a.flags.Context != "" {
-		context = *a.flags.Context
-	}
-	if c := raw.Contexts[context]; c != nil {
-		clusterName = c.Cluster
-	}
-	return clusterName, context
-}
+func (a *app) rawNames() (clusterName, context string) { return a.flags.Names() }
 
 // skinSetting is the settings file's skin, or "" when the file cannot be read (the command says that itself).
 func skinSetting(f *config.File) string {
