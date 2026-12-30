@@ -9,6 +9,22 @@ staged.
 | medium | real local sockets and real processes: loopback listeners, a second process holding an OS file lock | `make test-medium` (`go test -tags medium -run Medium ./...`) | Staging, on six platforms |
 | long | a real Kubernetes API in a throwaway kind cluster | `make test-long` (`scripts/e2e-kind.sh`) | Staging, on amd64 and arm64 Linux |
 
+## Browsers
+
+The settings page is tested in two engines, both in Staging and both with the same tests: every category and the
+new-item forms under axe-core in the light and dark themes, the forms, and the page used by keyboard alone.
+
+| Engine | Runs on | Command |
+|--------|---------|---------|
+| Chrome, stable | Linux | `make test-browser` (`DECK_CHROME` names another Chrome binary) |
+| WebKit, the engine of Safari, through Playwright | macOS | `make test-browser-webkit` (needs Node) |
+
+WebKit is driven by `internal/settings/testdata/webkit/bridge.mjs`; its `package-lock.json` pins Playwright, and with it
+the WebKit build. On macOS the keyboard walks press Option+Tab, which in Safari reaches links as well as fields.
+Playwright's WebKit is Safari's engine and not Safari itself.
+
+Without `DECK_BROWSER_TEST=1`, a browser that does not start skips the tests; with it, they fail.
+
 ## Rules
 
 - A new feature, function, method or type ships with unit tests for expected and unexpected input.
