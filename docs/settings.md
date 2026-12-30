@@ -232,6 +232,7 @@ two forwards you start together need names that differ in more than punctuation 
 | `host` | forward | `localhost` opens the forward on plain `localhost`, for an application that pins its origin to `http://localhost:<port>`; omit it (or `entry`) to open on `<name>.localhost`, a host of its own, so dashboards keep their own cookies. The settings page offers it as "Opens on" |
 | `via` | forward | `proxy` serves the page through the Kubernetes API server's proxy (`get` on `services/proxy` or `pods/proxy`), for clusters that refuse a port-forward; `forward` always uses a port-forward and never falls back; omit it to port-forward and use the proxy only when the cluster refuses the forward. HTTP and HTTPS ports only. The settings page offers it as "Reaches the page through" |
 | `start` | forward | when the port-forward starts: `now` (the default) at once, `on-first-use` on the first connection to the local port. It applies to `up` and to a run with `--no-browser`, where deck holds a forward nobody has opened yet; opening with a browser is a first use. The settings page offers it as "The port-forward starts" |
+| `login` | forward | how the credential reaches the application: `clipboard` (the default) copies it for you to paste; `header` has deck add it to each request as an `Authorization` header through a local proxy, and copy nothing. The settings page offers it as "The login reaches it by". See [Logging in without the clipboard](usage.md#logging-in-without-the-clipboard) |
 | `url` | url | an `http` or `https` address |
 | `command` | command | the program and its arguments as an array, run with no shell and no variable expansion |
 | `user` | all | the user name to show with the credential hint |
@@ -281,6 +282,7 @@ An override changes a discovered entry, matched by the name it was discovered un
 | `namespace`, `target`, `remotePort`, `localPort`, `path` | the forward's fields, as for an entry |
 | `host` | `localhost` or `entry`: as for an entry, and `entry` turns off a `localhost` the catalog or an annotation chose. Omit it to keep what they chose |
 | `via` | `forward` or `proxy`: as for an entry, and `forward` turns off a `proxy` the catalog or an annotation chose. Omit it to keep what they chose |
+| `login` | `clipboard` or `header`: as for an entry. Omit it to keep what the entry has |
 | `url`, `command` | the link's address, or the program of a command entry |
 | `credential` | the credential to use instead of the annotation's; the file is trusted, so this can name any source (see [Security](security.md#the-settings-file-is-trusted)). An annotation's own credential stays in its object's namespace when the override changes the namespace or target |
 

@@ -115,7 +115,7 @@ The terminal is a display hint taken from environment variables (a tmux pane, a 
 A record whose deck is gone, and a forward that is held but does not answer, are never listed as up. A held forward that is `lost` or `reconnecting` is named on standard error with its reason (`grafana is lost: ... (pid 4312)`). In the menu and in `list`, such a forward of another terminal reads `lost`, `reconnecting` or `waiting for first use` in STATE. The count of stale records goes to standard error, as does `no forward is up` when the list is empty (the JSON is then `[]`).
 
 The JSON rows of the menu hold only cleaned text: `name`, `group`, `description`, `kind`, `where`, `credential`, `status`,
-`reason`, `disabled`, `refused`, `source`, `context`, `showIn`, `hidden`, `key`, `target`, `remotePort`, `localPort`, `opens`, `login`, `openable`, `editable`, and with `-o wide` or `-o json` `routes`. A credential is shown as where it is read, never its value. `opens` is the address deck opens for a forward, `<name>.localhost:<port><path>` (`localhost:<port><path>` for an entry set to open on plain `localhost`; see [what opening does](usage.md#what-opening-does)).
+`reason`, `disabled`, `refused`, `source`, `context`, `showIn`, `hidden`, `key`, `target`, `remotePort`, `localPort`, `opens`, `login`, `loginMode` (`clipboard` or `header`, only for a forward with a credential), `openable`, `editable`, and with `-o wide` or `-o json` `routes`. A credential is shown as where it is read, never its value. `opens` is the address deck opens for a forward, `<name>.localhost:<port><path>` (`localhost:<port><path>` for an entry set to open on plain `localhost`; see [what opening does](usage.md#what-opening-does)).
 
 ## `kubectl deck open <name>`
 
@@ -147,7 +147,13 @@ kubectl deck open --favorite
 kubectl deck open --favorite --page lab
 kubectl deck open svc/myservice -n foo
 kubectl deck open -n bar foo
+kubectl deck open grafana --login header
 ```
+
+`--login header` sends the entry's credential as an `Authorization` header through a local proxy instead of copying it,
+and `--login clipboard` copies it; either overrides the entry's `login` for this open. Anything else is an error. See
+[Logging in without the clipboard](usage.md#logging-in-without-the-clipboard), which also lists when deck copies
+instead.
 
 For a Service, an entry or `svc/<name>`, `open` first looks for its [public routes](discovery.md#public-routes-to-a-service) (an HTTPRoute, an Ingress, a LoadBalancer address, an Istio VirtualService) and checks that each answers as a web page, under the default `settings.checkLinks` as with `"all"`: the routes come from the cluster you are talking to. The first route that answered opens in place of the port-forward, and deck says which one on standard error; no forward is started, so the command returns once the browser has the address. `--forward` opens the port-forward instead; on a link entry it is an error, because a link has no Service to forward to, and nothing opens. An entry with `via: proxy`, or `--via proxy`, keeps the service proxy and looks at no route. When routes exist and none answers, deck prints each with why (a Service with no ready pods, a route its Gateway did not accept, a certificate problem) and opens the forward. `--port` and `--path` name a port and a path of the forward, so with either deck looks at no route. With `settings.checkLinks` set to `"off"` it looks at none.
 

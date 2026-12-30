@@ -91,7 +91,8 @@ token in its path or query is stored in your settings file and shown in notes, s
   `token:<serviceaccount>` or `none`, always in the annotated object's own namespace. There is no syntax for another
   namespace, a command or an environment variable.
 - **Credentials are handled in memory only.** A credential is a value that cannot be printed by accident: it prints
-  as `[redacted]` through every formatting, JSON and logging path. It is revealed in exactly one place, to copy it.
+  as `[redacted]` through every formatting, JSON and logging path. It is revealed only to copy it, or, for a
+  [header login](#the-header-login-listener), to set the header.
   It is never logged, never in an error, a status line or a panic, never written to a file, and never put in the
   environment. deck has no logging.
 - **Clipboard hygiene.** deck clears the clipboard after the configured time, but only if the clipboard still holds
@@ -160,7 +161,7 @@ The protections, each with a test:
 | The JSON editor replaces the whole file | its Save checks the text with the same code as `settings validate`, sends a command or credential change through the same terminal answer as a form, and refuses when the file no longer has the fingerprint the page was drawn from (checked under the folder's lock, so a change made after the page is never overwritten); a file that cannot be read is shown as text and replaced only the same way |
 | Secrets on the page | the page shows only where a credential is read from; no value is read, logged or sent |
 | The one-time address on a command line | the browser is given a launcher file (`settings-*.html`, mode 0600, in `$XDG_RUNTIME_DIR/kubectl-deck`, or a private per-user temp folder where there is none), which holds a meta refresh and a link to the address; only `file://<path>` is an argument of the opener. The file is deleted when the address is redeemed, when it cannot be opened, and when the server stops. On WSL a Windows browser cannot read the Linux runtime folder, so the file goes in `kubectl-deck` under the Windows user's `%LOCALAPPDATA%` (reached through `/mnt/c`, whose Windows ACL admits only that user, SYSTEM and the administrators) and is opened through its Windows path with PowerShell; when that folder cannot be found (the Windows folder must already exist; deck makes only its own `kubectl-deck` folder in it, never a Linux folder under `/mnt/c`), deck prints the address in the terminal and starts no browser. A launcher file left behind, for example after a crash, is harmless: its address works once, and only until the server stops |
-| A save that sends an existing credential somewhere new | a change of `url`, `target`, `namespace` or `path` on an entry or override that has a credential, a change of a credential's source, namespace, name or key, and adding a credential to an entry, are held as pending like commands; the terminal's question shows the old and the new value |
+| A save that sends an existing credential somewhere new | a change of `url`, `target`, `namespace` or `path` on an entry or override that has a credential, a change of a credential's source, namespace, name or key, adding a credential to an entry, and turning a header login on for one, are held as pending like commands; the terminal's question shows the old and the new value |
 | The link check set to `all` | changing `checkLinks` to `all` is saved from the page without a question in the terminal. It sends a body-less HEAD to links a cluster annotation or the catalog named, never a credential, never a redirect followed, never a literal link-local or metadata address; it can make no change anywhere and reveals only that this machine can reach a host. A command or a credential move can run code or send a secret, which is why those wait for your answer; this setting does neither, and it is a setting you can turn off the same way |
 | A change allowed after the file moved | each pending change records the settings file's fingerprint, and allowing it refuses with "the settings changed since; review it again" when the file is different, checked under the file lock |
 | A save that drops fields | a browser save lays the posted fields over the existing entry, so context, order and every field the form does not post stay, and a credential cannot move to another cluster by omission |
@@ -212,6 +213,33 @@ When the cluster refuses a port-forward, or you ask for `--via proxy`, deck open
 - **Access it needs.** `get` on `services/proxy` or `pods/proxy`, and `create` on `selfsubjectaccessreviews` to decide the fallback. Both are checked by the cluster, not by deck. A `POST` through the proxy needs `create` on the same subresource.
 
 The proxy stops when the deck that started it stops, and closes its listeners and open connections then.
+
+## The header login listener
+
+An entry with `"login": "header"`, or `open --login header`, has deck send its credential itself. deck opens one more
+listener in front of the entry's port-forward, on `127.0.0.1` and `::1` only, on a port of its own, and adds an
+`Authorization` header to each request it passes on. The credential is the one the clipboard would have held, read with
+the same access and under the same rules; it stays in memory, is never written to disk, a log, a message or the page,
+and is not put on the clipboard. A change of an entry to `header` on the settings page waits for your answer in the
+terminal, as every change that sends a credential somewhere new does.
+
+| Threat | Protection |
+|--------|------------|
+| Another user or program on this machine uses the listener to reach the dashboard as you | every request needs a session cookie. deck opens the browser at `http://<name>.localhost:<port>/.deck/session?t=<random 256 bits>`, which works once and sets a random `HttpOnly`, `SameSite=Strict`, host-only cookie. Without it the answer is 403, "open this entry through kubectl deck" |
+| Another user reads the one-time address in the process list | the browser is given a launcher file (mode 0600, in the private runtime folder; on WSL in the Windows user's `%LOCALAPPDATA%`), never the address; the file is removed when the address is used or the forward stops. With no browser, or when none starts, the address is printed in your terminal |
+| DNS rebinding, or a request for another forward's name | the listener answers only to `<name>.localhost:<port>`; `localhost`, `127.0.0.1` and every other name are refused |
+| The header is sent somewhere else | the listener dials only the forward on `127.0.0.1`, takes no proxy from the environment, and follows no redirect: the browser gets the redirect, and a browser sent to another host gets no header from deck. It sends nothing unless the forward reports that it is up |
+| The browser's own header, or deck's cookie, reaches the application | the `Authorization` and `Proxy-Authorization` headers from the browser are replaced or dropped, and deck's session cookies are stripped from every request |
+| The session outlives the forward | the listener, its sessions and its unused addresses end when the forward stops or deck exits |
+
+The listener refuses the cases where it cannot keep these promises, and the credential is copied instead: a forward
+another terminal runs (deck cannot tell when its port is given up), plain `localhost` (every forward on it shares
+cookies), the service proxy (the API server removes the header), and a forward that still waits for its first use, which
+deck does not make itself. When the application serves TLS, the listener
+speaks TLS to the forward without verifying the certificate: a pod's certificate cannot name a loopback address, and the
+connection to the pod is the tunnel through the API server, which is verified.
+
+The architecture rule `injected-login-stays-with-its-entry` holds that line.
 
 ## The link check
 
@@ -320,6 +348,8 @@ These are not fixed by deck. You can reduce them.
 | Clipboard history keeps the credential | any clipboard manager you install | exclude your browser and terminal from it, or turn it off |
 | Any local program running as you can read the clipboard | all | the same as above; deck cannot stop a program you run |
 | Another local user can connect to a forwarded port | multi-user machines | deck binds loopback, which every local user can reach. On a shared machine, do not forward a dashboard that you would not leave open |
+| With a header login, another server on `<name>.localhost` receives the session cookie | a browser keeps cookies by host and not by port | the cookie is sent to any port of that one name. Another user who runs a server and gets you to open `http://<name>.localhost:<their port>` could use it while the forward is up. Open only addresses deck gave you, and stop forwards you do not use |
+| With a header login, another program takes the forward's port in the instant it is given up | multi-user machines | deck sends only while the forward reports it is up; a forward that has just lost its port has a short moment before it says so |
 | The dashboard itself is plain HTTP on loopback | all | the traffic does not leave your machine; use the dashboard's own login |
 | A password in the process list | `command` credentials | deck passes no credential as an argument; your own command may |
 | The first moment of a pasted credential in your browser | all | the browser holds it as any password field does |

@@ -109,7 +109,7 @@ Three layers, each later one winning over the ones before. All are optional.
 
 See [docs/annotations.md](docs/annotations.md) and [docs/settings.md](docs/settings.md).
 
-When you choose an entry, deck starts the port-forward, copies its login to the clipboard, and opens your browser. It
+When you choose an entry, deck starts the port-forward, copies its login to the clipboard (or, if you ask, [sends it for you](docs/usage.md#logging-in-without-the-clipboard)), and opens your browser. It
 keeps the forward up when a pod is replaced, reconnects it after sleep or a network change, and it stops when you do. When the cluster refuses port-forwards but allows `get` on `services/proxy`, deck serves the page through the API server proxy instead and says so (see [docs/usage.md](docs/usage.md#when-the-cluster-refuses-a-port-forward)). When the Service also has a public way in (an
 HTTPRoute, an Ingress, a LoadBalancer address or an Istio VirtualService, annotated or not) that answered the check as a web
 page, deck opens that in place of the forward. A route found on the cluster you are talking to is checked by default (`"checkLinks": "off"` checks none); `p` in the menu and `--forward` on `open` force the forward. The detail pane and
