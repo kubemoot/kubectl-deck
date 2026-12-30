@@ -39,6 +39,8 @@ type forwardJSON struct {
 	Terminal   string `json:"terminal"`
 	Started    string `json:"started"`
 	State      string `json:"state"`
+	// Address is given when the forward answers on another address than it was first said to.
+	Address string `json:"address"`
 }
 
 // listFlags are the flags of list that mean something else than the forwards.

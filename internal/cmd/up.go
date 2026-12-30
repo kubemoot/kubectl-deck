@@ -37,6 +37,8 @@ type upLine struct {
 	Address string `json:"address,omitempty"`
 	State   string `json:"state"`
 	Error   string `json:"error,omitempty"`
+	// Changed marks a line written again because the address is no longer the one said before.
+	Changed bool `json:"changed,omitempty"`
 }
 
 // errUpFailed ends an up whose forwards did not all start; the lines already said which.
@@ -138,7 +140,8 @@ func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON, onFirstUse
 		return failed
 	}
 	following := followHeld(ctx, s, entries, lines)
-	lost := watchUp(ctx, cmd.ErrOrStderr(), s, entries, last, following)
+	said := &saidAddresses{out: cmd.OutOrStdout(), asJSON: asJSON, lines: lines}
+	lost := watchUp(ctx, cmd.ErrOrStderr(), s, entries, last, following, said)
 	following.stop() // a take over that is under way ends before the forwards are stopped
 	if lost != nil {
 		failed = lost
@@ -291,6 +294,9 @@ func writeUpLine(w io.Writer, l upLine, asJSON bool) error {
 		return err
 	}
 	state := l.State
+	if l.Changed {
+		state += ", address changed"
+	}
 	if l.Error != "" {
 		state += ": " + sanitize.Line(l.Error)
 	}
@@ -308,20 +314,16 @@ func statuses(s *session.Session, entries []entry.Entry) []forward.Status {
 
 // watchUp says on w when the state of a forward changes, and when one held by another deck passes to this one or to
 // another, until the context ends. It returns why a forward could not be taken over.
-func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, last []forward.Status, f *following) error {
+func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, last []forward.Status, f *following, said *saidAddresses) error {
 	for {
+		said.again(s, entries)
 		select {
 		case <-ctx.Done():
 			return nil
 		case ev := <-f.events:
-			if ev.err != nil {
-				return ev.err
+			if err := f.hear(w, ev, entries, s, last); err != nil {
+				return err
 			}
-			// The state is read before the line is printed: whatever reacts to the line may change it at once.
-			if ev.taken {
-				f.takenOver(ev.group, entries, s, last)
-			}
-			_, _ = fmt.Fprintf(w, "%s: %s\n", sanitize.Line(entries[ev.group[0]].Name), sanitize.Line(ev.words))
 		case <-s.Changes():
 			// The last forward was stopped elsewhere and none is watched: there is nothing left to stay up for.
 			if sayStopped(w, s, entries, last) && s.RunningForwards() == 0 && len(f.held) == 0 {
@@ -329,6 +331,47 @@ func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []ent
 			}
 		}
 		sayChanges(w, s, entries, last, f.held)
+	}
+}
+
+// hear says what an event of a followed forward brought, and returns why one could not be taken over.
+func (f *following) hear(w io.Writer, ev upEvent, entries []entry.Entry, s *session.Session, last []forward.Status) error {
+	if ev.err != nil {
+		return ev.err
+	}
+	// The state is read before the line is printed: whatever reacts to the line may change it at once.
+	if ev.taken {
+		f.takenOver(ev.group, entries, s, last)
+	}
+	if ev.words != "" {
+		_, _ = fmt.Fprintf(w, "%s: %s\n", sanitize.Line(entries[ev.group[0]].Name), sanitize.Line(ev.words))
+	}
+	return nil
+}
+
+// saidAddresses are the lines up wrote, so that an address that changes is said again where it was said first.
+type saidAddresses struct {
+	out    io.Writer
+	asJSON bool
+	lines  []upLine
+}
+
+// again writes the line of each entry whose forward answers on another address than the one said last.
+func (a *saidAddresses) again(s *session.Session, entries []entry.Entry) {
+	if a == nil {
+		return
+	}
+	for i, e := range entries {
+		now := s.Address(e)
+		if now == "" || a.lines[i].Address == "" || now == a.lines[i].Address {
+			continue
+		}
+		a.lines[i].Address, a.lines[i].Changed = now, true
+		if s.Status(e).State != "" {
+			a.lines[i].State = upUp // taken over: this deck holds it now
+		}
+		// A reader that went away is not a reason to stop holding the forwards.
+		_ = writeUpLine(a.out, a.lines[i], a.asJSON)
 	}
 }
 

@@ -110,10 +110,12 @@ type statusForward struct {
 	Reason    string `json:"reason,omitempty"`
 	LocalPort int    `json:"localPort"`
 	PID       int    `json:"pid"`
+	// Address is given when the forward answers on another address than it was first said to.
+	Address string `json:"address,omitempty"`
 }
 
 // heldForward is the forward of the target's entry, from the record of the deck that holds it, when it is waiting for its
-// first use, reconnecting or lost.
+// first use, reconnecting or lost, or has changed its address.
 func heldForward(s *session.Session, t statusTarget) *statusForward {
 	if t.entry == nil {
 		return nil
@@ -122,16 +124,23 @@ func heldForward(s *session.Session, t statusTarget) *statusForward {
 	switch {
 	case !ok:
 		return nil
-	case info.State != lock.StateWaiting && info.State != lock.StateLost && info.State != lock.StateReconnecting:
+	case !info.Changed && info.State != lock.StateWaiting && info.State != lock.StateLost && info.State != lock.StateReconnecting:
 		return nil
 	}
-	return &statusForward{State: info.State, Reason: info.Reason, LocalPort: info.LocalPort, PID: info.PID}
+	out := &statusForward{State: info.State, Reason: info.Reason, LocalPort: info.LocalPort, PID: info.PID}
+	if info.Changed {
+		out.Address = info.Address
+	}
+	return out
 }
 
 func (f statusForward) line() string {
 	text := fmt.Sprintf("forward: %s on local port %d (pid %d)", f.State, f.LocalPort, f.PID)
 	if f.Reason != "" {
 		text += ": " + f.Reason
+	}
+	if f.Address != "" {
+		text += "; its address is now " + f.Address
 	}
 	return text
 }

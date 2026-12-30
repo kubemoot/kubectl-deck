@@ -85,6 +85,10 @@ type Info struct {
 	// State and Reason are the forward's state as its deck last saw it, and why, so another deck can show them.
 	State  string `json:"state,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Address is the scheme, host and port the forward answers on now, never a path; Changed is true once it differs
+	// from the one the forward was first said to have.
+	Address string `json:"address,omitempty"`
+	Changed bool   `json:"changed,omitempty"`
 }
 
 // The states of a record that change how another deck looks at the forward: the port of one that waits for its first use
@@ -315,7 +319,7 @@ var (
 
 // cleaned removes control characters from the text fields and cuts each to maxFieldRunes.
 func cleaned(in Info) Info {
-	for _, f := range []*string{&in.RemotePort, &in.Namespace, &in.Target, &in.Entry, &in.Base, &in.Former, &in.Context, &in.Terminal, &in.Via, &in.As, &in.Pod, &in.State, &in.Reason} {
+	for _, f := range []*string{&in.RemotePort, &in.Namespace, &in.Target, &in.Entry, &in.Base, &in.Former, &in.Context, &in.Terminal, &in.Via, &in.As, &in.Pod, &in.State, &in.Reason, &in.Address} {
 		*f = capRunes(sanitize.Line(*f))
 	}
 	return in

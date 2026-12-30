@@ -88,6 +88,9 @@ func (f Forwards) Notes() []string {
 		if r.State == lock.Starting && r.Reason != "" && (r.Info.State == lock.StateLost || r.Info.State == lock.StateReconnecting) {
 			out = append(out, fmt.Sprintf("%s is %s: %s (pid %d)", r.Entry, r.Info.State, r.Reason, r.PID))
 		}
+		if r.State == lock.Up && r.Changed {
+			out = append(out, fmt.Sprintf("%s: its address is now %s (pid %d)", r.Entry, r.Address, r.PID))
+		}
 	}
 	return out
 }

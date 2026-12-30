@@ -12,6 +12,8 @@ type podRecord struct {
 	mu   sync.Mutex
 	held *lock.Held
 	info lock.Info
+	// origin is the scheme, host and port of the forward in a state.
+	origin func(forward.Status) string
 }
 
 // follow writes the pod the forward is connected to and its state when they differ from the ones written last.
@@ -28,6 +30,11 @@ func (r *podRecord) follow(st forward.Status) {
 	next.State, next.Reason = string(st.State), st.Reason
 	if st.Via != "" {
 		next.Via = st.Via
+	}
+	if st.State == forward.Up && st.LocalPort > 0 && r.origin != nil {
+		if now := r.origin(st); now != next.Address {
+			next.Address, next.Changed = now, true
+		}
 	}
 	if next == r.info {
 		return

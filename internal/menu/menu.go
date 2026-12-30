@@ -113,11 +113,20 @@ func NewRow(e entry.Entry, st forward.Status) Row {
 	r.Pod = sanitize.Line(st.Pod)
 	r.Via = sanitize.Line(firstOf(st.Via, e.Via))
 	r.Address = sanitize.Line(addressOf(e, st.LocalPort, st.Via))
+	if schemeChanged(e, st) {
+		r.Opens = r.Address // the scheme differs from the one first said, so the whole address is shown
+	}
 	if st.State != "" {
 		r.Status = sanitize.Line(string(st.State))
 		r.Reason = sanitize.Line(st.Reason)
 	}
 	return r
+}
+
+// schemeChanged says a forward fell back to the service proxy from a port-forward that would have had another scheme.
+func schemeChanged(e entry.Entry, st forward.Status) bool {
+	return st.LocalPort > 0 && st.Via == entry.ViaProxy && e.Via != entry.ViaProxy &&
+		entry.SchemeVia("", e.RemotePort) != entry.SchemeVia(st.Via, e.RemotePort)
 }
 
 // HasTags says whether the row has every tag of want.

@@ -108,6 +108,7 @@ The columns are ENTRY, TARGET (`namespace/target`, the target as you wrote it, s
 | `terminal` | what the deck recorded about its terminal |
 | `started` | when it came up, as UTC in RFC 3339 |
 | `state` | `up`, or `waiting for first use` |
+| `address` | the address the forward answers on now, when it changed since the forward started; else empty |
 
 The terminal is a display hint taken from environment variables (a tmux pane, a screen or Windows Terminal session) or the terminal device, not a security boundary, and the records are files any process running as you can write: deck validates them and ignores one that is not a small regular file with a usable port. To stop one, `s` in the text UI or [`kubectl deck stop`](#kubectl-deck-stop-entry--kindname), for this terminal or another.
 
@@ -344,6 +345,10 @@ with `-o json` one object with `name`, `address`, `state` and `error`), then a l
 States are `up`, `waiting for first use`, `up (held by another deck)`, `link` (printed only), `skipped` (a command entry
 is never run) and `failed`. Its own forwards write lock records, so `list --forwards` and `stop` see them. Notes and later state changes go
 to standard error.
+
+When the address of a forward changes while `up` runs (a fallback to the service proxy turns `https` into `http`, or the
+forward is taken over on another port), `up` writes the entry's line again on standard output, with `, address changed`
+after the state (in JSON, `"changed":true`). `status`, `list --forwards` and the menu give the new address too.
 
 With `--on-first-use`, or for an entry whose [`start`](settings.md#entries) is `on-first-use`, `up` binds the local port
 at once and reports `waiting for first use`. The first connection to the port starts the port-forward and is carried once
