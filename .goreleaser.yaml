@@ -19,11 +19,15 @@ builds:
     goarch:
       - amd64
       - arm64
+    # Reproducible: no build paths in the binary, and every time comes from the commit, never the clock.
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
     ldflags:
       - -s -w
       - -X github.com/kubemoot/kubectl-deck/internal/version.Version={{ .Version }}
       - -X github.com/kubemoot/kubectl-deck/internal/version.Commit={{ .ShortCommit }}
-      - -X github.com/kubemoot/kubectl-deck/internal/version.Date={{ .Date }}
+      - -X github.com/kubemoot/kubectl-deck/internal/version.Date={{ .CommitDate }}
       - -X github.com/kubemoot/kubectl-deck/internal/version.Repository=https://github.com/{{ .Env.GITHUB_REPOSITORY }}
 
 # One archive per OS and architecture, holding the plugin binary and the LICENSE that krew
