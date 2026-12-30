@@ -44,3 +44,13 @@ the workflows depend on (`.github/scripts/test-*.sh`, `scripts/*.test.sh`) run i
 
 `make architecture` lints the ADL, checks that every rule has a function and a violation fixture, runs the
 functions, and proves each fires on its fixtures. See [architecture/README.md](architecture/README.md).
+
+## Static analysis and fuzzing
+
+| Check | Runs |
+|-------|------|
+| `golangci-lint`, `govulncheck`, the race detector, the architecture rules | every pull request and push |
+| CodeQL on the workflows (`actions`) | every pull request |
+| CodeQL on Go and the workflows | Staging |
+| SonarQube | every push to `main` |
+| Fuzzing each `FuzzXxx` target briefly | Staging |

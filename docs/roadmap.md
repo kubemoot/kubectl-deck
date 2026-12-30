@@ -28,4 +28,4 @@ What may come next, with no dates. An item moves when someone needs it.
 - A component that runs in the cluster.
 - UDP. It needs a relay Pod in the cluster, and deck runs nothing in the cluster.
 - Forward to any in-cluster host. It needs a relay Pod in the cluster, and deck runs nothing in the cluster.
-- General cluster browsing. deck forwards to a Service, workload or Pod you name with `kubectl deck open` and opens its web page; listing and inspecting cluster resources stays with k9s, Headlamp and kubectl, and deck stays a launcher for web dashboards.
+- General cluster browsing. deck forwards to a Service, workload or Pod you name with `kubectl deck open` and opens its web page; listing and inspecting cluster resources stays with k9s, Headlamp and kubectl, and deck stays a launcher for web UIs and tools.

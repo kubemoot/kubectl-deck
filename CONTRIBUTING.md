@@ -63,8 +63,10 @@ Run `make verify` before every push. See [TESTING.md](TESTING.md) for the tiers.
 
 - Go follows [Effective Go](https://go.dev/doc/effective_go) and
   [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments). `gofmt` and `goimports` set the format, and
-  `golangci-lint` with [.golangci.yml](.golangci.yml) enforces the rest; a finding fails CI.
-- Shell scripts follow what [ShellCheck](https://www.shellcheck.net/) reports.
+  `golangci-lint` with [.golangci.yml](.golangci.yml) enforces the rest; a finding fails CI. CI does not lint files
+  behind the `medium` build tag.
+- Shell scripts follow what [ShellCheck](https://www.shellcheck.net/) reports. CI runs it on the scripts under
+  `architecture/` only.
 - The settings page's JavaScript, HTML and CSS have no linter. The browser tests check the page's behavior and
   accessibility.
 
