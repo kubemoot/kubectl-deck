@@ -12,6 +12,7 @@ What may come next, with no dates. An item moves when someone needs it.
 
 ## Next
 
+Nothing is scheduled next. An item from Later moves up when someone needs it.
 
 ## Later
 
