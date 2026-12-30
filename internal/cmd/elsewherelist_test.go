@@ -10,7 +10,12 @@ import (
 func TestListAndMenuMarkAnIdleForwardAnotherTerminalHolds(t *testing.T) {
 	entries := []entry.Entry{{Name: "held"}, {Name: "mine"}, {Name: "idle"}}
 	rows := []menu.Row{{Name: "held", Kind: entry.KindForward}, {Name: "mine", Kind: entry.KindForward, Status: "up"}, {Name: "idle", Kind: entry.KindForward}}
-	overlayElsewhere(rows, entries, func(e entry.Entry) bool { return e.Name != "idle" })
+	overlayElsewhere(rows, entries, func(e entry.Entry) string {
+		if e.Name == "idle" {
+			return ""
+		}
+		return "up"
+	})
 	if rows[0].Status != menu.StatusElsewhere || rows[1].Status != "up" || rows[2].Status != "" {
 		t.Fatalf("%+v", rows)
 	}

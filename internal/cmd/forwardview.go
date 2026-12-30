@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 	"github.com/kubemoot/kubectl-deck/internal/tui"
@@ -21,7 +23,7 @@ const (
 type forwardView struct {
 	ID                                                string
 	Entry, Context, Namespace, Target, Remote, Holder string
-	Terminal, Pod                                     string
+	Terminal, Pod, State                              string
 	Port, PID                                         int
 	Started                                           time.Time
 	Stoppable                                         bool
@@ -39,8 +41,17 @@ func newForwardView(f session.LiveForward) forwardView {
 	return forwardView{
 		ID: f.Stem, Entry: sanitize.Line(f.Entry), Context: sanitize.Line(f.Context), Namespace: sanitize.Line(f.Namespace),
 		Target: sanitize.Line(target), Pod: sanitize.Line(f.Pod), Remote: sanitize.Line(f.RemotePort), Holder: holder, Terminal: sanitize.Line(f.Terminal),
-		Port: f.LocalPort, PID: f.PID, Started: f.Started, Stoppable: f.Stoppable,
+		State: forwardState(f.Info.State),
+		Port:  f.LocalPort, PID: f.PID, Started: f.Started, Stoppable: f.Stoppable,
 	}
+}
+
+// forwardState is the state of a live forward: up, or waiting for its first use.
+func forwardState(recorded string) string {
+	if recorded == lock.StateWaiting {
+		return recorded
+	}
+	return string(forward.Up)
 }
 
 // name is the entry's name, or the target of a forward whose record has no name.
@@ -81,7 +92,7 @@ func (v forwardView) line() tui.ForwardLine {
 func (v forwardView) json() forwardJSON {
 	return forwardJSON{
 		Entry: v.Entry, Context: v.Context, Namespace: v.Namespace, Target: v.Target, Pod: v.Pod, RemotePort: v.Remote, LocalPort: v.Port,
-		Holder: v.Holder, PID: v.PID, Terminal: v.Terminal, Started: v.Started.UTC().Format(time.RFC3339),
+		Holder: v.Holder, PID: v.PID, Terminal: v.Terminal, Started: v.Started.UTC().Format(time.RFC3339), State: v.State,
 	}
 }
 
@@ -90,5 +101,5 @@ func (v forwardView) cells(wide bool) []string {
 	if !wide {
 		return cells
 	}
-	return append(cells, cell(v.Context), cell(v.Remote), strconv.Itoa(v.PID), cell(v.Terminal))
+	return append(cells, cell(v.Context), cell(v.Remote), strconv.Itoa(v.PID), cell(v.Terminal), v.State)
 }

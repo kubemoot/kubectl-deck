@@ -3,6 +3,7 @@ package session
 import (
 	"sync"
 
+	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 )
 
@@ -13,18 +14,23 @@ type podRecord struct {
 	info lock.Info
 }
 
-// follow writes the pod the forward is connected to when it differs from the one written last.
-func (r *podRecord) follow(pod string) {
+// follow writes the pod the forward is connected to and its state when they differ from the ones written last.
+func (r *podRecord) follow(st forward.Status) {
 	if r == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if pod == "" || pod == r.info.Pod {
+	next := r.info
+	if st.Pod != "" {
+		next.Pod = st.Pod
+	}
+	next.State, next.Reason = string(st.State), st.Reason
+	if next == r.info {
 		return
 	}
-	r.info.Pod = pod
-	// A record that cannot be rewritten keeps the pod it had: the forward is not affected.
+	r.info = next
+	// A record that cannot be rewritten keeps what it had: the forward is not affected.
 	_ = r.held.Update(r.info)
 }
 

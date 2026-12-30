@@ -75,7 +75,7 @@ func (s *Session) heldHere(ctx context.Context, e entry.Entry) (*started, error)
 // restart starts a forward for the entry on the port, pinned to the pod, and puts it in place of the one that ended. The
 // lock the old forward held stays held.
 func (s *Session) restart(ctx context.Context, c Connection, e entry.Entry, key lock.Key, old *started, pod string, port int) error {
-	spec := specFor(e, port)
+	spec := s.spec(e, port)
 	spec.Pod = pod
 	h, err := forwarderOf(c, old).Start(context.WithoutCancel(ctx), spec)
 	if err != nil {
@@ -97,7 +97,7 @@ func (s *Session) restart(ctx context.Context, c Connection, e entry.Entry, key 
 		return errors.New("the forward was stopped while it was being moved")
 	}
 	// The wait above took the handle's updates, so the pod is written here.
-	moved.record.follow(h.Status().Pod)
+	moved.record.follow(h.Status())
 	safego.Go(func() { s.pump(moved) })
 	return nil
 }

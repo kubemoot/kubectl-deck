@@ -11,7 +11,7 @@ import (
 
 func TestAForwardAnotherDeckHoldsIsUpElsewhere(t *testing.T) {
 	r := newRig(t)
-	if r.s.HeldElsewhere(context.Background())(fwdEntry()) {
+	if r.s.HeldElsewhere(context.Background())(fwdEntry()) != "" {
 		t.Fatal("no forward is up")
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -24,7 +24,7 @@ func TestAForwardAnotherDeckHoldsIsUpElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Release()
-	if !r.s.HeldElsewhere(context.Background())(fwdEntry()) {
+	if r.s.HeldElsewhere(context.Background())(fwdEntry()) != "up" {
 		t.Fatal("another deck holds it")
 	}
 }

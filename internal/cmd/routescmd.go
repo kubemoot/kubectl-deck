@@ -24,7 +24,7 @@ const (
 	routeUnchecked = "found, not checked"
 )
 
-var routeColumns = []string{"ADDRESS", "KIND", "NAME", "STATE"}
+var routeColumns = []string{"ADDRESS", "KIND", "NAME", colState}
 
 func (a *app) routesCmd() *cobra.Command {
 	var output string

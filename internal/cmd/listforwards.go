@@ -15,12 +15,13 @@ const (
 	colTarget = "TARGET"
 	colPod    = "POD"
 	colLocal  = "LOCAL"
+	colState  = "STATE"
 )
 
 // The columns of `kubectl deck list --forwards`.
 var (
 	forwardColumns     = []string{"ENTRY", colTarget, colPod, colLocal, "HOLDER", "STARTED"}
-	forwardWideColumns = []string{"ENTRY", colTarget, colPod, colLocal, "HOLDER", "STARTED", "CONTEXT", "REMOTE", "PID", "TERMINAL"}
+	forwardWideColumns = []string{"ENTRY", colTarget, colPod, colLocal, "HOLDER", "STARTED", "CONTEXT", "REMOTE", "PID", "TERMINAL", colState}
 )
 
 // forwardJSON is the stable shape of one forward in `list --forwards -o json`: every key is always present, and an
@@ -37,6 +38,7 @@ type forwardJSON struct {
 	PID        int    `json:"pid"`
 	Terminal   string `json:"terminal"`
 	Started    string `json:"started"`
+	State      string `json:"state"`
 }
 
 // listFlags are the flags of list that mean something else than the forwards.

@@ -27,7 +27,7 @@ func TestThePanelAndTheMenuAgreeOnWhoIsHeldElsewhere(t *testing.T) {
 			t.Fatal(err)
 		}
 		panel := len(r.s.LiveForwards(context.Background()).Up) == 1
-		menu := r.s.HeldElsewhere(context.Background())(fwdEntry())
+		menu := r.s.HeldElsewhere(context.Background())(fwdEntry()) != ""
 		if panel != c.want || menu != c.want {
 			t.Errorf("%s: panel %v, menu %v, want %v", name, panel, menu, c.want)
 		}

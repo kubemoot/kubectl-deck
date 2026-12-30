@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/menu"
 	"github.com/kubemoot/kubectl-deck/internal/routes"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
@@ -21,7 +22,7 @@ import (
 // nothing cut off.
 var (
 	listColumns     = []string{"NAME", "GROUP", "KIND", colTarget}
-	listWideColumns = []string{"NAME", "GROUP", "KIND", colTarget, "PAGE", "STATE", colLocal, "SOURCE", "LOGIN", "SHOW IN"}
+	listWideColumns = []string{"NAME", "GROUP", "KIND", colTarget, "PAGE", colState, colLocal, "SOURCE", "LOGIN", "SHOW IN"}
 )
 
 const (
@@ -207,21 +208,30 @@ func stateCell(r menu.Row, glyphs bool) string {
 		words = "refused: " + r.Refused
 	case r.Kind != entry.KindForward:
 		return listNone
-	case r.Status == "up":
-		glyph, words = glyphUp, "up"
-	case r.Status == menu.StatusElsewhere:
-		glyph, words = glyphElsewhere, menu.StatusElsewhere
-	case r.Status == "starting" || r.Status == "reconnecting":
-		glyph, words = glyphStart, r.Status
-	case r.Status == "lost":
-		glyph, words = glyphLost, "lost"
 	default:
-		words = "idle"
+		glyph, words = forwardCell(r.Status)
 	}
 	if !glyphs {
 		return words
 	}
 	return glyph + " " + words
+}
+
+// forwardCell is the dot and the words of the state of a forward.
+func forwardCell(status string) (glyph, words string) {
+	switch status {
+	case "up":
+		return glyphUp, "up"
+	case menu.StatusElsewhere:
+		return glyphElsewhere, menu.StatusElsewhere
+	case "starting", "reconnecting":
+		return glyphStart, status
+	case string(forward.Waiting):
+		return glyphIdle, status
+	case "lost":
+		return glyphLost, "lost"
+	}
+	return glyphIdle, "idle"
 }
 
 // alignTable lays the cells out with text/tabwriter. The writer measures a cell by its characters, and a wide character

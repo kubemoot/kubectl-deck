@@ -26,6 +26,7 @@ const (
 	upFailed  = "failed"
 	upSkipped = "skipped"
 	upReady   = "ready"
+	upWaiting = forward.Waiting
 )
 
 const upNeedsContext = "up needs --context <name>: it is made for scripts, and a script must never act on whatever context happens to be current"
@@ -44,12 +45,16 @@ var errUpFailed = errors.New("not every forward started; see the failed lines")
 func (a *app) upCmd() *cobra.Command {
 	var tags []string
 	var output string
+	var onFirstUse bool
 	cmd := &cobra.Command{
 		Use:   "up [name...]",
 		Short: "Start the forwards of entries for a script, with no menu and no browser",
 		Long: `Start the port-forwards of the named entries, and of every entry that has all the tags given with --tag, and hold
 them until Ctrl-C or SIGTERM. It opens no menu and no browser and copies nothing to the clipboard. --context is
 required: a script must never act on whatever context is current.
+
+With --on-first-use, or for an entry whose settings say start on-first-use, up binds the local port at once and starts
+the forward on the first connection to it; the line says "waiting for first use".
 
 up waits for the state of each forward (up or failed), then prints one line per entry on standard output, with its name,
 address and state separated by tabs, and a last line "ready". A script waits for that line. -o json prints the same as one
@@ -72,11 +77,12 @@ matched.`,
 			if err != nil {
 				return err
 			}
-			return a.runUp(cmd, args, want, output == outputJSON)
+			return a.runUp(cmd, args, want, output == outputJSON, onFirstUse)
 		},
 	}
 	addTagFlag(cmd, &tags, "also start every entry that has all the given tags (repeat the flag, or separate with commas)")
 	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
+	cmd.Flags().BoolVar(&onFirstUse, "on-first-use", false, "bind each local port at once and start each forward on the first connection to it")
 	cmd.SetFlagErrorFunc(usageFlagError)
 	return cmd
 }
@@ -96,7 +102,7 @@ func (a *app) checkUp(names, tags []string, output string) ([]string, error) {
 	return tagFlag(tags)
 }
 
-func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON bool) error {
+func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON, onFirstUse bool) error {
 	ctx := cmd.Context()
 	s, err := a.clusterSession(ctx, cmd.ErrOrStderr())
 	if err != nil {
@@ -112,6 +118,10 @@ func (a *app) runUp(cmd *cobra.Command, names, tags []string, asJSON bool) error
 	entries, err := a.upEntries(cmd.ErrOrStderr(), m, names, tags)
 	if err != nil {
 		return err
+	}
+	s.HonorStart = true
+	if onFirstUse {
+		startOnFirstUse(entries)
 	}
 	lines := startAll(ctx, s, entries)
 	if ctx.Err() != nil {
@@ -184,6 +194,13 @@ func (a *app) upEntries(errOut io.Writer, m *session.Menu, names, tags []string)
 	return out, nil
 }
 
+// startOnFirstUse marks every entry to start on its first use, as --on-first-use asks.
+func startOnFirstUse(entries []entry.Entry) {
+	for i := range entries {
+		entries[i].Start = entry.StartOnFirstUse
+	}
+}
+
 // startAll starts the entries and returns their lines in the order given. Entries that share a forward start one after
 // another, so the second finds the first; the others start together.
 func startAll(ctx context.Context, s *session.Session, entries []entry.Entry) []upLine {
@@ -247,6 +264,8 @@ func startOneUp(ctx context.Context, s *session.Session, e entry.Entry) upLine {
 		line.State, line.Error = upFailed, err.Error()
 	case res.Reused:
 		line.State, line.Address = upReused, res.Address
+	case res.Unused:
+		line.State, line.Address = string(upWaiting), res.Address
 	default:
 		line.State, line.Address = upUp, res.Address
 	}

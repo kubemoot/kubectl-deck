@@ -379,7 +379,7 @@ func holdForward(ctx context.Context, cmd *cobra.Command, s *session.Session, e 
 			if st := s.Status(e); st.State != "" && st != last {
 				last = st
 				_, _ = fmt.Fprintln(w, statusLine(st))
-				if stopOnLost && st.State == forward.Lost {
+				if stopOnLost && st.State == forward.Lost && !st.Unreachable {
 					_, _ = fmt.Fprintln(w, "the pod is gone and is not replaced; stopping")
 					return nil
 				}

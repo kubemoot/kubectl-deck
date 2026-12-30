@@ -90,7 +90,7 @@ func runTUI(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfi
 // controller adapts the session to what the text UI calls.
 type controller struct {
 	// elsewhere is what the last refresh found held by other terminals; nil before the first.
-	elsewhere func(entry.Entry) bool
+	elsewhere func(entry.Entry) string
 	// contextFlag is true when --context chose the context deck started in.
 	contextFlag bool
 	s           *session.Session

@@ -81,6 +81,28 @@ type Info struct {
 	// As is the target as the person wrote it when Target is a selector, and Pod the pod the forward is connected to.
 	As  string `json:"as,omitempty"`
 	Pod string `json:"pod,omitempty"`
+	// State and Reason are the forward's state as its deck last saw it, and why, so another deck can show them.
+	State  string `json:"state,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// The states of a record that change how another deck looks at the forward: the port of one that waits for its first use
+// is bound, and a connection to it would start the forward, and one that is lost or reconnecting serves nothing.
+const (
+	StateWaiting      = "waiting for first use"
+	StateReconnecting = "reconnecting"
+	StateLost         = "lost"
+)
+
+// serving says whether the forward of the record can be used. It dials the port only when dialing has no effect.
+func serving(ctx context.Context, info Info) bool {
+	switch info.State {
+	case StateWaiting:
+		return true
+	case StateLost, StateReconnecting:
+		return false
+	}
+	return info.LocalPort > 0 && loopback.Answering(ctx, info.LocalPort) // a record with no port yet is starting
 }
 
 // State is what Inspect found.
@@ -217,7 +239,7 @@ func (s Store) Inspect(ctx context.Context, k Key) (State, Info) {
 		_ = os.Remove(infoPath)
 		return Free, Info{}
 	}
-	if loopback.Answering(ctx, info.LocalPort) {
+	if serving(ctx, info) {
 		return Live, info
 	}
 	return NotServing, info
@@ -292,7 +314,7 @@ var (
 
 // cleaned removes control characters from the text fields and cuts each to maxFieldRunes.
 func cleaned(in Info) Info {
-	for _, f := range []*string{&in.RemotePort, &in.Namespace, &in.Target, &in.Entry, &in.Base, &in.Former, &in.Context, &in.Terminal, &in.Via, &in.As, &in.Pod} {
+	for _, f := range []*string{&in.RemotePort, &in.Namespace, &in.Target, &in.Entry, &in.Base, &in.Former, &in.Context, &in.Terminal, &in.Via, &in.As, &in.Pod, &in.State, &in.Reason} {
 		*f = capRunes(sanitize.Line(*f))
 	}
 	return in

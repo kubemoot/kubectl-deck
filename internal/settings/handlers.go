@@ -609,6 +609,9 @@ func applyOverrideForm(o *entry.Override, form url.Values) {
 	if form.Has(fieldVia) {
 		o.Via = form.Get(fieldVia)
 	}
+	if form.Has(fieldStart) {
+		o.Start = form.Get(fieldStart)
+	}
 	if form.Has("credSource") {
 		o.Credential = credentialFromForm(form)
 	}
@@ -654,6 +657,7 @@ const (
 	fieldGroup       = "group"
 	fieldHost        = "host"
 	fieldVia         = "via"
+	fieldStart       = "start"
 	fieldTags        = "tags"
 )
 
@@ -677,6 +681,7 @@ var textFields = []struct {
 	{"path", func(e *entry.Entry) *string { return &e.Path }, false},
 	{fieldHost, func(e *entry.Entry) *string { return &e.Host }, true},
 	{fieldVia, func(e *entry.Entry) *string { return &e.Via }, true},
+	{fieldStart, func(e *entry.Entry) *string { return &e.Start }, true},
 	{"url", func(e *entry.Entry) *string { return &e.URL }, true},
 	{"user", func(e *entry.Entry) *string { return &e.User }, false},
 	{"context", func(e *entry.Entry) *string { return &e.Context }, true},

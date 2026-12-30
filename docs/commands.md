@@ -92,7 +92,7 @@ Grafana          mon/svc/grafana             grafana-7d9c-x2k4p    24213   this 
 deploy/coredns   kube-system/deploy/coredns  coredns-5f6b9-qm7tz   24871   another deck (pid 4312)  2026-12-22 09:41
 ```
 
-The columns are ENTRY, TARGET (`namespace/target`, the target as you wrote it, such as `deploy/coredns`), POD (the pod the forward is connected to), LOCAL (the local port), HOLDER (`this terminal`, or `another deck` with its pid) and STARTED (local time). `-o wide` adds CONTEXT, REMOTE (the remote port), PID and TERMINAL (what the deck recorded about its terminal, such as a tmux pane; empty when nothing names it). `-o name` prints the entry names one to a line, and the namespace and target for a forward whose record has no name.
+The columns are ENTRY, TARGET (`namespace/target`, the target as you wrote it, such as `deploy/coredns`), POD (the pod the forward is connected to), LOCAL (the local port), HOLDER (`this terminal`, or `another deck` with its pid) and STARTED (local time). `-o wide` adds CONTEXT, REMOTE (the remote port), PID, TERMINAL (what the deck recorded about its terminal, such as a tmux pane; empty when nothing names it) and STATE (`up` or `waiting for first use`). `-o name` prints the entry names one to a line, and the namespace and target for a forward whose record has no name.
 
 `-o json` prints an array with one object per forward. Every key is always present, an unknown value is an empty string or `0`, and a new key may be added but none is renamed or dropped:
 
@@ -107,10 +107,11 @@ The columns are ENTRY, TARGET (`namespace/target`, the target as you wrote it, s
 | `pid` | the pid of the deck that holds it |
 | `terminal` | what the deck recorded about its terminal |
 | `started` | when it came up, as UTC in RFC 3339 |
+| `state` | `up`, or `waiting for first use` |
 
 The terminal is a display hint taken from environment variables (a tmux pane, a screen or Windows Terminal session) or the terminal device, not a security boundary, and the records are files any process running as you can write: deck validates them and ignores one that is not a small regular file with a usable port. To stop one, `s` in the text UI or [`kubectl deck stop`](#kubectl-deck-stop-entry--kindname), for this terminal or another.
 
-A record whose deck is gone, and a forward that is held but does not answer, are never listed as up. The count of stale records goes to standard error, as does `no forward is up` when the list is empty (the JSON is then `[]`).
+A record whose deck is gone, and a forward that is held but does not answer, are never listed as up. A held forward that is `lost` or `reconnecting` is named on standard error with its reason (`grafana is lost: ... (pid 4312)`). In the menu and in `list`, such a forward of another terminal reads `lost`, `reconnecting` or `waiting for first use` in STATE. The count of stale records goes to standard error, as does `no forward is up` when the list is empty (the JSON is then `[]`).
 
 The JSON rows of the menu hold only cleaned text: `name`, `group`, `description`, `kind`, `where`, `credential`, `status`,
 `reason`, `disabled`, `refused`, `source`, `context`, `showIn`, `hidden`, `key`, `target`, `remotePort`, `localPort`, `opens`, `login`, `openable`, `editable`, and with `-o wide` or `-o json` `routes`. A credential is shown as where it is read, never its value. `opens` is the address deck opens for a forward, `<name>.localhost:<port><path>` (`localhost:<port><path>` for an entry set to open on plain `localhost`; see [what opening does](usage.md#what-opening-does)).
@@ -335,13 +336,21 @@ kubectl deck up --tag lab --context homelab -o json
 | `--context` | required: up refuses without it, so a script never acts on whatever context is current |
 | `--tag` | also start every entry that has all the given tags (hidden entries are left out; name them to include them) |
 | `-o`, `--output` | `text` (default) or `json` |
+| `--on-first-use` | bind each local port at once and start each forward on the first connection to it |
 
 It starts the entries named and the entries the tags match; a name is an entry's name, as `open` matches it. When every
 forward is up or has failed it prints one line per entry on standard output (name, address and state, separated by tabs;
 with `-o json` one object with `name`, `address`, `state` and `error`), then a line `ready` (`{"state":"ready"}`).
-States are `up`, `up (held by another deck)`, `link` (printed only), `skipped` (a command entry is never run) and
-`failed`. Its own forwards write lock records, so `list --forwards` and `stop` see them. Notes and later state changes go
+States are `up`, `waiting for first use`, `up (held by another deck)`, `link` (printed only), `skipped` (a command entry
+is never run) and `failed`. Its own forwards write lock records, so `list --forwards` and `stop` see them. Notes and later state changes go
 to standard error.
+
+With `--on-first-use`, or for an entry whose [`start`](settings.md#entries) is `on-first-use`, `up` binds the local port
+at once and reports `waiting for first use`. The first connection to the port starts the port-forward and is carried once
+it is up; later connections use the running forward. When the forward cannot come up (the target is gone, access is
+denied), the connection is closed and the state on standard error says why. A connection that waits for a pod for two
+minutes is closed. `kubectl deck stop` and Ctrl-C work in every state. An entry that goes through the service proxy
+(`via: proxy`) has no port-forward to delay, so it starts as usual.
 
 A forward another deck holds is used as it is, and `up` watches it: the lock folder, which a deck that ends normally
 changes, and, for one that is killed, the holder's record and lock, looked at four times a second.
@@ -377,6 +386,10 @@ kubectl deck status svc/api --wait --timeout 5m
 
 The name is read as `open` reads it: an entry with exactly that name wins over `kind/name`, and `svc/<name>` of a Service
 the menu lists is read as that entry.
+
+When another deck holds a forward of the entry that is `waiting for first use`, `reconnecting` or `lost`, the output ends
+with a `forward:` line that gives the state, the local port, the pid and the reason (in JSON, a `forward` object with
+`state`, `reason`, `localPort` and `pid`).
 
 It prints the readiness line, the endpoints of a Service, each pod with its phase, ready state and restarts (the first
 four, the ones not ready first), the probes and the latest probe failure. A plain name that is no entry is read as the

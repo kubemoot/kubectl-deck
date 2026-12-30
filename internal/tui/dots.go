@@ -34,9 +34,10 @@ var spinFrames = []string{dotStarting, "◜", "◠", "◝", "◞", "◡", "◟"}
 
 // The words of the states the dots stand for.
 const (
-	wordAnswering = "answering"
-	wordNoAnswer  = "no answer"
-	wordElsewhere = "up elsewhere: in another terminal"
+	statusWaitingForUse = "waiting for first use"
+	wordAnswering       = "answering"
+	wordNoAnswer        = "no answer"
+	wordElsewhere       = "up elsewhere: in another terminal"
 )
 
 // legendEntry is one dot and what it means, for the detail pane and the help screen.
@@ -79,6 +80,8 @@ func (m Model) forwardDot(status string) dotInfo {
 		return dotInfo{dotElsewhere, wordElsewhere, m.th.up}
 	case "starting", "reconnecting":
 		return dotInfo{m.spinGlyph(), status, m.th.warn}
+	case statusWaitingForUse:
+		return dotInfo{dotIdle, statusWaitingForUse, m.th.up}
 	case "lost":
 		return dotInfo{dotNoAnswer, "no answer (the forward is lost)", m.th.warn}
 	default:
