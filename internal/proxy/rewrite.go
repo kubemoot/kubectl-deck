@@ -66,6 +66,12 @@ func rewriteLocation(h http.Header, r locationRule) {
 	h.Set("Location", u.String())
 }
 
+// RewriteOwnLocation writes a Location that names a loopback name of this machine on port back on host, over http: how a
+// listener in front of a forward keeps a redirect on itself. A redirect to any other host or port is left alone.
+func RewriteOwnLocation(h http.Header, port int, host string) {
+	rewriteLocation(h, locationRule{host: host, port: port})
+}
+
 // dropCookieDomains removes the Domain attribute of each Set-Cookie, so a cookie stays host-only: the browser keeps it for
 // the host of this page and sends it nowhere a cookie for a parent domain would go.
 func dropCookieDomains(h http.Header) {
