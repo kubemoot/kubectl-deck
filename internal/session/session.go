@@ -588,6 +588,7 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 	}
 	now := h.Status()
 	info.LocalPort, info.Started, info.Pod, info.State, info.Reason = up, time.Now(), now.Pod, string(now.State), now.Reason
+	info.Address = originOf(e, up, via)
 	warn := ""
 	if uerr := held.Update(info); uerr != nil {
 		warn = "the forward is up, but its record could not be written, so other terminals cannot see it: " + uerr.Error()
@@ -596,7 +597,8 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 	if s.running == nil {
 		s.running = map[string]*started{}
 	}
-	st := &started{handle: h, held: held, cluster: key.Cluster, pod: e.Pod, record: &podRecord{held: held, info: info}}
+	st := &started{handle: h, held: held, cluster: key.Cluster, pod: e.Pod, record: &podRecord{held: held, info: info,
+		origin: func(st forward.Status) string { return originOf(e, st.LocalPort, st.Via) }}}
 	s.running[key.Name()] = st
 	s.mu.Unlock()
 	safego.Go(func() { s.pump(st) })
@@ -790,6 +792,42 @@ func forwardURLVia(e entry.Entry, port int, via string) string {
 	if e.Path != "" {
 		u.Path = e.Path
 	}
+	return u.String()
+}
+
+// originOf is the address of a forward on the port without the entry's path.
+func originOf(e entry.Entry, port int, via string) string {
+	e.Path = ""
+	return forwardURLVia(e, port, via)
+}
+
+// Address is the address the entry's forward answers on now, as this deck or the one that holds it knows it; empty while
+// there is none.
+func (s *Session) Address(e entry.Entry) string {
+	if e.Kind != entry.KindForward {
+		return ""
+	}
+	if st := s.runningFor(forwardKey(s.Current().Identity, e)); st != nil {
+		now := st.handle.Status()
+		if now.State != forward.Up || now.LocalPort == 0 {
+			return ""
+		}
+		return forwardURLVia(e, now.LocalPort, now.Via)
+	}
+	info, ok := s.Holder(e)
+	if !ok {
+		return ""
+	}
+	return withPath(info.Address, e.Path)
+}
+
+// withPath puts the path on an address read from a record, or gives nothing for a record with no usable address.
+func withPath(origin, path string) string {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	u.Path = path
 	return u.String()
 }
 

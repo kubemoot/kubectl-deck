@@ -97,9 +97,11 @@ type holderWait struct {
 type holderID struct {
 	pid, port int
 	started   time.Time
+	// address changes when the holder's forward does, with the same holder.
+	address string
 }
 
-func idOf(r lock.Info) holderID { return holderID{r.PID, r.LocalPort, r.Started} }
+func idOf(r lock.Info) holderID { return holderID{r.PID, r.LocalPort, r.Started, r.Address} }
 
 // newHolderWait starts the wait for the holder that was reported on the port. Another one that is there by now is news.
 func newHolderWait(ctx context.Context, s *session.Session, e entry.Entry, port int) *holderWait {
@@ -170,10 +172,15 @@ func (f *following) follow(ctx context.Context, s *session.Session, e entry.Entr
 			f.tell(ctx, upEvent{group: group, err: fmt.Errorf("%s: the deck that held it is gone and up could not take it over: %w", sanitize.Line(e.Name), err)})
 			return
 		case res.Reused:
-			if wait.seen() {
-				f.tell(ctx, upEvent{group: group, words: "another deck holds it now, at " + res.Address})
-				port = portOf(res.Address)
+			before := wait.known
+			if !wait.seen() {
+				continue
 			}
+			ev := upEvent{group: group}
+			if before.pid != wait.known.pid || before.port != wait.known.port || !before.started.Equal(wait.known.started) {
+				ev.words, port = "another deck holds it now, at "+res.Address, portOf(res.Address)
+			}
+			f.tell(ctx, ev)
 		default:
 			f.tell(ctx, upEvent{group: group, words: "the deck that held it is gone; took over the forward at " + res.Address, taken: true})
 			return

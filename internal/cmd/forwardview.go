@@ -23,7 +23,7 @@ const (
 type forwardView struct {
 	ID                                                string
 	Entry, Context, Namespace, Target, Remote, Holder string
-	Terminal, Pod, State                              string
+	Terminal, Pod, State, Address                     string
 	Port, PID                                         int
 	Started                                           time.Time
 	Stoppable                                         bool
@@ -38,8 +38,13 @@ func newForwardView(f session.LiveForward) forwardView {
 	if f.As != "" {
 		target = f.As
 	}
+	address := ""
+	if f.Changed {
+		address = sanitize.Line(f.Address)
+	}
 	return forwardView{
-		ID: f.Stem, Entry: sanitize.Line(f.Entry), Context: sanitize.Line(f.Context), Namespace: sanitize.Line(f.Namespace),
+		Address: address,
+		ID:      f.Stem, Entry: sanitize.Line(f.Entry), Context: sanitize.Line(f.Context), Namespace: sanitize.Line(f.Namespace),
 		Target: sanitize.Line(target), Pod: sanitize.Line(f.Pod), Remote: sanitize.Line(f.RemotePort), Holder: holder, Terminal: sanitize.Line(f.Terminal),
 		State: forwardState(f.Info.State),
 		Port:  f.LocalPort, PID: f.PID, Started: f.Started, Stoppable: f.Stoppable,
@@ -92,7 +97,7 @@ func (v forwardView) line() tui.ForwardLine {
 func (v forwardView) json() forwardJSON {
 	return forwardJSON{
 		Entry: v.Entry, Context: v.Context, Namespace: v.Namespace, Target: v.Target, Pod: v.Pod, RemotePort: v.Remote, LocalPort: v.Port,
-		Holder: v.Holder, PID: v.PID, Terminal: v.Terminal, Started: v.Started.UTC().Format(time.RFC3339), State: v.State,
+		Holder: v.Holder, PID: v.PID, Terminal: v.Terminal, Started: v.Started.UTC().Format(time.RFC3339), State: v.State, Address: v.Address,
 	}
 }
 
