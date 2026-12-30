@@ -3,6 +3,7 @@ package settings
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ func TestTheSkinChoiceListsFollowDeckTheSkinsAndAFileInOrder(t *testing.T) {
 	r.s.opts.Skins = twoSkins
 	text := r.do("GET", "/appearance", c, nil, nil).text
 	last := -1
-	for _, want := range []string{">Follow k9s (default)<", ">deck<", ">Nord (your k9s copy)<", ">mine (k9s folder)<", ">A skin file...<"} {
+	for _, want := range []string{">k9s&#39;s skin (the default)<", ">deck&#39;s own colors<", ">Nord (your k9s copy)<", ">mine (k9s folder)<", ">A skin file...<"} {
 		at := strings.Index(text, want)
 		if at <= last {
 			t.Fatalf("%s at %d, after %d", want, at, last)
@@ -84,10 +85,23 @@ func TestASkinChoiceThatIsIncompleteOrUnknownChangesNothing(t *testing.T) {
 	}
 }
 
+func TestTheFixedSkinChoicesSayWhoseColorsTheyGive(t *testing.T) {
+	var s Server
+	for setting, want := range map[string]option{
+		"":       {Value: skin.Follow, Label: "k9s's skin (the default)", Selected: true},
+		skin.Own: {Value: skin.Own, Label: "deck's own colors", Selected: true},
+	} {
+		if got := s.newSkinView(setting).Options; !slices.Contains(got, want) {
+			t.Errorf("setting %q: %+v", setting, got)
+		}
+	}
+}
+
 func TestThePageNamesTheSkinInUse(t *testing.T) {
 	r, c, _ := categoryRig(t)
 	r.s.opts.SkinInUse = func(string) []string { return []string{"skin: <dracula>, from k9s"} }
-	if text := r.do("GET", "/appearance", c, nil, nil).text; !strings.Contains(text, "skin: &lt;dracula&gt;, from k9s") {
+	text := r.do("GET", "/appearance", c, nil, nil).text
+	if strings.Index(text, "skin: &lt;dracula&gt;, from k9s") < strings.Index(text, `id="skinMode"`) {
 		t.Fatal("the skin in use is not named")
 	}
 }

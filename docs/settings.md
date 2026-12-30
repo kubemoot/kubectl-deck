@@ -78,6 +78,9 @@ file: the skins it ships are written by deck from published palettes.
 | a name, such as `"nord"` | `nord.yaml` in the k9s skins folder, else deck's built-in skin of that name, else deck's theme with a message |
 | a path, such as `"team.yaml"` or `"~/skins/team.yaml"` | that file; a relative path starts at the settings file's folder |
 
+The settings page names the first two choices "k9s's skin (the default)" and "deck's own colors", and says under the
+choice which skin is in use.
+
 `--skin` takes the same values for one run and wins over the file. A value with a path separator, or ending in `.yaml`
 or `.yml`, is a path. `kubectl deck settings` and `kubectl deck settings validate` name the skin in use, who asked for
 it, and where it was read: `built-in`, `k9s folder` or `file`.

@@ -292,8 +292,9 @@ of context takes that context's skin.
 
 To choose otherwise:
 
-- **The settings page** (`s` in the menu, or `kubectl deck settings`), under Appearance: follow k9s, deck's own theme,
-  one of the built-in skins, a skin of your k9s skins folder, or a skin file. A swatch table shows each skin's colors.
+- **The settings page** (`s` in the menu, or `kubectl deck settings`), under Appearance: **k9s's skin (the default)**,
+  **deck's own colors**, one of the built-in skins, a skin of your k9s skins folder, or a skin file. A line under the
+  choice names the skin in use, and says "from k9s" when deck follows k9s. A swatch table shows each skin's colors.
 - **The `skin` setting** in the [settings file](settings.md#skin), such as `"skin": "nord"`.
 - **`--skin`**, for one run: `kubectl deck --skin solarized-light`.
 
@@ -406,7 +407,7 @@ file as `settings edit`, with forms. The page has a list of categories on the le
 - **Groups**: each group with its entry count and an ordered list of its entries, with Add entries from a filterable checklist, Remove to Other, and Rename.
 - **Entries**: your own entries, including the hotkey `key`. The Group is a list of the groups that exist and "New group...". `+ New` opens the form for your own entry, with a link above it, "or add a discovered dashboard to a group". The form has a Cluster select, the context the entry forwards into, and Show in, the contexts that list it.
 - **Discovered**: what the cluster and the catalog gave, each with an override form.
-- **Appearance**: the banner (default, off, or art you paste, with a live preview that keeps only color codes), `bannerColor`, `bannerLink` (the address a click on the banner art opens), the [skin](settings.md#skin) (follow k9s, deck's theme, or a name or path) and `mouse`.
+- **Appearance**: the banner (default, off, or art you paste, with a live preview that keeps only color codes), `bannerColor`, `bannerLink` (the address a click on the banner art opens), the [skin](settings.md#skin) (k9s's skin, deck's own colors, or a name or path) and `mouse`.
 - **Discovery**: the catalog switch.
 - **Edit as JSON**: the whole file as text, last in the list.
 
