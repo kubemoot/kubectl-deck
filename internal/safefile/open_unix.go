@@ -1,6 +1,6 @@
 //go:build unix
 
-package banner
+package safefile
 
 import (
 	"os"
