@@ -50,6 +50,8 @@ type app struct {
 	noBrowser    bool
 	// skinFlag is --skin.
 	skinFlag string
+	// sensor tells forwards that the machine woke or its network changed; one serves every cluster of the run.
+	sensor forward.Sensor
 	// copied remembers the credential deck last put on the clipboard, to clear it on a switch of context.
 	copied copyTracker
 	// need says how much of the command needs the cluster, so whether its server is asked before anything else is.
@@ -185,7 +187,9 @@ func (a *app) realSession(ctx context.Context, errOut io.Writer) (*session.Sessi
 		Browser:   a.opener(store, errOut),
 		Pages:     pagecheck.Checker{},
 		ClearCopy: a.copied.clear,
-		Terminal:  platform.CurrentTerminal(),
+		// With no browser nothing opens a forward deck starts, so start on-first-use can wait for the person.
+		HonorStart: a.noBrowser,
+		Terminal:   platform.CurrentTerminal(),
 		PortHolder: func(ctx context.Context, port int) portholder.Holder {
 			return portholder.Resolver{
 				Locks: lock.Store{Dir: lock.DefaultDir(a.getenv)}, OS: portholder.OS(execx.OS{}), Self: os.Getpid(), WSL: platform.Current().IsWSL(),
@@ -214,7 +218,7 @@ func (a *app) connection(pin *cluster.Pinned, store config.Store) (*session.Conn
 	d := discovery.Discoverer{Meta: meta, Dynamic: dyn, Client: pin.Client, Cluster: pin.Identity, Context: pin.Context}
 	return &session.Connection{
 		Pin:       pin,
-		Forwarder: &forward.Client{Kubernetes: pin.Client, Backend: forward.SPDY{Config: pin.Config, Client: pin.Client}},
+		Forwarder: &forward.Client{Kubernetes: pin.Client, Backend: forward.SPDY{Config: pin.Config, Client: pin.Client}, Events: &a.sensor},
 		Proxy:     &proxy.Client{Kubernetes: pin.Client, Config: pin.Config},
 		Discover: func(ctx context.Context, req discovery.Request) discovery.Result {
 			run := d

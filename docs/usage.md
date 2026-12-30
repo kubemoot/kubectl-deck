@@ -172,6 +172,27 @@ Press `f` to open a panel over the menu listing every forward that is up, in any
 
 `s` stops the selected forward at once when this deck holds it. For a forward another terminal holds, the panel asks "Stop the forward to <target> held by another terminal (pid N)? y/n It stops only this forward.": `y` stops it and any other key cancels. The deck that holds it keeps running with its other forwards, and says `<entry> stopped by another terminal` (a menu in its status line). If it does not answer (an older or a hung deck), the panel asks a second time whether to stop the whole deck, and says how many other forwards stop with it. From a script or a shell, `kubectl deck stop` does the same (see [Commands](commands.md#kubectl-deck-stop-entry--kindname)). The same list, without the panel, is `kubectl deck list --forwards` (see [Commands](commands.md#live-forwards)).
 
+### Sleep and network changes
+
+A forward that was up and whose connection ended, on a laptop that slept or changed networks, reconnects on its own. deck
+tries once more right away. When the cluster does not answer, the forward is `lost` with the reason, and deck does not
+retry on a timer. It looks again when something changes:
+
+- the pod watch opens again or delivers a change;
+- the machine wakes from sleep (noticed when the wall clock has run ahead of the monotonic clock);
+- the network addresses of the machine change.
+
+The forward shows `reconnecting`, then `up` or `lost`, and it keeps the same local port, so open browser tabs keep
+working. When another program took the port meanwhile, the forward stays `lost` and names it. A forward that ended
+because its pod went away, because access was denied or because you stopped it behaves as it always has. On some
+systems the monotonic clock counts the time asleep, so a wake is noticed through the network change or the pod watch.
+
+### Forwards that start on first use
+
+`kubectl deck up --on-first-use`, or `"start": "on-first-use"` on an entry, binds the local port at once and starts the
+port-forward when the first connection arrives (see [Commands](commands.md#kubectl-deck-up-name)). The state reads
+`waiting for first use` until then.
+
 ### Why a pod is not ready
 
 "The page will not load" is often "no pod is ready". When a forward to a Service or a workload stays selected for a moment, the detail pane reads the cluster's record of its pods and shows it under the usual lines. Moving through the list reads nothing; a read is cancelled when the selection moves on. What was read is kept for its row, and the pane refreshes itself: while the entry stays selected, it reads again once what it shows is 15 seconds old, and `r` reads at once. Nothing is read for a link or a command entry. Under 100 columns the same read feeds the status line under the list and the Space panel.

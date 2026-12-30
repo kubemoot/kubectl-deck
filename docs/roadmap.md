@@ -16,8 +16,6 @@ Nothing is scheduled next. An item from Later moves up when someone needs it.
 
 ## Later
 
-- Restart forwards after sleep, wake or a network change.
-- Start a forward on first use.
 - Run a command after the forwards start, and stop the forwards when it exits.
 - A header-injection proxy, so logins need no clipboard.
 

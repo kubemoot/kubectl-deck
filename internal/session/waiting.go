@@ -36,7 +36,7 @@ func readWait(ctx context.Context, c Connection, e entry.Entry) (podstate.Wait, 
 // checkBeforeWaiting looks at a Service's pods before its forward starts: with none there is nothing to wait for, and
 // with none ready the person is told what the wait is for. A pod the person chose is forwarded to as it is.
 func (s *Session) checkBeforeWaiting(ctx context.Context, c Connection, e entry.Entry) error {
-	if _, isService := entry.ServiceName(e.Target); !isService || e.Pod != "" {
+	if _, isService := entry.ServiceName(e.Target); !isService || e.Pod != "" || s.lazy(e) {
 		return nil
 	}
 	w, ok := readWait(ctx, c, e)

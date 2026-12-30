@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 )
 
@@ -83,6 +84,11 @@ func (f Forwards) Notes() []string {
 	if f.Starting > 0 {
 		out = append(out, fmt.Sprintf("%d %s held but not answering, so not listed as up", f.Starting, plural(f.Starting, "forward is", "forwards are")))
 	}
+	for _, r := range f.All {
+		if r.State == lock.Starting && r.Reason != "" && (r.Info.State == lock.StateLost || r.Info.State == lock.StateReconnecting) {
+			out = append(out, fmt.Sprintf("%s is %s: %s (pid %d)", r.Entry, r.Info.State, r.Reason, r.PID))
+		}
+	}
 	return out
 }
 
@@ -93,26 +99,54 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-// HeldElsewhere says, for the entries of the current cluster, whether a forward this deck did not start is up for one.
-// It goes by LiveForwards, as the list of forwards does, so the two never disagree.
-func (s *Session) HeldElsewhere(ctx context.Context) func(entry.Entry) bool {
-	stems := map[string]bool{}
-	for _, f := range s.LiveForwards(ctx).Up {
-		if !f.Stoppable {
-			stems[f.Stem] = true
-		}
-	}
+// HeldElsewhere gives, for the entries of the current cluster, the state of a forward this deck did not start: "up",
+// waiting for first use, lost or reconnecting, and empty when there is none. It goes by LiveForwards, as the list of
+// forwards does, so the two never disagree.
+func (s *Session) HeldElsewhere(ctx context.Context) func(entry.Entry) string {
+	stems := elsewhereStates(s.LiveForwards(ctx))
 	identity := ""
 	if len(stems) > 0 {
 		c, err := s.Identified(ctx)
 		if err != nil {
-			return func(entry.Entry) bool { return false } // a cluster that is down has no identity to match
+			return func(entry.Entry) string { return "" } // a cluster that is down has no identity to match
 		}
 		identity = c.Pin.Identity
 	}
-	return func(e entry.Entry) bool {
-		return e.Kind == entry.KindForward && stems[forwardKey(identity, e).Name()]
+	return func(e entry.Entry) string {
+		if e.Kind != entry.KindForward {
+			return ""
+		}
+		return stems[forwardKey(identity, e).Name()]
 	}
+}
+
+// elsewhereStates is the state of each forward other decks hold, by its file stem.
+func elsewhereStates(f Forwards) map[string]string {
+	mine := map[string]bool{}
+	states := map[string]string{}
+	for _, live := range f.Up {
+		mine[live.Stem] = live.Stoppable
+		if !live.Stoppable {
+			states[live.Stem] = heldState(live.Record, string(forward.Up))
+		}
+	}
+	for _, r := range f.All {
+		if _, up := mine[r.Stem]; !up && r.State == lock.Starting {
+			if state := heldState(r, ""); state != "" {
+				states[r.Stem] = state
+			}
+		}
+	}
+	return states
+}
+
+// heldState is the state the record carries when it is one that is not plain up, else otherwise.
+func heldState(r lock.Record, otherwise string) string {
+	switch r.Info.State {
+	case lock.StateWaiting, lock.StateLost, lock.StateReconnecting:
+		return r.Info.State
+	}
+	return otherwise
 }
 
 // Holder is the record of the entry's forward while a deck holds it, read without connecting to its port.

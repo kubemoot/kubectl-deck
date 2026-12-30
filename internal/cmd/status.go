@@ -15,6 +15,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
+	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/podstate"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
@@ -99,6 +100,40 @@ func (o statusOptions) check(timeoutGiven bool) error {
 type statusTarget struct {
 	source podstate.Source
 	ref    entry.Ref
+	// entry is the menu entry asked about, when the name was one.
+	entry *entry.Entry
+}
+
+// statusForward is a forward some deck holds for the entry, when it is not plainly up.
+type statusForward struct {
+	State     string `json:"state"`
+	Reason    string `json:"reason,omitempty"`
+	LocalPort int    `json:"localPort"`
+	PID       int    `json:"pid"`
+}
+
+// heldForward is the forward of the target's entry, from the record of the deck that holds it, when it is waiting for its
+// first use, reconnecting or lost.
+func heldForward(s *session.Session, t statusTarget) *statusForward {
+	if t.entry == nil {
+		return nil
+	}
+	info, ok := s.Holder(*t.entry)
+	switch {
+	case !ok:
+		return nil
+	case info.State != lock.StateWaiting && info.State != lock.StateLost && info.State != lock.StateReconnecting:
+		return nil
+	}
+	return &statusForward{State: info.State, Reason: info.Reason, LocalPort: info.LocalPort, PID: info.PID}
+}
+
+func (f statusForward) line() string {
+	text := fmt.Sprintf("forward: %s on local port %d (pid %d)", f.State, f.LocalPort, f.PID)
+	if f.Reason != "" {
+		text += ": " + f.Reason
+	}
+	return text
 }
 
 func (t statusTarget) words() string {
@@ -124,7 +159,8 @@ func (a *app) runStatus(cmd *cobra.Command, name string, o statusOptions) error 
 	if !seen {
 		return err
 	}
-	if werr := writeStatus(cmd.OutOrStdout(), target, st, o.output); werr != nil {
+	held := heldForward(s, target)
+	if werr := writeStatus(cmd.OutOrStdout(), target, st, held, o.output); werr != nil {
 		return werr
 	}
 	return err
@@ -204,7 +240,7 @@ func entryTarget(e entry.Entry) (statusTarget, error) {
 	}
 	// a label selector is no kind/name, so the ref stays empty and nothing is looked up before the pods are read
 	ref, _ := entry.ParseRef(e.Target)
-	return statusTarget{source: session.PodSource(e), ref: ref}, nil
+	return statusTarget{source: session.PodSource(e), ref: ref, entry: &e}, nil
 }
 
 // findTarget looks the object up, so a missing one is told apart from one that is not ready, and takes a Service's first
@@ -341,6 +377,7 @@ type statusJSON struct {
 	More             int               `json:"morePods,omitempty"`
 	Probes           map[string]string `json:"probes,omitempty"`
 	LastProbeFailure *statusEvent      `json:"lastProbeFailure,omitempty"`
+	Forward          *statusForward    `json:"forward,omitempty"`
 }
 
 type statusEndpoints struct {
@@ -395,11 +432,17 @@ func statusOf(t statusTarget, st podstate.State) statusJSON {
 	return out
 }
 
-func writeStatus(w io.Writer, t statusTarget, st podstate.State, format string) error {
+func writeStatus(w io.Writer, t statusTarget, st podstate.State, held *statusForward, format string) error {
 	if format == outputJSON {
-		return writeJSON(w, statusOf(t, st))
+		out := statusOf(t, st)
+		out.Forward = held
+		return writeJSON(w, out)
 	}
-	for _, line := range append([]string{t.words() + ": " + statusLineOf(st)}, st.StatusLines()...) {
+	lines := append([]string{t.words() + ": " + statusLineOf(st)}, st.StatusLines()...)
+	if held != nil {
+		lines = append(lines, held.line())
+	}
+	for _, line := range lines {
 		if _, err := fmt.Fprintln(w, sanitize.Line(line)); err != nil {
 			return err
 		}

@@ -42,7 +42,7 @@ type entryView struct {
 	LocalPort                                                                              int
 	Command, CredNamespace, CredName, CredKey, CredVariable, CredCommand                   string
 	Hide                                                                                   bool
-	Kinds, CredSources, GroupChoices, HostChoices, ViaChoices                              []option
+	Kinds, CredSources, GroupChoices, HostChoices, ViaChoices, StartChoices                []option
 	Via                                                                                    string
 	Errors                                                                                 map[string]string
 	Other                                                                                  []string
@@ -113,6 +113,7 @@ func newEntryView(e entry.Entry) entryView {
 	}
 	v.HostChoices = hostOptions(entry.EntryHosts, e.Host)
 	v.ViaChoices = hostOptions(entry.Vias, e.Via)
+	v.StartChoices = hostOptions(entry.Starts, e.Start)
 	v.Kind = firstNonEmpty(e.Kind, entry.KindForward)
 	v.Kinds = options(kindChoices, e.Kind)
 	source := ""
@@ -145,15 +146,15 @@ func firstNonEmpty(a, b string) string {
 }
 
 type overrideView struct {
-	Name, Rename, Group, Description, Hotkey, Path, Host        string
-	Tags                                                        string
-	LocalPort                                                   int
-	CredNamespace, CredName, CredKey, CredVariable, CredCommand string
-	CredSources, GroupChoices, HostChoices, ViaChoices          []option
-	Via                                                         string
-	ShowIn                                                      showInView
-	Hide, Exists                                                bool
-	Errors                                                      []string
+	Name, Rename, Group, Description, Hotkey, Path, Host             string
+	Tags                                                             string
+	LocalPort                                                        int
+	CredNamespace, CredName, CredKey, CredVariable, CredCommand      string
+	CredSources, GroupChoices, HostChoices, ViaChoices, StartChoices []option
+	Via                                                              string
+	ShowIn                                                           showInView
+	Hide, Exists                                                     bool
+	Errors                                                           []string
 	// Note says in words what the form was started with, when the text UI started it.
 	Note string
 	// Shared is what the shared files set on the entry, shown and never edited.
@@ -613,6 +614,7 @@ func (s *Server) discoveredView(v *view, f *config.File, sel selection) {
 		ov.Shared = f.SharedValues(names[at])
 		ov.HostChoices = hostOptions(entry.OverrideHosts, o.Host)
 		ov.ViaChoices = hostOptions(entry.Vias, o.Via)
+		ov.StartChoices = hostOptions(entry.Starts, o.Start)
 		ov.ShowIn = s.newShowIn(o.ShowIn)
 		ov.withCredential(o.Credential)
 		s.applyPrefill(&ov, o, ok, sel)

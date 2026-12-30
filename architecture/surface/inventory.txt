@@ -48,5 +48,6 @@ flag	deck status	--wait
 flag	deck stop	--all	
 flag	deck stop	--force	
 flag	deck stop	--yes	
+flag	deck up	--on-first-use	
 flag	deck up	--output	-o
 flag	deck up	--tag	

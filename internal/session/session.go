@@ -73,6 +73,9 @@ type Session struct {
 	Terminal string
 	// ClearCopy clears the clipboard when it still holds a credential this deck copied; nil when none is tracked.
 	ClearCopy func(ctx context.Context) bool
+	// HonorStart makes an entry with start on-first-use bind its port and forward only on the first connection. It is set
+	// where deck starts a forward that nobody has opened yet: up and a run with no browser.
+	HonorStart bool
 	// OnWait is told what an open waits for, each time that changes; nil when nobody asks.
 	OnWait func(note string)
 
@@ -341,6 +344,8 @@ type Opened struct {
 	Proxied bool
 	// Pod is the pod the forward is connected to, when it is known.
 	Pod string
+	// Unused is true when the forward waits for its first use, so deck must not connect to it itself.
+	Unused bool
 }
 
 // dropNoLogin forgets the "no login" line: it is noise when nothing was opened to sign in to.
@@ -397,7 +402,8 @@ var ErrHolderStarting = errors.New("another deck holds this forward but its port
 func (s *Session) openExisting(ctx context.Context, c Connection, e entry.Entry, key lock.Key, gate Gate) (Opened, bool, error) {
 	if st := s.runningFor(key); st != nil {
 		now := st.handle.Status()
-		out, err := s.openLink(ctx, c, e, forwardURLVia(e, now.LocalPort, now.Via), Opened{Held: true, Proxied: now.Via == entry.ViaProxy, Pod: now.Pod}, gate)
+		out, err := s.openLink(ctx, c, e, forwardURLVia(e, now.LocalPort, now.Via),
+			Opened{Held: true, Proxied: now.Via == entry.ViaProxy, Pod: now.Pod, Unused: now.State == forward.Waiting}, gate)
 		return out, true, err
 	}
 	state, info := s.Locks.Inspect(ctx, key)
@@ -454,7 +460,8 @@ func (s *Session) openOrStart(ctx context.Context, c Connection, e entry.Entry, 
 	if err != nil {
 		return Opened{}, err
 	}
-	out := Opened{Held: true, ViaNote: l.note, Proxied: l.via == entry.ViaProxy, Pod: s.Status(e).Pod}
+	now := s.Status(e)
+	out := Opened{Held: true, ViaNote: l.note, Proxied: l.via == entry.ViaProxy, Pod: now.Pod, Unused: now.State == forward.Waiting}
 	if busy {
 		out.PortNote = s.explainBusy(ctx, want, l.port)
 		s.setNote(key, out.PortNote)
@@ -470,7 +477,8 @@ func (s *Session) reuseForward(ctx context.Context, c Connection, e entry.Entry,
 	if e.Pod != "" {
 		return Opened{}, ErrPodElsewhere
 	}
-	return s.openLink(ctx, c, e, forwardURLVia(e, info.LocalPort, info.Via), Opened{Reused: true, ViaNote: reuseNote(e, info), Proxied: info.Via == entry.ViaProxy, Pod: info.Pod}, gate)
+	out := Opened{Reused: true, ViaNote: reuseNote(e, info), Proxied: info.Via == entry.ViaProxy, Pod: info.Pod, Unused: info.State == lock.StateWaiting}
+	return s.openLink(ctx, c, e, forwardURLVia(e, info.LocalPort, info.Via), out, gate)
 }
 
 // joinWarning puts a second warning after the first.
@@ -535,6 +543,16 @@ func specFor(e entry.Entry, port int) forward.Spec {
 	}
 }
 
+// lazy says whether the forward of the entry starts on its first use.
+func (s *Session) lazy(e entry.Entry) bool { return s.HonorStart && e.Start == entry.StartOnFirstUse }
+
+// spec is what the forwarder is given for the entry on the port.
+func (s *Session) spec(e entry.Entry, port int) forward.Spec {
+	out := specFor(e, port)
+	out.OnFirstUse = s.lazy(e)
+	return out
+}
+
 // startOne takes the lock, starts the forward with the forwarder and waits until it is up or lost.
 func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key lock.Key, port int, fw forward.Forwarder, via string) (launch, error) {
 	info := s.record(c, e)
@@ -543,7 +561,7 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 	if err != nil {
 		return launch{}, err
 	}
-	h, err := fw.Start(context.WithoutCancel(ctx), specFor(e, port))
+	h, err := fw.Start(context.WithoutCancel(ctx), s.spec(e, port))
 	if err != nil {
 		held.Release()
 		return launch{}, err
@@ -559,7 +577,8 @@ func (s *Session) startOne(ctx context.Context, c Connection, e entry.Entry, key
 		stopStarted(&started{handle: h, held: held})
 		return launch{}, err
 	}
-	info.LocalPort, info.Started, info.Pod = up, time.Now(), h.Status().Pod
+	now := h.Status()
+	info.LocalPort, info.Started, info.Pod, info.State, info.Reason = up, time.Now(), now.Pod, string(now.State), now.Reason
 	warn := ""
 	if uerr := held.Update(info); uerr != nil {
 		warn = "the forward is up, but its record could not be written, so other terminals cannot see it: " + uerr.Error()
@@ -619,7 +638,7 @@ func awaitUpLooking(ctx context.Context, h forward.Handle, look func(context.Con
 	ctx, cancel := context.WithTimeout(ctx, OpenTimeout)
 	defer cancel()
 	st := h.Status()
-	if st.State == forward.Up {
+	if st.State == forward.Up || st.State == forward.Waiting {
 		return st.LocalPort, nil
 	}
 	waiting := waitsForPod(st)
@@ -641,7 +660,7 @@ func awaitUpLooking(ctx context.Context, h forward.Handle, look func(context.Con
 // settled says whether a state ends the wait for a forward, with the port it is up on or why it will not come up.
 func settled(st forward.Status) (port int, done bool, err error) {
 	switch {
-	case st.State == forward.Up:
+	case st.State == forward.Up, st.State == forward.Waiting:
 		return st.LocalPort, true, nil
 	case st.State == forward.Lost || st.Denied:
 		// A refusal of the account does not clear by waiting: the session may try the service proxy.
@@ -691,6 +710,9 @@ func (e NoReadyPodError) Unwrap() error { return e.err }
 func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, link string, out Opened, gate Gate) (Opened, error) {
 	out.URL = link
 	s.prepareLogin(ctx, c, e, &out)
+	if out.Unused && s.HonorStart {
+		gate = leaveUnused // a look at the port would be its first use
+	}
 	if gate != nil {
 		var open bool
 		if link, open = applyGate(ctx, gate, link, &out); !open {
@@ -711,6 +733,9 @@ func (s *Session) openLink(ctx context.Context, c Connection, e entry.Entry, lin
 	s.afterOpen(ctx, e, link, &out, gate == nil)
 	return out, nil
 }
+
+// leaveUnused keeps the browser closed and sends nothing to the address.
+func leaveUnused(context.Context, string) Verdict { return Verdict{} }
 
 // prepareLogin copies the credential and records what was done, or why nothing was.
 func (s *Session) prepareLogin(ctx context.Context, c Connection, e entry.Entry, out *Opened) {
@@ -869,7 +894,7 @@ func (s *Session) pump(st *started) {
 			}
 			return
 		}
-		st.record.follow(h.Status().Pod)
+		st.record.follow(h.Status())
 		select {
 		case ch <- struct{}{}:
 		default:

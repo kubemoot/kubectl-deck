@@ -31,6 +31,7 @@ var plainMessages = map[string]string{
 	"path":          "Enter a path that starts with /, like /dashboard/",
 	fieldHost:       "Choose one of the addresses offered",
 	fieldVia:        "Choose one of the ways offered",
+	fieldStart:      "Choose one of the times offered",
 }
 
 const plainFallback = "A value in this form is not accepted. Check the fields and try again"
@@ -113,7 +114,7 @@ func splitLine(line string) (field, msg string) {
 // kindFields are the fields each kind of entry uses besides the shared ones, and kindRequired the ones it must have.
 var (
 	kindFields = map[string][]string{
-		entry.KindForward: {fieldNamespace, fieldTarget, fieldRemotePort, fieldLocalPort, "path", fieldHost, fieldVia},
+		entry.KindForward: {fieldNamespace, fieldTarget, fieldRemotePort, fieldLocalPort, "path", fieldHost, fieldVia, fieldStart},
 		entry.KindURL:     {"url"},
 		entry.KindCommand: {fieldCommand},
 	}
@@ -132,8 +133,8 @@ func pruneToKind(e *entry.Entry) {
 	case entry.KindForward:
 		e.URL, e.Argv = "", nil
 	case entry.KindURL:
-		e.Target, e.Argv, e.Host, e.Via = "", nil, "", ""
+		e.Target, e.Argv, e.Host, e.Via, e.Start = "", nil, "", "", ""
 	case entry.KindCommand:
-		e.Target, e.URL, e.Host, e.Via = "", "", "", ""
+		e.Target, e.URL, e.Host, e.Via, e.Start = "", "", "", "", ""
 	}
 }

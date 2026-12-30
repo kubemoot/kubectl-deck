@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/kubemoot/kubectl-deck/internal/loopback"
 )
 
 // RecordState is what List found out about one record.
@@ -92,7 +90,7 @@ func (s Store) Peek(ctx context.Context) []Record {
 		switch {
 		case !exists(info.PID):
 			return Stale
-		case info.LocalPort > 0 && loopback.Answering(ctx, info.LocalPort):
+		case serving(ctx, info):
 			return Up
 		}
 		return Starting
@@ -110,7 +108,7 @@ func (s Store) stateOf(ctx context.Context, stem string, info Info) RecordState 
 	if !probe(filepath.Join(s.Dir, stem+lockExt)) {
 		return Stale
 	}
-	if info.LocalPort > 0 && loopback.Answering(ctx, info.LocalPort) { // a record with no port yet is starting
+	if serving(ctx, info) {
 		return Up
 	}
 	return Starting
