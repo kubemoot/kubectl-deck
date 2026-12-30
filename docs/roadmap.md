@@ -19,14 +19,13 @@ What may come next, with no dates. An item moves when someone needs it.
 
 - Restart forwards after sleep, wake or a network change.
 - Start a forward on first use.
-- Reach an entry through the API server proxy, with no local port.
-- Forward to any in-cluster host.
 - Run a command after the forwards start, and stop the forwards when it exits.
-- UDP.
 - A header-injection proxy, so logins need no clipboard.
 
 ## Not planned
 
 - Anything that keeps secrets in the settings file.
 - A component that runs in the cluster.
+- UDP. It needs a relay Pod in the cluster, and deck runs nothing in the cluster.
+- Forward to any in-cluster host. It needs a relay Pod in the cluster, and deck runs nothing in the cluster.
 - General cluster browsing. deck forwards to a Service, workload or Pod you name with `kubectl deck open` and opens its web page; listing and inspecting cluster resources stays with k9s, Headlamp and kubectl, and deck stays a launcher for web dashboards.
