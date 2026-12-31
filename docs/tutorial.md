@@ -3,6 +3,7 @@ title: "Tutorial"
 linkTitle: "Tutorial"
 weight: 12
 description: "From an empty laptop to a full menu in five minutes, on a kind cluster."
+aliases: ["/tutorial.html"]
 ---
 
 # Tutorial

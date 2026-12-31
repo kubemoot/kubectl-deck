@@ -3,6 +3,7 @@ title: "Permissions"
 linkTitle: "Permissions"
 weight: 95
 description: "The Kubernetes access each deck feature uses, and Roles to copy."
+aliases: ["/permissions.html"]
 ---
 
 # Permissions
