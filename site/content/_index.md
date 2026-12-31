@@ -9,7 +9,7 @@ description: "kubectl deck is a kubectl plugin with a terminal UI that lists the
 {{< blocks/cover image_anchor="top" height="med" color="table" >}}
 <div class="mx-auto">
   <h1 class="deck-hero-title">{{< deck-logo >}}<span class="deck-hero-name">kubectl deck</span></h1>
-  <p class="h4 mb-3">Find and open your web UIs. Forget the details.</p>
+  <p class="h4 mb-3">Discover and open your web UIs. Never mind the details.</p>
   <p class="lead mt-3">
     <code>kubectl deck</code> lists the web UIs a cluster already runs (Grafana, Argo CD, Headlamp, Prometheus, your
     own Services) in a terminal menu, and opens the one you pick: through the cluster's own route when one answers, or a
