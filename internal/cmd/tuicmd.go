@@ -332,13 +332,17 @@ func (c *controller) open(ctx context.Context, i int, forward bool) (tui.Result,
 }
 
 // routeOrForward is the entry as a link to its first public route that answers, and the words that say so; or the entry
-// as it is when none answers or the forward was asked for.
+// as it is when none answers or the forward was asked for, with the words that say why its routes are not used.
 func (c *controller) routeOrForward(e entry.Entry, forward bool) (entry.Entry, string) {
 	if forward || e.Via == entry.ViaProxy || e.HeaderLogin() {
 		return e, ""
 	}
 	if link, best, ok := publicLink(e, c.currentBook()); ok {
 		return link, viaWords(best, "p")
+	}
+	if book := c.currentBook(); book != nil {
+		found, _ := book.Lookup(e.Name)
+		return e, unusedRoutes(found)
 	}
 	return e, ""
 }

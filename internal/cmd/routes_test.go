@@ -344,7 +344,7 @@ func TestTheMenuOpensTheForwardWhenNoRouteAnswers(t *testing.T) {
 		t.Fatalf("%+v", row)
 	}
 	res, err := c.Open(context.Background(), grafanaAt(t, c))
-	if err != nil || strings.Contains(res.Message, "public route") {
+	if err != nil || !strings.Contains(res.Message, "no public route works") {
 		t.Fatalf("%q %v", res.Message, err)
 	}
 	if c.s.RunningForwards() != 1 {

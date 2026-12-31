@@ -190,7 +190,8 @@ rest of deck works as before.
 **Which one opens.** Enter in the text UI, and `kubectl deck open <name>` or `svc/<name>`, open the first route that answered
 the check in place of the port-forward and say so. A route opened this way carries no login: nothing is copied or sent,
 and you sign in on the page. A route that was not checked never opens by default. `p` in the text UI and `--forward` on `open` force the port-forward. When no route
-works, the forward opens as it always did. An annotated HTTPRoute or Ingress is still its own link entry and opens as
+works, the forward opens, and deck says which routes there are and why each does not work: `open` on standard error, the
+menu in its status line and `up` on standard error. An annotated HTTPRoute or Ingress is still its own link entry and opens as
 before. `open` with `--port` or `--path` opens the forward, because they name a port of the Service and a path on it.
 
 **What an admin sees.** The detail pane and `list -o wide` and `-o json` give each route with its state and the facts deck can

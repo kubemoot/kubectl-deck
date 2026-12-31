@@ -351,6 +351,8 @@ with `-o json` one object with `name`, `address`, `state` and `error`), then a l
 States are `up`, `waiting for first use`, `up (held by another deck)`, `link` (printed only), `skipped` (a command entry
 is never run) and `failed`. Its own forwards write lock records, so `list --forwards` and `stop` see them. Notes and later state changes go
 to standard error.
+When a Service of one of the entries has public routes and none works, standard error says so before the lines, with each
+route and why.
 
 When the address of a forward changes while `up` runs (a fallback to the service proxy turns `https` into `http`, or the
 forward is taken over on another port), `up` writes the entry's line again on standard output, with `, address changed`
