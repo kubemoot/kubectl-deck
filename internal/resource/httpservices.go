@@ -33,17 +33,19 @@ func looksHTTP(p corev1.ServicePort) bool {
 		slices.Contains(httpPortNumbers, p.Port)
 }
 
-// httpPort is the first port of the Service that looks like HTTP; an ExternalName Service has nothing to forward to.
+// httpPort says whether a port of the Service looks like HTTP, and which port its row shows: the one open svc/<name>
+// takes on its own when there is one, else the first that looks like HTTP. An ExternalName Service has nothing to
+// forward to.
 func httpPort(svc corev1.Service) (Port, bool) {
-	if svc.Spec.Type == corev1.ServiceTypeExternalName {
+	i := slices.IndexFunc(svc.Spec.Ports, looksHTTP)
+	if svc.Spec.Type == corev1.ServiceTypeExternalName || i < 0 {
 		return Port{}, false
 	}
-	for _, p := range svc.Spec.Ports {
-		if looksHTTP(p) {
-			return Port{Name: p.Name, Number: p.Port}, true
-		}
+	if chosen, err := ChoosePort(servicePorts(svc), "", svc.Name); err == nil {
+		return chosen, true
 	}
-	return Port{}, false
+	p := svc.Spec.Ports[i]
+	return Port{Name: p.Name, Number: p.Port}, true
 }
 
 // HTTPServices are the Services of the namespace with a port that looks like HTTP, as forward entries sorted by name,

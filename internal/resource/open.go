@@ -250,13 +250,18 @@ func fromService(ctx context.Context, client kube.Client, req Request) (source, 
 	if err != nil {
 		return source{}, failure(err, "get", "services", req)
 	}
+	return source{target: ServiceTarget(svc.Name), ports: servicePorts(*svc)}, nil
+}
+
+// servicePorts lists the TCP ports of the Service.
+func servicePorts(svc corev1.Service) []Port {
 	var ports []Port
 	for _, p := range svc.Spec.Ports {
 		if p.Protocol == "" || p.Protocol == protocolTCP {
 			ports = append(ports, Port{Name: p.Name, Number: p.Port, AppProtocol: deref(p.AppProtocol)})
 		}
 	}
-	return source{target: ServiceTarget(svc.Name), ports: ports}, nil
+	return ports
 }
 
 // fromWorkload reads a Deployment, ReplicaSet, StatefulSet or DaemonSet the one way: its selector finds the pods, one of
