@@ -107,6 +107,9 @@ func httpRouteFor(u *unstructured.Unstructured, q Query) (Route, bool) {
 		r, ok := newRoute(KindHTTPRoute, u, schemeHTTPS, discovery.RouteHostnames(u), httpMatchPath(rule), q)
 		if ok {
 			r.Facts, r.parents = httpRouteFacts(u), parentsOf(u)
+			if !acceptedByAGateway(u) {
+				r.reject(RejectNotAccepted, "no Gateway has accepted this HTTPRoute with all its references resolved, so deck does not open it")
+			}
 		}
 		return r, ok
 	}
@@ -126,6 +129,10 @@ func httpMatchPath(rule map[string]any) string {
 // ingressFor is the route an Ingress makes to the Service: the host and path of the first rule whose backend is it, and the
 // hosts of the other rules whose backend it is.
 func ingressFor(u *unstructured.Unstructured, q Query) (Route, bool) {
+	// An Ingress backend is a Service of its own namespace, so one elsewhere names a Service of the same name, not this one.
+	if u.GetNamespace() != q.Namespace {
+		return Route{}, false
+	}
 	var hosts []string
 	path, found := "", false
 	for _, rule := range discovery.IngressRules(u) {
@@ -180,7 +187,12 @@ func virtualServiceFor(u *unstructured.Unstructured, q Query) (Route, bool) {
 				outside = append(outside, h)
 			}
 		}
-		return newRoute(KindVirtualService, u, schemeHTTPS, outside, virtualMatchPath(rt), q)
+		r, ok := newRoute(KindVirtualService, u, schemeHTTPS, outside, virtualMatchPath(rt), q)
+		if ok && u.GetNamespace() != q.Namespace {
+			r.reject(RejectElsewhere, "the VirtualService is in namespace "+cut(u.GetNamespace())+
+				", and one counts only in the namespace of its Service, so deck does not open it")
+		}
+		return r, ok
 	}
 	return Route{}, false
 }

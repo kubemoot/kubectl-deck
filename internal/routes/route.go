@@ -35,6 +35,13 @@ const (
 	StateSkipped = "not checked (checkLinks)"
 )
 
+// Why a route the cluster declares is not used to open a page, in a word or two.
+const (
+	RejectNotAccepted = "not accepted"
+	RejectNoGrant     = "no ReferenceGrant"
+	RejectElsewhere   = "another namespace"
+)
+
 // maxHosts is the most other hostnames a route lists.
 const maxHosts = 8
 
@@ -60,6 +67,9 @@ type Route struct {
 	Hosts []string
 	// Facts are problems the object's own status shows, in words.
 	Facts []string
+	// Rejected is why deck does not use the route to open a page, or "" when it does: the Gateway did not accept it, or it
+	// reaches into another namespace with nothing that allows it.
+	Rejected string
 	// secrets are the Secrets that hold the route's certificate, for the cert-manager lookup.
 	secrets []secretRef
 	// parents are the Gateways an HTTPRoute attaches to, for the same lookup.
@@ -111,6 +121,8 @@ type Result struct {
 // State is the route's state in a word or two.
 func (r Result) State() string {
 	switch {
+	case r.Rejected != "":
+		return "not used (" + r.Rejected + ")"
 	case r.URL == "":
 		return StateNoURL
 	case r.Skipped:

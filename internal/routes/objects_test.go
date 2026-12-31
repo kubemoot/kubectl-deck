@@ -32,6 +32,8 @@ var listKinds = map[schema.GroupVersionResource]string{
 	sources[3].gvr: "VirtualServiceList",
 	gvrGateway:     "GatewayList",
 	gvrCertificate: "CertificateList",
+	gvrGrants[0]:   "ReferenceGrantList",
+	gvrGrants[1]:   "ReferenceGrantList",
 }
 
 // object builds an unstructured object of a kind and version.
@@ -64,7 +66,14 @@ func httpRoute(namespace, name string, hosts []any, prefix string, services ...s
 		rule["matches"] = []any{map[string]any{"path": map[string]any{"type": "PathPrefix", "value": prefix}}}
 	}
 	return object("gateway.networking.k8s.io/v1", "HTTPRoute", namespace, name,
-		map[string]any{"hostnames": hosts, "rules": []any{rule}}, nil)
+		map[string]any{"hostnames": hosts, "rules": []any{rule}}, acceptedStatus(condTrue, condTrue))
+}
+
+// acceptedStatus is the status of an HTTPRoute whose one parent reports these two conditions.
+func acceptedStatus(accepted, resolved string) map[string]any {
+	return map[string]any{"parents": []any{map[string]any{"conditions": []any{
+		map[string]any{"type": condAccepted, "status": accepted}, map[string]any{"type": condResolved, "status": resolved},
+	}}}}
 }
 
 // ingress is an Ingress with one rule: host and path to the Service, with a tls block for the host when secret is not empty.

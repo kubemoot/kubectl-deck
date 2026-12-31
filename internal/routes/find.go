@@ -111,6 +111,7 @@ func (f *Finder) Find(ctx context.Context, q Query) []Result {
 		items := f.items(ctx, s.gvr, q.Namespace)
 		for i := range items {
 			if r, ok := s.build(&items[i], q); ok {
+				f.judgeGrant(ctx, &r, q)
 				out = append(out, r)
 			}
 		}

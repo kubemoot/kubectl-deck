@@ -22,7 +22,7 @@ func routeLink(e entry.Entry, address string) entry.Entry {
 // rule allows it, and hands what came back (nothing, when the rule did not allow it) to the run to judge.
 func (c *controller) lookAtRoute(ctx context.Context, run *routes.Run, e entry.Entry, i int, r routes.Route, notify func()) {
 	var look *portcheck.Public
-	if r.URL != "" && c.probes(routeLink(e, r.URL)) {
+	if r.URL != "" && r.Rejected == "" && c.probes(routeLink(e, r.URL)) {
 		found := c.public.InspectPublic(ctx, r.URL)
 		look = &found
 	}

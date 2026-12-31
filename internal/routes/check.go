@@ -37,7 +37,7 @@ func (c Checker) now() time.Time {
 // never looked at. The certificate's facts and the login wall come from the look, so they appear only when there was one.
 func (c Checker) Check(ctx context.Context, r Route, look *portcheck.Public) Result {
 	res := Result{Route: r, Notes: append([]string(nil), r.Facts...)}
-	if r.URL == "" {
+	if r.URL == "" || r.Rejected != "" {
 		return res
 	}
 	if look == nil {

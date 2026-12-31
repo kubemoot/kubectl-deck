@@ -181,6 +181,9 @@ type Entry struct {
 	// LookOnly marks an open that only looks at the forwarded port: a header login already in front of the forward is
 	// left as it is. The caller takes the credential off such an entry.
 	LookOnly bool `json:"-"`
+	// PublicRoute marks a link to a public route deck found itself: it carries no login, and deck copies and sends
+	// nothing for it.
+	PublicRoute bool `json:"-"`
 }
 
 // Override changes a discovered entry, found by its discovered name.
