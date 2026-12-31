@@ -37,7 +37,8 @@ func TestMakeBuildIsReproducible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"go build -trimpath", "git log -1 --format=%cI", "internal/version.Date=$(DATE)"} {
+	for _, want := range []string{"go build -trimpath", "git log -1 --format=%cI", "internal/version.Date=$(DATE)",
+		"git rev-parse --short HEAD", "internal/version.Commit=$(COMMIT)"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("the Makefile lacks %q", want)
 		}

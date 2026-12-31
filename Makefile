@@ -3,7 +3,9 @@ MODULE  := github.com/kubemoot/kubectl-deck
 VERSION ?= 0.0.0
 # The date of the commit, never the clock, so two builds of one commit are byte-identical.
 DATE    := $(shell git log -1 --format=%cI)
-LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION) -X $(MODULE)/internal/version.Date=$(DATE)
+COMMIT  := $(shell git rev-parse --short HEAD)
+LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION) -X $(MODULE)/internal/version.Commit=$(COMMIT) \
+	-X $(MODULE)/internal/version.Date=$(DATE)
 
 LOCALBIN := $(shell pwd)/bin
 GOLANGCI_LINT := $(LOCALBIN)/golangci-lint
