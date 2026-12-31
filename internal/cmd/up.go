@@ -60,7 +60,10 @@ required: a script must never act on whatever context is current.
 With --on-first-use, or for an entry whose settings say start on-first-use, up binds the local port at once and starts
 the forward on the first connection to it; the line says "waiting for first use".
 
-up waits until the app behind each forward answers: a status below 500, so a redirect or a login wall counts.
+up waits until the app behind each forward answers, when the forward is known to lead to a web app: the entry has a
+path, it comes from the catalog, its port's name or appProtocol says http, https, web, ui, http2, h2c or
+kubernetes.io/h2c, or --health-path is given. Any other forward, such as a database, is ready when it is up. An answer
+is a status below 500, so a redirect or a login wall counts.
 --health-path asks another path. --wait-timeout (default 2m) is a safety net: an app that has not answered by then is
 failed, with what was last seen, and its forward stopped; 0 does not wait. A forward that starts on first use is not
 waited for.

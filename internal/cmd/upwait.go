@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/resource"
 	"github.com/kubemoot/kubectl-deck/internal/safego"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
@@ -75,6 +76,17 @@ func (w appWait) target(address string) string {
 // use has none yet.
 func awaited(l upLine) bool { return l.State == upUp || l.State == upReused }
 
+// waitsFor says whether the forward is known to lead to an app that speaks HTTP: a health path is asked for, the entry
+// opens a page (it has a path or an address), it comes from the catalog, or its port says so. Any other forward, a
+// database or a raw TCP port, is ready when it is up.
+func (w appWait) waitsFor(ctx context.Context, s *session.Session, e entry.Entry) bool {
+	if w.path != "" || e.Path != "" || e.URL != "" || e.Source == entry.SourceCatalog {
+		return true
+	}
+	c, err := s.Identified(ctx)
+	return err == nil && resource.DeclaresHTTP(ctx, c.Pin.Client, e.Namespace, e.Target, e.RemotePort)
+}
+
 // awaitApps waits until the app behind each forward that is up answers, all at once, and turns the line of one that did
 // not in time into a failed one. A forward that no line that is up shares is then stopped.
 func awaitApps(ctx context.Context, errOut io.Writer, s *session.Session, entries []entry.Entry, lines []upLine, w appWait) {
@@ -93,7 +105,9 @@ func awaitApps(ctx context.Context, errOut io.Writer, s *session.Session, entrie
 		wg.Add(1)
 		safego.Go(func() {
 			defer wg.Done()
-			failed[i] = w.await(limited, said, l)
+			if w.waitsFor(limited, s, entries[i]) {
+				failed[i] = w.await(limited, said, l)
+			}
 		})
 	}
 	wg.Wait()

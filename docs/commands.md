@@ -418,15 +418,25 @@ A GitHub Actions job can use the [setup action](install.md#github-actions) inste
 
 ### Waiting for the app
 
-A forward can be up while the app behind it is still starting. Before it prints a forward as up, or runs the command
-after `--`, `up` asks the app at its address (one `HEAD`, or a `GET` when the server refuses `HEAD`, on loopback only, with
+A forward can be up while the app behind it is still starting. For a forward that is known to lead to a web app, `up`
+waits before it prints the forward as up, or runs the command after `--`. A forward is waited for when one of these is
+true:
+
+- the entry has a `path`, so it opens a page
+- the entry comes from the catalog
+- the port's name or `appProtocol` says `http`, `https`, `web`, `ui`, `http2`, `h2c` or `kubernetes.io/h2c`
+- `--health-path` is given
+
+Any other forward, such as a database, a raw TCP port or a port that is only a number, is ready when the forward is up.
+
+To wait, `up` asks the app at its address (one `HEAD`, or a `GET` when the server refuses `HEAD`, on loopback only, with
 no credential and following no redirect) until it answers with a status below 500. A redirect or a `401` counts, since a
 login wall is an app that answers. `--health-path` asks another path. `up` asks again after a short, growing pause and says
 the first thing it saw on standard error. `--wait-timeout` is a safety net: when it ends, the entry is `failed` with what
 was last seen, such as `HTTP 503 after 2m` or `connection refused after 2m`, its forward is stopped, and `up` exits 1.
 With `--` the command then does not run.
 
-The wait asks for HTTP. For a forward that serves something else, such as a database, set `--wait-timeout 0`. A forward
+`--wait-timeout 0` waits for no forward. A forward
 that [starts on first use](#kubectl-deck-up-name) is not waited for.
 
 ### Run a command with the forwards
