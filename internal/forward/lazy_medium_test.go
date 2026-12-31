@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -27,7 +28,12 @@ type echoBackend struct {
 }
 
 func (b *echoBackend) Forward(ctx context.Context, _, pod string, local, _ int, ready func(int)) error {
-	b.started <- pod
+	// A forward retried many times must still end when it is stopped, whoever reads the channel.
+	select {
+	case b.started <- pod:
+	case <-ctx.Done():
+		return nil
+	}
 	if b.fail != nil {
 		return b.fail
 	}
@@ -71,6 +77,15 @@ func lazyStart(t *testing.T, cs *fake.Clientset, be *echoBackend) Handle {
 	return h
 }
 
+// wsaECONNRESET is the reset as Windows reports it; syscall.ECONNRESET there is a value no socket returns.
+const wsaECONNRESET = syscall.Errno(10054)
+
+// wasReset says the read ended in a reset. Deck closes a refused connection with the request unread, which resets it on
+// some platforms and ends it with EOF on others: both say closed.
+func wasReset(err error) bool {
+	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, wsaECONNRESET)
+}
+
 func ask(t *testing.T, port int, line string) string {
 	t.Helper()
 	c, err := net.Dial("tcp", loopback.Addr(port))
@@ -81,7 +96,7 @@ func ask(t *testing.T, port int, line string) string {
 	_ = c.SetDeadline(time.Now().Add(safety))
 	_, _ = fmt.Fprintln(c, line)
 	out, err := io.ReadAll(c)
-	if err != nil && !strings.Contains(err.Error(), "reset") {
+	if err != nil && !wasReset(err) {
 		t.Fatal(err)
 	}
 	return string(out)
