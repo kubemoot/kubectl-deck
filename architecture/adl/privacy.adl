@@ -78,6 +78,7 @@ DEFINE NAME route-link-function AS publicLink
 DEFINE NAME route-login-fields AS Credential User Login LoginHint LoginToken
 DEFINE NAME route-link-mark AS PublicRoute
 DEFINE NAME route-lister AS Find
+DEFINE NAME route-lister-receiver AS Finder
 DEFINE NAME grant-judge AS judgeGrant
 DEFINE NAME grant-matcher AS GrantAllows
 DEFINE NAME route-rejecter AS reject
@@ -93,7 +94,7 @@ DEFINE NAME parent-fields AS parentRefs observedGeneration
 DEFINE NAME acceptance-conditions AS Accepted ResolvedRefs
 NEVER [discovered-route-carries-no-credential] a route deck discovered carries the entry's login, or counts as a way in when the cluster did not vouch for it: the link made for a route has no login, and a route of another namespace without a grant or one no Gateway accepted is rejected
 NEVER [discovered-route-carries-no-credential/link-keeps-the-login] the route link function of the opener package does not set, in its own body, every one of the route login fields of the link it makes to the empty value, nil for the Credential and an empty string for the others, or does not set the route link mark of the link to true; a field that is left out, or set to anything else, fails this case, and a missing route link function fails it too
-NEVER [discovered-route-carries-no-credential/cross-namespace-counted-without-grant] the route lister of the finder package does not call the grant judge in its own body, or the grant judge does not call both the grant matcher and the route rejecter in its own body, or either function is missing; calls made by other functions do not count
+NEVER [discovered-route-carries-no-credential/cross-namespace-counted-without-grant] the route lister method of the route lister receiver in the finder package (a method of that name on another receiver is not it) does not call the grant judge in its own body, or the grant judge does not call both the grant matcher and the route rejecter in its own body, or either function is missing; calls made by other functions do not count
 NEVER [discovered-route-carries-no-credential/unaccepted-route-counted] the HTTPRoute builder of the finder package does not call the route rejecter directly in an if whose condition is the negated call of the acceptance check, alone or beside another with or, an enclosing if being allowed, or the acceptance check of the route trust package is missing or does not read both of the acceptance conditions, each named in its body as a string or as a constant the package declares with that string
 NEVER [discovered-route-carries-no-credential/annotated-route-not-judged] a function of the route trust package other than the route publisher calls the backend recorder, or the route publisher or the route judge is missing, or the route publisher does not call the route judge in its own body, or the route judge does not call both the acceptance check and the grant matcher in its own body, function literals included
 NEVER [discovered-route-carries-no-credential/rejected-route-hides-a-catalog-entry] the route publisher calls the route judge but has no if statement whose init or condition calls it, whose block ends with a return, and which comes before the call of the backend recorder; a publisher that calls no judge is not judged by this case
