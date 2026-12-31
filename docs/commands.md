@@ -350,9 +350,12 @@ kubectl deck up --tag lab --context homelab -o json
 | `-o`, `--output` | `text` (default) or `json` |
 | `--on-first-use` | bind each local port at once and start each forward on the first connection to it |
 | `--forward` | forward in a context your settings mark as [production](production.md), where `up` refuses without it (exit status 2); no login is copied there either way |
+| `--health-path` | wait for this path of each app, such as `/healthz`, in place of the path of its entry |
+| `--wait-timeout` | a safety net (default `2m`): an app that has not answered by then is failed; `0` does not wait |
 
-It starts the entries named and the entries the tags match; a name is an entry's name, as `open` matches it. When every
-forward is up or has failed it prints one line per entry on standard output (name, address and state, separated by tabs;
+It starts the entries named and the entries the tags match; a name is an entry's name, as `open` matches it. Then it
+waits until the app behind each forward that is up [answers](#waiting-for-the-app). When every forward is up and its app
+has answered, or has failed, it prints one line per entry on standard output (name, address and state, separated by tabs;
 with `-o json` one object with `name`, `address`, `state` and `error`), then a line `ready` (`{"state":"ready"}`).
 States are `up`, `waiting for first use`, `up (held by another deck)`, `link` (printed only), `skipped` (a command entry
 is never run) and `failed`. Its own forwards write lock records, so `list --forwards` and `stop` see them. Notes and later state changes go
@@ -396,6 +399,19 @@ done < lines
 kill "$pid"
 ```
 
+### Waiting for the app
+
+A forward can be up while the app behind it is still starting. Before it prints a forward as up, or runs the command
+after `--`, `up` asks the app at its address (one `HEAD`, or a `GET` when the server refuses `HEAD`, on loopback only, with
+no credential and following no redirect) until it answers with a status below 500. A redirect or a `401` counts, since a
+login wall is an app that answers. `--health-path` asks another path. `up` asks again after a short, growing pause and says
+the first thing it saw on standard error. `--wait-timeout` is a safety net: when it ends, the entry is `failed` with what
+was last seen, such as `HTTP 503 after 2m` or `connection refused after 2m`, its forward is stopped, and `up` exits 1.
+With `--` the command then does not run.
+
+The wait asks for HTTP. For a forward that serves something else, such as a database, set `--wait-timeout 0`. A forward
+that [starts on first use](#kubectl-deck-up-name) is not waited for.
+
 ### Run a command with the forwards
 
 ```bash
@@ -406,7 +422,7 @@ kubectl deck up grafana --context homelab -- sh -c 'curl -sf "${DECK_GRAFANA_URL
 The quotes in the second line matter: your shell expands `"${DECK_GRAFANA_URL%/}"` before deck runs, when the variable is
 not set yet, so give it to a shell that deck starts (`sh -c '...'` in single quotes) or to a script.
 
-With `--` and a command, `up` starts the forwards, waits until every one is up, and then runs the command with its
+With `--` and a command, `up` starts the forwards, waits until every one is up and its app has answered, and then runs the command with its
 standard input, output and error attached. The lines `up` prints, and later state changes, go to standard error, so
 standard output is the command's alone; there is no `ready` line. The variables below are final: every forward has
 started before the command runs, so none of their addresses waits to be decided. When a forward cannot come up, `up` exits 1 and does

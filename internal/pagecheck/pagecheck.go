@@ -206,3 +206,24 @@ func reachUntrusted(ctx context.Context, address string) int {
 // WebAddress reports whether the address is one deck may send a request to besides a loopback forward: an http or https
 // address with a host, no login in it, and no literal link-local or metadata IP. It sends nothing.
 func WebAddress(address string) bool { return webAddress(address) }
+
+// Ready asks a forward once whether the app behind it answers, and returns its status, or why nothing answered. It sends
+// one HEAD (a GET when the server refuses HEAD), follows no redirect and sends no credential. Only an address on
+// loopback is asked. An https forward carries the certificate of the pod for another name, inside the API server's
+// verified tunnel, so it is not verified: the answer says the app is there and nothing else.
+func (c Checker) Ready(ctx context.Context, address string) (int, error) {
+	u := loopback.ProbeWebURL(address)
+	if u == nil {
+		return 0, errors.New("not a loopback address")
+	}
+	client := c.Client
+	if client == nil {
+		client = newClient(Timeout, u.Scheme == "https")
+		defer client.CloseIdleConnections()
+	}
+	code, _, err := send(ctx, client, http.MethodHead, u.String())
+	if loopback.RefusesHead(code) {
+		code, _, err = send(ctx, client, http.MethodGet, u.String())
+	}
+	return code, err
+}

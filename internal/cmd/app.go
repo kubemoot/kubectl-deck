@@ -96,6 +96,8 @@ type app struct {
 	runEditor func(ctx context.Context, argv []string, out, errOut io.Writer) error
 	// detectClipboard finds the clipboard; tests replace it.
 	detectClipboard func() (clipboard.Backend, error)
+	// appAnswers asks once whether the app behind a forward answers, for up; tests replace it.
+	appAnswers func(ctx context.Context, address string) (int, error)
 	// inspect looks at a forwarded port before the browser opens it; tests replace it.
 	inspect func(ctx context.Context, address, declared string) portcheck.Report
 	// routeBook builds the book of public routes of a cluster; tests replace it.
@@ -125,6 +127,7 @@ func newApp() *app {
 		return execx.Foreground(ctx, argv, os.Stdin, out, errOut)
 	}
 	a.inspect = portcheck.Inspector{}.Inspect
+	a.appAnswers = pagecheck.Checker{}.Ready
 	a.routeBook = realRouteBook
 	a.openTUI = runTUI
 	a.terminal = func() bool { return isTerminal(os.Stdin) && isTerminal(os.Stdout) }
