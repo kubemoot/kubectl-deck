@@ -38,22 +38,6 @@ using only the access kubectl already has. A fresh install on an existing cluste
 dashboards yet? The [tutorial](docs/tutorial.md) builds one on
 kind in five minutes. Other ways to install, the signed release binaries among them: [docs/install.md](docs/install.md).
 
-## How the menu is organized
-
-Pages are tabs, pages hold groups, and groups hold entries. With no settings there is one page, All, and the groups
-come from the catalog (Observability, Kubernetes, Delivery and so on).
-
-- **Favorites.** Press `*` to mark the selected entry as its page's favorite. Press Ctrl+Enter or `o` to open the favorite, whatever is selected.
-- **Groups.** Press `M` to move an entry to another group.
-- **Settings.** Press `s` for the settings page in your browser: rename, hide, reorder, add your own entries and
-  build pages.
-- **Skins.** If you use k9s, deck uses your k9s skin. It also ships Dracula, Solarized (dark and light), Nord and Gruvbox: [Skins](docs/usage.md#skins).
-- **Contexts.** Press `x` to switch deck's own session to another kubeconfig context. The kubeconfig is never written. While deck connects, `Esc` cancels.
-- **Copy and mouse.** Press `y` to copy the selected entry's address, and `m` to turn the mouse off or on. The header says `Mouse on` or `Mouse off`, or `mouse off` beside `? help` where it shows no other key, and `m` leaves the status line as it is. With the mouse off, or with Shift+drag, the terminal selects text.
-- **Services.** Press `.` to list every HTTP Service of the namespace, the way an empty menu offers them.
-- **Commands.** Press `:` in the menu to type a deck command without leaving it: what you would type after `kubectl deck`, such as `status grafana`.
-- **Help.** Press `?` for every key, grouped as Move around, Open, Look, Change, Arrange, and Help and quit. There, `w` opens deck on GitHub and `v` its releases.
-
 <!-- BEGIN sample -->
 ```text
 Context prod-east                             enter Open           h Hide               q Quit                   ╥──┐┐┐ ╥──┐┐┐ ╓──┐┐┐ ╥╥┌┌┌
@@ -146,6 +130,22 @@ Other commands: `kubectl deck list` (an aligned table, `-o wide` for more, `-o n
 `kubectl deck settings edit`, `kubectl deck completion zsh`. `kubectl deck open -n bar foo` opens the
 entry foo in bar if there is one, else the Service foo. Every command has `--help` with examples;
 [docs/commands.md](docs/commands.md) lists them all.
+
+## How the menu is organized
+
+Pages are tabs, pages hold groups, and groups hold entries. With no settings there is one page, All, and the groups
+come from the catalog (Observability, Kubernetes, Delivery and so on).
+
+- **Favorites.** Press `*` to mark the selected entry as its page's favorite. Press Ctrl+Enter or `o` to open the favorite, whatever is selected.
+- **Groups.** Press `M` to move an entry to another group.
+- **Settings.** Press `s` for the settings page in your browser: rename, hide, reorder, add your own entries and
+  build pages.
+- **Skins.** If you use k9s, deck uses your k9s skin. It also ships Dracula, Solarized (dark and light), Nord and Gruvbox: [Skins](docs/usage.md#skins).
+- **Contexts.** Press `x` to switch deck's own session to another kubeconfig context. The kubeconfig is never written. While deck connects, `Esc` cancels.
+- **Copy and mouse.** Press `y` to copy the selected entry's address, and `m` to turn the mouse off or on. The header says `Mouse on` or `Mouse off`, or `mouse off` beside `? help` where it shows no other key, and `m` leaves the status line as it is. With the mouse off, or with Shift+drag, the terminal selects text.
+- **Services.** Press `.` to list every HTTP Service of the namespace, the way an empty menu offers them.
+- **Commands.** Press `:` in the menu to type a deck command without leaving it: what you would type after `kubectl deck`, such as `status grafana`.
+- **Help.** Press `?` for every key, grouped as Move around, Open, Look, Change, Arrange, and Help and quit. There, `w` opens deck on GitHub and `v` its releases.
 
 ## Production clusters
 
