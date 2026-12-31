@@ -149,7 +149,7 @@ func (a *app) preferRoute(ctx context.Context, errOut io.Writer, s *session.Sess
 		routeNote(errOut, found)
 		return plan
 	}
-	_, _ = fmt.Fprintf(errOut, "opening %s\n", viaWords(best, "--forward"))
+	_, _ = fmt.Fprintf(errOut, "opening %s\n", viaWords(best, forwardOption))
 	return openPlan{e: link}
 }
 

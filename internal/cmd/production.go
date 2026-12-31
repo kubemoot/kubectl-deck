@@ -23,6 +23,8 @@ const (
 	whyNoBook       = "deck cannot read the routes of this cluster"
 	whyNoRoute      = "it has no public route"
 	whyUnchecked    = "its routes have not all answered yet"
+	// forwardOption is the flag of open that forwards when a public route would open.
+	forwardOption = "--forward"
 )
 
 // refusedInProduction is the error of an open that has no public route in a production context.
@@ -37,16 +39,16 @@ func (a *app) chooseWay(ctx context.Context, errOut io.Writer, s *session.Sessio
 		return a.preferRoute(ctx, errOut, s, m, plan), nil
 	}
 	if plan.choices != nil {
-		return plan, refusedInProduction(plan.choices.Entry.Name, "a choice of ports is made over the port-forward", "--forward")
+		return plan, refusedInProduction(plan.choices.Entry.Name, "a choice of ports is made over the port-forward", forwardOption)
 	}
 	if plan.e.Kind != entry.KindForward {
 		return plan, nil
 	}
 	link, best, why := a.productionOpen(ctx, s, m, plan.e)
 	if why != "" {
-		return plan, refusedInProduction(plan.e.Name, why, "--forward")
+		return plan, refusedInProduction(plan.e.Name, why, forwardOption)
 	}
-	_, _ = fmt.Fprintf(errOut, "opening %s\n", viaWords(best, "--forward"))
+	_, _ = fmt.Fprintf(errOut, "opening %s\n", viaWords(best, forwardOption))
 	return openPlan{e: link}, nil
 }
 
