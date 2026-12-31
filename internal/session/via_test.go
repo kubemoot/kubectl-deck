@@ -204,8 +204,8 @@ func TestARefusedPortForwardFallsBackToTheProxyWhenTheReviewAllowsIt(t *testing.
 		}
 	}
 	r.wantServiceReview(t)
-	if !r.fw.handle.stopped || len(r.px.starts) != 1 {
-		t.Fatalf("the refused forward stops and the proxy starts: stopped=%v proxy starts=%d", r.fw.handle.stopped, len(r.px.starts))
+	if !r.fw.handle.stopped.Load() || len(r.px.starts) != 1 {
+		t.Fatalf("the refused forward stops and the proxy starts: stopped=%v proxy starts=%d", r.fw.handle.stopped.Load(), len(r.px.starts))
 	}
 	records := r.s.Locks.List(context.Background())
 	if len(records) != 1 || records[0].Via != entry.ViaProxy {

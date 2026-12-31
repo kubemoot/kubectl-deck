@@ -76,8 +76,8 @@ func TestForwardsOfTheOldContextKeepRunningAreCountedAndAreFoundAgainOnSwitching
 	if _, err := r.s.Switch(context.Background(), "homelab"); err != nil {
 		t.Fatal(err)
 	}
-	if r.s.OtherForwards() != 1 || r.fw.handle.stopped {
-		t.Fatalf("the old forward runs on and is counted: %d stopped=%v", r.s.OtherForwards(), r.fw.handle.stopped)
+	if r.s.OtherForwards() != 1 || r.fw.handle.stopped.Load() {
+		t.Fatalf("the old forward runs on and is counted: %d stopped=%v", r.s.OtherForwards(), r.fw.handle.stopped.Load())
 	}
 	if st := r.s.Status(fwdEntry()); st.LocalPort != 0 {
 		t.Fatalf("it is not shown as this context's: %+v", st)
@@ -98,7 +98,7 @@ func (r *rig) switchBackAndReopen(t *testing.T) {
 		t.Fatalf("switching back finds it still up: %+v %v starts=%d", got, err, len(r.fw.starts))
 	}
 	r.s.Close()
-	if !r.fw.handle.stopped {
+	if !r.fw.handle.stopped.Load() {
 		t.Error("quit stops all of them")
 	}
 }
