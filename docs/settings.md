@@ -8,6 +8,10 @@ aliases: ["/settings.html"]
 
 # Settings reference
 
+`kubectl deck settings` edits the file in your browser ([the settings page](usage.md#the-settings-page)).
+
+![The settings page in a browser, on Entries. The categories are on the left, the list of your own entries with the buttons of the selected one is in the middle, and the form of a link entry named Runbooks is on the right, with its address, group, description and hotkey, and the Save changes and Discard changes buttons.](assets/deck-settings.png)
+
 ## Where the file is
 
 deck looks, in order, at:

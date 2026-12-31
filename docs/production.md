@@ -48,6 +48,8 @@ Command entries and links of your settings file open as usual, without a login. 
 an Ingress is opened as written, with no route check. Production mode is yours: it is not read
 from the cluster, a shared file cannot set it, and a settings file that cannot be read counts as production.
 
+![The menu in a context marked as production, with a red PRODUCTION banner over the header. Enter on Grafana is refused, with the reason that it has no public route. Then p starts the port-forward, and no login is copied.](assets/deck-production.gif)
+
 ## The cluster's label
 
 A cluster can name itself, so that the menu's header and the line that says what was opened show which cluster it is,

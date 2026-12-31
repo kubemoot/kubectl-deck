@@ -65,6 +65,10 @@ jobs:
       - run: curl -fsS "${DECK_GRAFANA_URL%/}/api/health"
 ```
 
+The action runs `kubectl deck up`, which you can try in any terminal:
+
+![A terminal runs kubectl deck up for Grafana with a curl command after two dashes: deck starts the forward, waits until Grafana answers, and curl prints 200. Then kubectl deck up with the env output prints the Grafana address as DECK_GRAFANA_URL and a ready line, and Ctrl+C stops the forward.](assets/deck-ci.gif)
+
 | Input | Meaning |
 |-------|---------|
 | `version` | the release tag to install; empty takes the latest, which asks the GitHub API with no token (set it when the runner's address is rate limited) |

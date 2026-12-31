@@ -20,6 +20,8 @@ server cannot be reached, the menu starts at once with the entries of your setti
 `docker-desktop: cannot reach https://127.0.0.1:6443` and `reason: connection refused`. Links and commands work; a forward fails with
 the same reason. Nothing of the cluster is listed until you start deck again.
 
+![The text UI on a small test cluster. The header shows the context, cluster, user, Kubernetes version and page, the key hints and the deck banner. The menu lists Headlamp, Hello and Grafana in groups with Grafana selected, and the details pane shows its Service, the address it opens, where the login is read from and the state of its pods.](assets/deck-menu.png)
+
 | Key | Action |
 |-----|--------|
 | up, down, `j`, `k` | move |
@@ -173,6 +175,8 @@ Under WSL the sentence adds that a Windows program may hold the port and that de
 ### Live forwards
 
 Press `f` to open a panel over the menu listing every forward that is up, in any terminal (the menu stays visible around it, dimmed when the terminal has color; under 100 columns the panel takes the full width with a one-column margin, and with `NO_COLOR` or `TERM=dumb` its border is ASCII): the entry, where it goes, the local port, who holds it (this terminal, or another deck with its pid and terminal) and since when. The list follows forwards that come up or end while it is open. Records of decks that ended are counted at the bottom and never listed as up.
+
+![The forwards panel over the dimmed menu. It lists the forwards to Grafana and Hello, each with its Service, local port, the terminal that holds it, the time it started and the context, and the keys to select, scroll, stop and close.](assets/deck-forwards.png)
 
 | Key | Action |
 |-----|--------|
