@@ -42,7 +42,10 @@ archives:
       kubectl-deck_{{ .Tag }}_{{ .Os }}_{{ .Arch }}
     files:
       - LICENSE
-      - kubectl_complete-deck
+      # At the archive's root, where .krew.yaml's from: lines look.
+      - src: completion/kubectl_complete-deck
+        dst: .
+        strip_parent: true
     format_overrides:
       - goos: windows
         formats:
