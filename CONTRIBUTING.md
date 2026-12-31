@@ -1,21 +1,28 @@
 # Contributing to kubectl deck
 
-The process for issues, pull requests and commit conventions is on
-[kubemoot.org](https://kubemoot.org/docs/community/contributing/). This page covers what is specific to this
-repository.
+deck is an independent kubectl plugin. It is hosted in the Kubemoot GitHub organization, but it needs nothing from
+Kubemoot and you need to know nothing about Kubemoot to use it or work on it. Everything you need to contribute is on
+this page and in [TESTING.md](TESTING.md).
+
+deck is new, so every issue, question and pull request helps.
+
+## How to contribute
+
+- **Questions and ideas:** [Discussions](https://github.com/kubemoot/kubectl-deck/discussions).
+- **Bugs:** press `!` in deck, or open an [issue](https://github.com/kubemoot/kubectl-deck/issues/new/choose).
+- **Security problems:** report them privately, as [SECURITY.md](SECURITY.md) describes.
+- **Changes:** open a pull request. For anything larger than a fix, open an issue or a discussion first, so the design
+  is agreed before you write the code.
 
 ## Roles and decisions
-
-deck is a Kubemoot project and follows its
-[governance](https://kubemoot.org/docs/community/governance/) and
-[code of conduct](https://kubemoot.org/docs/community/code-of-conduct/).
 
 | Role | Held by | Responsibilities |
 |------|---------|------------------|
 | Maintainer | Jonathan Johnson (`@javajon`) | decides what goes in, reviews and merges pull requests, publishes releases, handles security reports and code of conduct concerns |
 | Contributor | anyone | issues, discussions and pull requests |
 
-The maintainer decides, in the pull request or issue where the question is raised.
+The maintainer decides, in the pull request or issue where the question is raised. Everyone who takes part follows the
+[code of conduct](https://kubemoot.org/docs/community/code-of-conduct/) of the organization that hosts deck.
 
 ## How deck is built
 

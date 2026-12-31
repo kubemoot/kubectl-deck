@@ -310,7 +310,7 @@ looks like this:
 
 ```json
 {
-  "overrides": [{ "name": "grafana", "rename": "Team Grafana", "group": "Observability", "tags": ["team"] }],
+  "overrides": [{ "name": "Grafana", "rename": "Team Grafana", "group": "Observability", "tags": ["team"] }],
   "groups": [{ "name": "Observability", "entries": ["Team Grafana"] }]
 }
 ```
