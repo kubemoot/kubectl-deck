@@ -106,6 +106,16 @@
     },
     {
       "customType": "regex",
+      "description": "The Gateway API manifest of the end-to-end test: the release version and the SHA-256 of its standard-install.yaml, which is the digest of the release attachment",
+      "managerFilePatterns": [
+        "/^scripts/e2e-routes\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-release-attachments) depName=(?<depName>[^\\s]+)\\ngateway_api_version=\"(?<currentValue>v[^\"]+)\"\\ngateway_manifest_digest=\"(?<currentDigest>[a-f0-9]{64})\""
+      ]
+    },
+    {
+      "customType": "regex",
       "description": "The tool and chart versions the demo script pins (vhs, ttyd, the Headlamp and Grafana charts, the kind node), each under a renovate comment; the ttyd sha256 next to its version is updated by hand",
       "managerFilePatterns": [
         "/^hack/demo/make-demo\\.sh$/"
