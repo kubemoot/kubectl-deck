@@ -164,10 +164,10 @@ func watchBeside(ctx context.Context, w io.Writer, s *session.Session, entries [
 		// The command's variables are final, since every forward started now; an address that changes all the same is
 		// said where the first lines were.
 		said := &saidAddresses{out: w, asJSON: asJSON, lines: slices.Clone(lines)}
-		_ = watchUp(ctx, w, s, entries, last, following, func(err error) error {
+		_ = watchUp(ctx, upWatch{w: w, s: s, entries: entries, last: last, f: following, said: said, failed: func(err error) error {
 			_, _ = fmt.Fprintln(w, sanitize.Line(err.Error()))
 			return nil
-		}, said)
+		}})
 	})
 	return func() {
 		cancel()
