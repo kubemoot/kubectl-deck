@@ -269,11 +269,15 @@ deck lists across all namespaces when it may, and the Service's own namespace wh
 A route is a way into a Service only when the cluster vouches for it, because anyone who may create a route in their own
 namespace can name a Service of another team as its backend, with a host they control:
 
-- an HTTPRoute needs a parent in `status.parents` that reports it `Accepted` and `ResolvedRefs`;
+- an HTTPRoute needs a parent, one its `spec.parentRefs` names, that reports it `Accepted` and `ResolvedRefs` in
+  `status.parents` for its current generation (`observedGeneration`);
 - an HTTPRoute of another namespace needs a ReferenceGrant in the Service's namespace that allows HTTPRoutes of the route's
   namespace to reach that Service (kind `Service`, with no name or with its name). When your account cannot list
   ReferenceGrants, or the cluster has none to list, such a route does not count;
 - an Ingress counts only for a Service of its own namespace, and an Istio VirtualService only in the Service's own namespace.
+
+The same holds for an annotated HTTPRoute, for every Service of another namespace it names: one that does not count is a
+disabled row that says why, and it hides no catalog entry. An annotated Ingress names only Services of its own namespace.
 
 A route that does not count is never opened and gets no request. `routes` and `list -o wide` still show it, with why.
 

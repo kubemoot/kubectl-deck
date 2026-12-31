@@ -184,6 +184,8 @@ type Entry struct {
 	// PublicRoute marks a link to a public route deck found itself: it carries no login, and deck copies and sends
 	// nothing for it.
 	PublicRoute bool `json:"-"`
+	// RouteRejected says the entry is an HTTPRoute the cluster does not vouch for: it opens nothing and hides nothing.
+	RouteRejected bool `json:"-"`
 }
 
 // Override changes a discovered entry, found by its discovered name.

@@ -40,7 +40,22 @@ func (w *world) add(k kind, ns, name string, ann map[string]string, spec map[str
 		"spec":       spec,
 	}}
 	obj.SetAnnotations(ann)
+	if k.gateway {
+		acceptRoute(obj)
+	}
 	w.objs = append(w.objs, obj)
+}
+
+// acceptRoute gives the HTTPRoute a parent that reports it accepted and resolved, as a Gateway does.
+func acceptRoute(obj *unstructured.Unstructured) {
+	obj.SetGeneration(1)
+	parent := map[string]any{"name": "gw"}
+	_ = unstructured.SetNestedSlice(obj.Object, []any{parent}, "spec", "parentRefs")
+	cond := func(kind string) map[string]any {
+		return map[string]any{"type": kind, "status": "True", "observedGeneration": int64(1)}
+	}
+	_ = unstructured.SetNestedSlice(obj.Object, []any{map[string]any{"parentRef": parent,
+		"conditions": []any{cond(condAccepted), cond(condResolved)}}}, "status", "parents")
 }
 
 func (w *world) build(t *testing.T) Discoverer {
@@ -48,6 +63,9 @@ func (w *world) build(t *testing.T) Discoverer {
 	listKinds := map[schema.GroupVersionResource]string{}
 	for _, k := range kinds {
 		listKinds[k.gvr] = strings.TrimSuffix(k.label, "s") + "List"
+	}
+	for _, gvr := range GrantGVRs {
+		listKinds[gvr] = "ReferenceGrantList"
 	}
 	w.dyn = dynfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds, w.objs...)
 	w.meta = metafake.NewSimpleMetadataClient(metafake.NewTestScheme())
