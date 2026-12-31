@@ -2,13 +2,13 @@
 # Keeps this component's copies of the Kubemoot brand files identical to the brand/
 # folder of github.com/kubemoot/.github, the single source of the mark.
 #
-# brand.lock (next to this scripts/ directory) pins the source commit and lists every
+# scripts/brand.lock (beside this script) pins the source commit and lists every
 # copy as "<sha256> <destination> <source>": the destination relative to the
 # component, the source relative to brand/.
 #
-#   brand-sync.sh check             every copy exists and matches its sha256 in brand.lock
+#   brand-sync.sh check             every copy exists and matches its sha256 in scripts/brand.lock
 #   brand-sync.sh refresh [COMMIT]  copy every file again from COMMIT (default: the
-#                                   pinned commit) and rewrite brand.lock
+#                                   pinned commit) and rewrite scripts/brand.lock
 #
 # Never edit a copy by hand: change the brand repository, then refresh.
 # BRAND_LOCK overrides the lock file and BRAND_BASE_URL the place files are fetched
@@ -17,7 +17,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-lock="${BRAND_LOCK:-$root/brand.lock}"
+lock="${BRAND_LOCK:-$root/scripts/brand.lock}"
 base_url="${BRAND_BASE_URL:-https://raw.githubusercontent.com/kubemoot/.github}"
 
 die() {
@@ -92,8 +92,8 @@ check() {
       drifted=1
     fi
   done < <(entry_lines)
-  ((drifted == 0)) || die "brand copies differ from brand.lock; run scripts/brand-sync.sh refresh instead of editing a copy"
-  echo "brand-sync: $count files match brand.lock (kubemoot/.github@${commit:0:12})"
+  ((drifted == 0)) || die "brand copies differ from scripts/brand.lock; run scripts/brand-sync.sh refresh instead of editing a copy"
+  echo "brand-sync: $count files match scripts/brand.lock (kubemoot/.github@${commit:0:12})"
 }
 
 # Writes FILE to TARGET through a temporary file beside it, so TARGET is never half written.
