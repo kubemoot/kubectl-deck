@@ -9,7 +9,8 @@
 #   2. checks `kubectl deck list -o json` finds it,
 #   3. runs `kubectl deck open` with a stand-in browser that records the address it is given, and fetches that address,
 #   4. deletes the pod and checks the same address reaches the replacement (the forward survives),
-#   5. stops deck with an interrupt and checks the port is closed and no lock record is left.
+#   5. stops deck with an interrupt and checks the port is closed and no lock record is left,
+#   6. checks the settings page, and the public routes of a Service (e2e-routes.sh: Gateway API, Traefik, Ingress).
 # The cluster and the temporary directory are deleted on exit, pass or fail.
 #
 # Environment:
@@ -35,7 +36,7 @@ web_image="registry.k8s.io/e2e-test-images/agnhost:2.53@sha256:99c6b4bb4a1e1df3f
 fail() { echo "FAIL: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || { echo "e2e-kind: $1 is not installed" >&2; exit 2; }; }
 
-for tool in docker kind kubectl go curl; do need "${tool}"; done
+for tool in docker kind kubectl go curl jq openssl sha256sum; do need "${tool}"; done
 if ! docker info >/dev/null 2>&1; then echo "SKIP: docker cannot be reached"; exit 3; fi
 
 work="$(mktemp -d)"
@@ -225,4 +226,7 @@ wait "${deck_pid}" 2>/dev/null || true
 deck_pid=""
 grep -qF 'Allow command for E2E run: "echo" "e2e-command"? [y/N]' "${work}/settings.err" || { cat "${work}/settings.err" >&2; fail "the terminal never asked about the command"; }
 
-echo "PASS: list, open, reforward on pod replacement, a clean stop, and the settings page"
+# shellcheck source=scripts/e2e-routes.sh
+. "${root}/scripts/e2e-routes.sh"
+
+echo "PASS: list, open, reforward on pod replacement, a clean stop, the settings page, and the public routes"
