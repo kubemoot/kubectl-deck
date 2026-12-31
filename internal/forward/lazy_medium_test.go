@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -28,11 +29,12 @@ type echoBackend struct {
 }
 
 func (b *echoBackend) Forward(ctx context.Context, _, pod string, local, _ int, ready func(int)) error {
-	// A forward retried many times must still end when it is stopped, whoever reads the channel.
+	// The record of an attempt is dropped when nobody reads the channel: a backend that blocked once the buffer filled
+	// would stop refusing, and a connection would wait for a forward that never reports again. How many retries fit
+	// between two connections depends on the machine.
 	select {
 	case b.started <- pod:
-	case <-ctx.Done():
-		return nil
+	default:
 	}
 	if b.fail != nil {
 		return b.fail
@@ -80,10 +82,39 @@ func lazyStart(t *testing.T, cs *fake.Clientset, be *echoBackend) Handle {
 // wsaECONNRESET is the reset as Windows reports it; syscall.ECONNRESET there is a value no socket returns.
 const wsaECONNRESET = syscall.Errno(10054)
 
+// wsaECONNABORTED is the other way Windows reports a connection the peer closed with data unread.
+const wsaECONNABORTED = syscall.Errno(10053)
+
 // wasReset says the read ended in a reset. Deck closes a refused connection with the request unread, which resets it on
-// some platforms and ends it with EOF on others: both say closed.
+// some platforms and ends it with EOF on others: both say closed. Windows may also call it an abort "by the software in
+// your host machine" (WSAECONNABORTED) rather than a reset.
 func wasReset(err error) bool {
-	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, wsaECONNRESET)
+	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, wsaECONNRESET) ||
+		errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, wsaECONNABORTED)
+}
+
+func TestMediumAResetOrAnAbortCountsAsClosed(t *testing.T) {
+	for _, errno := range []syscall.Errno{syscall.ECONNRESET, wsaECONNRESET, syscall.ECONNABORTED, wsaECONNABORTED} {
+		if err := (&net.OpError{Op: "read", Err: os.NewSyscallError("wsarecv", errno)}); !wasReset(err) {
+			t.Errorf("errno %d is not counted as closed", int(errno))
+		}
+	}
+	for _, err := range []error{syscall.ECONNREFUSED, io.ErrUnexpectedEOF, errors.New("aborted")} {
+		if wasReset(err) {
+			t.Errorf("%v is counted as closed", err)
+		}
+	}
+}
+
+func TestMediumARefusingBackendAnswersEveryAttemptThatNobodyReads(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // a backend that waits for a reader returns nil here instead of hanging the test
+	be := &echoBackend{started: make(chan string, 1), fail: errors.New(forbidden)}
+	for attempt := range 3 {
+		if err := be.Forward(ctx, ns, "g-1", 0, 3000, nil); !errors.Is(err, be.fail) {
+			t.Fatalf("attempt %d: err = %v", attempt, err)
+		}
+	}
 }
 
 func ask(t *testing.T, port int, line string) string {
