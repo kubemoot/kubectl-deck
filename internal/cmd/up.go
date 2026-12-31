@@ -138,6 +138,7 @@ func (a *app) runUp(cmd *cobra.Command, names, tags, command []string, asJSON, o
 	if err != nil {
 		return err
 	}
+	a.sayUnusedRoutes(ctx, cmd.ErrOrStderr(), s, m, entries)
 	if len(command) > 0 {
 		startNow(cmd.ErrOrStderr(), s, entries, onFirstUse)
 		return a.runWith(cmd, s, entries, command, asJSON)
