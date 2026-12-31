@@ -98,10 +98,10 @@
       "customType": "regex",
       "description": "The kind node image of the end-to-end test, pinned as tag@digest under a renovate comment",
       "managerFilePatterns": [
-        "/^scripts/e2e-kind\\.sh$/"
+        "/^scripts/e2e-(kind|routes)\\.sh$/"
       ],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z_]+=\"\\$\\{[A-Z_]+:-[^:\\s]+:(?<currentValue>v[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z_]+=\"\\$\\{[A-Z_]+:-[^:\\s]+:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ]
     },
     {

@@ -46,9 +46,14 @@ it is given:
 1. `kubectl deck list -o json` shows the entry;
 2. `kubectl deck open` opens a loopback address that reaches the pod;
 3. after the pod is deleted, the same address reaches the replacement;
-4. an interrupt stops deck, closes the port and leaves no lock record.
+4. an interrupt stops deck, closes the port and leaves no lock record;
+5. the settings page works, driven the way a browser drives it;
+6. `kubectl deck routes` judges the public routes of a Service, with the Gateway API and Traefik installed
+   (`scripts/e2e-routes.sh`): an accepted HTTPRoute and an Ingress answer, a route of another namespace counts only with a
+   ReferenceGrant, a route no Gateway accepted does not count, and a redirect to a sign-in is a login wall. deck runs in a
+   container on kind's network, because it never asks a route on loopback.
 
-It needs `docker`, `kind`, `kubectl`, `go` and `curl`. Exit codes: 0 passed, 1 a check failed, 2 a tool is missing, 3
+It needs `docker`, `kind`, `kubectl`, `go`, `curl`, `jq`, `openssl` and `sha256sum`. Exit codes: 0 passed, 1 a check failed, 2 a tool is missing, 3
 skipped (docker cannot be reached). Staging fails the job on a skip.
 
 ## Scripts and workflows
