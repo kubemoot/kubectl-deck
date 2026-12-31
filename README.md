@@ -57,6 +57,20 @@ Platform                                                     │ opens   grafana
 
 </details>
 
+## Screenshots
+
+The menu, with the details of the selected entry:
+
+![The text UI on a small test cluster. The header shows the context, cluster, user, Kubernetes version and page, the key hints and the deck banner. The menu lists Headlamp, Hello and Grafana in groups with Grafana selected, and the details pane shows its Service, the address it opens, where the login is read from and the state of its pods.](docs/assets/deck-menu.png)
+
+The forwards that are up (`f`):
+
+![The forwards panel over the dimmed menu. It lists the forwards to Grafana and Hello, each with its Service, local port, the terminal that holds it, the time it started and the context, and the keys to select, scroll, stop and close.](docs/assets/deck-forwards.png)
+
+The settings page (`s`):
+
+![The settings page in a browser, on Entries. The categories are on the left, the list of your own entries with the buttons of the selected one is in the middle, and the form of a link entry named Runbooks is on the right, with its address, group, description and hotkey, and the Save changes and Discard changes buttons.](docs/assets/deck-settings.png)
+
 ## Why deck, when you have other tools
 
 | Tool | Best at | deck adds |
@@ -78,6 +92,8 @@ More in the [comparison](docs/comparison.md).
 
 deck waits until Grafana answers, runs your command with `DECK_GRAFANA_URL` set, stops the forward and exits with the
 command's status. See [GitHub Actions](docs/install.md#github-actions).
+
+![A terminal runs kubectl deck up for Grafana with a curl command after two dashes: deck starts the forward, waits until Grafana answers, and curl prints 200. Then kubectl deck up with the env output prints the Grafana address as DECK_GRAFANA_URL and a ready line, and Ctrl+C stops the forward.](docs/assets/deck-ci.gif)
 
 ## How deck finds dashboards
 
@@ -143,6 +159,8 @@ Every command and flag: [commands](docs/commands.md). The menu, skins and logins
 deck opens a cluster's public routes first and never adds access. Mark a context as production to guard people with admin access
 against slips: routes only by default, no logins copied, forwards only when asked for. It restricts nobody; RBAC stays the control. See
 [docs/production.md](docs/production.md) and the [permissions](docs/permissions.md) each feature uses.
+
+![The menu in a context marked as production, with a red PRODUCTION banner over the header. Enter on Grafana is refused, with the reason that it has no public route. Then p starts the port-forward, and no login is copied.](docs/assets/deck-production.gif)
 
 ## Security
 
