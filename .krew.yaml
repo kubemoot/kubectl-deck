@@ -1,7 +1,7 @@
 # Template of the krew plugin manifest. The krew-release-bot renders it at each release
 # ({{ .TagName }} is the release tag, addURIAndSha downloads the archive and adds its uri
 # and sha256) and opens the pull request against kubernetes-sigs/krew-index. It is not valid
-# YAML until rendered: krew_manifest_test.go renders it the way the bot does and checks it
+# YAML until rendered: internal/repocheck/krew_manifest_test.go renders it the way the bot does and checks it
 # against .goreleaser.yaml. Test a release by hand with
 #   kubectl krew install --manifest=deck.yaml --archive=<archive>
 apiVersion: krew.googlecontainertools.github.com/v1alpha2
