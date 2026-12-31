@@ -43,6 +43,16 @@ func (l seatbeltLogin) Apply(h http.Header) {
 	}
 }
 
+// forwardOnlyWords is what an open says for a link whose login is used only through the port-forward.
+const forwardOnlyWords = "a link carries no login: p in the menu, or open --forward, forwards to the Service and uses it"
+
+// sayForwardOnly says where the login of an annotation link is used, when it names one.
+func sayForwardOnly(e entry.Entry, out *Opened) {
+	if _, ok := e.Forwarded(); ok {
+		out.Hint = forwardOnlyWords
+	}
+}
+
 // withholdLogin says why the login of an entry that has one was not copied or sent.
 func withholdLogin(e entry.Entry, out *Opened) {
 	if e.HasCredential() {

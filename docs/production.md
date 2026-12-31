@@ -40,8 +40,9 @@ In that context:
 - `up` refuses without `--forward`;
 - the menu heads its header with a red `PRODUCTION` banner.
 
-Links and command entries of your settings file open as usual, without a login. So do the links an annotation on a Service
-or an Ingress names with `href`: deck opens that address as written, with no route check. The seatbelt is yours: it is not read
+Command entries and links of your settings file open as usual, without a login. So do the links annotations make (the
+`href` of a Service, an Ingress or an HTTPRoute): a link carries no login in any context, and the `href` of a Service or
+an Ingress is opened as written, with no route check. The seatbelt is yours: it is not read
 from the cluster, a shared file cannot set it, and a settings file that cannot be read counts as production.
 
 ## The cluster's label

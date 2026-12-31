@@ -288,9 +288,11 @@ disabled row that says why, and it hides no catalog entry. An annotated Ingress 
 
 A route that does not count is never opened and gets no request. `routes` and `list -o wide` still show it, with why.
 
-A route deck found never carries the entry's login: nothing is copied to the clipboard and no header is sent. deck says
-that the page opens through the route and to sign in there. `--forward`, or `p` in the menu, opens the port-forward, which
-copies or sends the login as usual. An address you set in your own settings file is yours, and keeps its login.
+A link never carries a login, in any context: not a route deck found, and not the address any annotation gives (an
+HTTPRoute, an Ingress, or the `href` of a Service). Nothing is copied to the clipboard and no header is sent; a login rides
+only on a port-forward deck makes itself to the annotated Service. `--forward`, or `p` in the menu, opens that forward,
+which copies or sends the login as usual; an annotation link with a login says so in its details and when it opens. An
+address you set in your own settings file is yours, and keeps its login.
 
 The addresses come from objects someone else wrote, so deck looks at them the way it looks at a forwarded port, and more
 narrowly. It sends one HEAD request (one GET when the server refuses HEAD, on a second connection), never a body, no

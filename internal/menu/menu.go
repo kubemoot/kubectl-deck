@@ -34,6 +34,8 @@ type Row struct {
 	Shared []string `json:"-"`
 	// Context is the kube context the entry names; empty when it names none.
 	Context string `json:"context,omitempty"`
+	// Forwardable says a link entry has a forward behind it, which p opens with its login.
+	Forwardable bool `json:"-"`
 	// ShowIn lists the contexts the entry is listed in; empty means every context.
 	ShowIn []string `json:"showIn,omitempty"`
 	Hidden bool     `json:"hidden,omitempty"`
@@ -110,6 +112,7 @@ func NewRow(e entry.Entry, st forward.Status) Row {
 		LoginShort:  sanitize.Line(loginLabel(e, true)),
 		LoginMode:   loginMode(e),
 	}
+	r.forwardOnly(e)
 	r.Target, r.RemotePort, r.Opens = targetOf(e), sanitize.Line(string(e.RemotePort)), sanitize.Line(opens(e, st.LocalPort))
 	r.LocalPort = st.LocalPort
 	r.PortNote = sanitize.Line(st.Note)
@@ -172,6 +175,17 @@ const (
 
 // StatusElsewhere is the state of a forward that is up, started by a deck in another terminal.
 const StatusElsewhere = "up elsewhere"
+
+// forwardOnly describes the login of an annotation link, which is used only through the forward p makes.
+func (r *Row) forwardOnly(e entry.Entry) {
+	f, ok := e.Forwarded()
+	if !ok {
+		return
+	}
+	r.Forwardable = true
+	r.Login = sanitize.Line(loginLabel(f, false) + ", used only through the forward: p forwards with it")
+	r.LoginShort = sanitize.Line(loginLabel(f, true))
+}
 
 // NoForward says why the forward of a link entry is not there: a plain address has no Service behind it.
 func NoForward(name string) string {

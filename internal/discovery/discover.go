@@ -231,7 +231,7 @@ func (d Discoverer) publish(ctx context.Context, k kind, u *unstructured.Unstruc
 
 // notUsed is the row of a route that does not count: it says why and opens nothing.
 func notUsed(e entry.Entry, why string) entry.Entry {
-	e.URL, e.RouteRejected = "", true
+	e.URL, e.RouteRejected, e.AnnotatedURL, e.Behind = "", true, "", nil
 	e.Disabled = "route not used: " + why
 	return e
 }

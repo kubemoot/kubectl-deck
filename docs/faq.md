@@ -24,7 +24,8 @@ arm64 are on the [releases page](https://github.com/kubemoot/kubectl-deck/releas
 
 Run `kubectl deck` and pick Grafana. deck finds it from the chart's standard labels, starts the port-forward on a stable
 local port, copies or sends the login when it knows it, and opens the browser. `kubectl deck open grafana` does the same
-from the command line.
+from the command line. A link to a public address never carries the login: logins ride only on deck's own forwards, so
+press `p` (or add `--forward`) to forward with it.
 
 ## Does kubectl deck install anything in the cluster?
 

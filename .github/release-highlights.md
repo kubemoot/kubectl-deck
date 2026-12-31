@@ -3,7 +3,7 @@
 
 ### Fixed
 
-- **Security: route spoofing.** In 0.3.0, someone allowed to create an HTTPRoute or Ingress could point a host of their own at another team's Service, and deck would open that route with the Service's login copied. deck now opens a route only when a Gateway accepted it for its current generation, a backend in another namespace has a ReferenceGrant, and an Ingress stays in its own namespace. A route never takes a login with it, and a route that fails the checks hides nothing. See the security advisory.
+- **Security: route spoofing.** In 0.3.0, someone allowed to create an HTTPRoute or Ingress could point a host of their own at another team's Service, and deck would open that route with the Service's login copied. deck now opens a route only when a Gateway accepted it for its current generation, a backend in another namespace has a ReferenceGrant, and an Ingress stays in its own namespace. A link never takes a login with it; logins ride only on deck's own forwards, and a route that fails the checks hides nothing. See the security advisory.
 - A forward's refusal that a later attempt overtook is no longer shown.
 - A Service with no selector no longer wakes a dormant forward.
 - Builds from the Makefile stamp their commit.

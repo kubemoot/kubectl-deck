@@ -379,6 +379,9 @@ func (c *controller) open(ctx context.Context, i int, forward bool) (tui.Result,
 // way is what Enter or p opens: the route or forward of routeOrForward, and in a production context, unless the forward
 // was asked for, only a public route.
 func (c *controller) way(e entry.Entry, forward bool) (entry.Entry, string, error) {
+	if forwarded, ok := e.Forwarded(); forward && ok {
+		return forwarded, "", nil
+	}
 	if !forward && e.Kind == entry.KindForward && c.s.Production() {
 		return c.productionLink(e)
 	}

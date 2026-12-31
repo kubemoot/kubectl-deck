@@ -54,6 +54,13 @@ reads them for the Service itself and opens one that answers in place of the for
 | `deck.kubemoot.org/credential` | where the credential is read, below |
 | `deck.kubemoot.org/tags` | tags, separated by commas: lowercase letters, digits and hyphens, at most 32 characters each and 32 tags. A word that is no tag is left out and the menu says so |
 
+## Where a login is used
+
+A link carries no login: the address an annotation gives (a Service's `href`, an HTTPRoute, an Ingress) is one somebody
+else wrote, so nothing is copied or sent for it. The login is used only through the port-forward deck makes to the
+annotated Service: `p` in the menu, or `kubectl deck open <name> --forward`. A link whose object names no Service and port
+of its own namespace has no such forward.
+
 ## Credential forms
 
 | Value | Reads |

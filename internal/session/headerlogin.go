@@ -57,6 +57,10 @@ func (s *Session) chooseLogin(ctx context.Context, c Connection, e entry.Entry, 
 	if e.PublicRoute { // a route deck found carries no login, so nothing is read, copied or sent
 		return nil
 	}
+	if e.AnnotationLink() { // nor does a link to an address an annotation gave: the login goes only through the forward
+		sayForwardOnly(e, out)
+		return nil
+	}
 	if s.Production() {
 		s.dropLogin(c, e)
 		withholdLogin(e, out)

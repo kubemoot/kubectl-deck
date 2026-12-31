@@ -112,6 +112,8 @@ per-context production mode is a seatbelt: routes only, no credentials copied, f
 - Forwards bind to loopback only, and each dashboard opens on its own `<name>.localhost` host, so dashboards share no
   cookies.
 - Credentials stay in memory, are never logged or written, and can be sent as a header instead of copied.
+- A link never takes a login with it, whether deck found the route or an annotation gave the address; logins ride only on
+  deck's own forwards.
 - Text from the cluster is untrusted: it is cleaned of terminal escape sequences before it is shown, and a credential
   annotation may name only a Secret or ServiceAccount in the annotated object's own namespace.
 - Commands never run through a shell, and a settings file shared by a team can only name, group, order, hide, tag and

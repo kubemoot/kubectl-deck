@@ -960,11 +960,11 @@ func (m Model) openEntry(i int, forward bool) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if forward && m.rows[i].Kind == kindURL {
+	if forward && m.rows[i].Kind == kindURL && !m.rows[i].Forwardable {
 		m.message = menu.NoForward(sanitize.Clean(m.rows[i].Name))
 		return m, nil
 	}
-	forward = forward && m.rows[i].Kind == kindForward
+	forward = forward && (m.rows[i].Kind == kindForward || m.rows[i].Forwardable)
 	m.busy = true
 	m.message = "opening " + m.rows[i].Name + "..."
 	ctl, ctx := m.ctl, m.ctx
