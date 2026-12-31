@@ -15,8 +15,14 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/pagecheck"
+	"github.com/kubemoot/kubectl-deck/internal/session"
 )
 
 const (
@@ -66,6 +72,55 @@ func TestUpWaitsThroughA503UntilTheAppAnswers(t *testing.T) {
 	if asked.Load() != 3 || path.Load() != "/healthz?full=1" || !strings.Contains(h.out.String(), "\tup\n") ||
 		!strings.Contains(h.errOut.String(), "Grafana: waiting for the app to answer: HTTP 503") {
 		t.Fatalf("%d %v %q %q", asked.Load(), path.Load(), h.out.String(), h.errOut.String())
+	}
+}
+
+// plainEntry is a forward that says nothing about HTTP beyond the port it is given: no path, from the settings file.
+func plainEntry(port entry.PortRef) entry.Entry {
+	return entry.Entry{Name: grafana, Kind: entry.KindForward, Namespace: teamNS, Target: "service/db", RemotePort: port}
+}
+
+func TestOnlyAForwardKnownToSpeakHTTPIsWaitedFor(t *testing.T) {
+	appProtocol := "kubernetes.io/h2c"
+	db := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: teamNS},
+		Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{
+			{Name: "postgres", Port: 5432},
+			{Name: "http", Port: 8000},
+			{Name: "grpc-web", Port: 9000, AppProtocol: &appProtocol},
+			{Port: 7000},
+		}},
+	}
+	for _, c := range []struct {
+		port  entry.PortRef
+		extra []string
+		waits bool
+	}{
+		{port: "postgres"},
+		{port: "5432"},
+		{port: "7000"},
+		{port: "1234"},
+		{port: "http", waits: true},
+		{port: "8000", waits: true},
+		{port: "9000", waits: true},
+		{port: "7000", extra: []string{"--health-path", "/healthz"}, waits: true},
+	} {
+		h := newHarness(t, plainEntry(c.port))
+		client := fake.NewClientset(db)
+		h.app.newSession = h.sessionWith(h.app.newSession, func(s *session.Session) { s.Pin.Client = client })
+		var asked atomic.Int32
+		h.app.appAnswers = func(context.Context, string) (int, error) {
+			asked.Add(1)
+			return 0, syscall.ECONNRESET
+		}
+		args := append([]string{upVerb, grafana, ctxFlag, "c", "--wait-timeout", shortTO}, c.extra...)
+		err := runUpUntil(t, h, args...)
+		if waited := asked.Load() > 0; waited != c.waits || errors.Is(err, errUpFailed) != c.waits {
+			t.Errorf("port %s %v: asked %d, %v, %q", c.port, c.extra, asked.Load(), err, h.out.String())
+		}
+		if !c.waits && !strings.Contains(h.out.String(), "\tup\n") {
+			t.Errorf("port %s is not reported up: %q", c.port, h.out.String())
+		}
 	}
 }
 

@@ -28,9 +28,32 @@ func looksHTTP(p corev1.ServicePort) bool {
 	if p.Protocol != "" && p.Protocol != protocolTCP {
 		return false
 	}
-	return slices.Contains(httpPortWords, strings.ToLower(p.Name)) ||
-		slices.Contains(httpPortWords, strings.ToLower(deref(p.AppProtocol))) ||
-		slices.Contains(httpPortNumbers, p.Port)
+	return saysHTTP(p.Name, deref(p.AppProtocol)) || slices.Contains(httpPortNumbers, p.Port)
+}
+
+// saysHTTP says whether a port's name or appProtocol says it speaks HTTP.
+func saysHTTP(name, appProtocol string) bool {
+	return slices.Contains(httpPortWords, strings.ToLower(name)) ||
+		slices.Contains(httpPortWords, strings.ToLower(appProtocol))
+}
+
+// DeclaresHTTP says whether the port a forward goes to says it speaks HTTP: by the name the forward gives it, else by
+// the name or appProtocol the target declares for it. A number alone says nothing, and neither does a target that
+// cannot be read.
+func DeclaresHTTP(ctx context.Context, client kube.Client, namespace, target string, port entry.PortRef) bool {
+	if saysHTTP(string(port), "") {
+		return true
+	}
+	ref, err := entry.ParseRef(target)
+	if err != nil || port == "" {
+		return false
+	}
+	src, err := read(ctx, client, Request{Ref: ref, Namespace: namespace})
+	if err != nil {
+		return false
+	}
+	found, err := askedPort(src.ports, string(port), ref.Name)
+	return err == nil && saysHTTP(found.Name, found.AppProtocol)
 }
 
 // httpPort says whether a port of the Service looks like HTTP, and which port its row shows: the one open svc/<name>

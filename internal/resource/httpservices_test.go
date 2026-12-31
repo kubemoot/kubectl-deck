@@ -14,6 +14,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/kubemoot/kubectl-deck/internal/entry"
 )
 
 const webNS = "web"
@@ -64,5 +66,23 @@ func TestARefusalToListServicesIsSaidPlainly(t *testing.T) {
 	_, err := HTTPServices(context.Background(), client, webNS, "")
 	if err == nil || !strings.Contains(err.Error(), "cannot list services in namespace web") || !strings.Contains(err.Error(), "RBAC") {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestDeclaresHTTPSaysNoWhenNothingSaysSo(t *testing.T) {
+	client := fake.NewClientset()
+	for _, c := range []struct {
+		target string
+		port   entry.PortRef
+		want   bool
+	}{
+		{"app=web", "web", true},
+		{"app=web", "80", false},
+		{"service/gone", "80", false},
+		{"service/gone", "", false},
+	} {
+		if got := DeclaresHTTP(t.Context(), client, "shop", c.target, c.port); got != c.want {
+			t.Errorf("%s:%s = %v", c.target, c.port, got)
+		}
 	}
 }
