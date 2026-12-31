@@ -19,7 +19,7 @@ url="\${!#}"
 case "\$url" in
   */qualitygates/*) f=gate ;;
   */issues/*) f=issues ;;
-  */hotspots/*) f=hotspots ;;
+  */measures/*) f=hotspots ;;
   *) exit 22 ;;
 esac
 [ -f "${work}/\${f}.json" ] || exit 22
@@ -30,7 +30,7 @@ chmod +x "${work}/bin/curl"
 answers() {
   printf '{"projectStatus":{"status":"%s"}}' "$1" > "${work}/gate.json"
   printf '{"total":%s,"paging":{"total":%s}}' "$2" "$2" > "${work}/issues.json"
-  printf '{"paging":{"total":%s}}' "$3" > "${work}/hotspots.json"
+  printf '{"component":{"measures":[{"metric":"security_hotspots","value":"%s"}]}}' "$3" > "${work}/hotspots.json"
 }
 run() { PATH="${work}/bin:${PATH}" SONAR_HOST_URL=https://sonar.example SONAR_TOKEN=sekrit-token bash "$script" "${1:-kubectl-deck}" >"${work}/out" 2>&1 && echo 0 || echo $?; }
 
@@ -51,7 +51,7 @@ answers OK 0 0
 printf 'not json' > "${work}/issues.json"
 check "an unparsable answer fails closed" 2 "$(run)"
 answers OK 0 0
-printf '{"paging":{}}' > "${work}/hotspots.json"
+printf '{"component":{"measures":[]}}' > "${work}/hotspots.json"
 check "an answer with no count fails closed" 2 "$(run)"
 check "a bad project key is refused" 64 "$(run 'bad key')"
 check "a missing token is refused" 64 "$(PATH="${work}/bin:${PATH}" SONAR_HOST_URL=https://sonar.example bash "$script" kubectl-deck >/dev/null 2>&1 && echo 0 || echo $?)"

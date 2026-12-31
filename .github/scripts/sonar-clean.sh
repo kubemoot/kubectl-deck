@@ -28,11 +28,13 @@ unreadable() { echo "::error::SonarQube could not be read ($1); refusing" >&2; e
 
 gate_json="$(read_api "qualitygates/project_status?projectKey=${project}")" || unreadable "quality gate"
 issues_json="$(read_api "issues/search?componentKeys=${project}&resolved=false&ps=1")" || unreadable "issues"
-hotspots_json="$(read_api "hotspots/search?project=${project}&status=TO_REVIEW&ps=1")" || unreadable "hotspots"
+# The security_hotspots measure counts the hotspots still to review. It is read as a measure because the analysis token
+# CI holds may not call hotspots/search.
+hotspots_json="$(read_api "measures/component?component=${project}&metricKeys=security_hotspots")" || unreadable "hotspots"
 
 gate="$(jq -er '.projectStatus.status | strings' <<<"$gate_json" 2>/dev/null)" || unreadable "quality gate answer"
 issues="$(number '.total // .paging.total' "$issues_json")" || unreadable "issues answer"
-hotspots="$(number '.paging.total' "$hotspots_json")" || unreadable "hotspots answer"
+hotspots="$(jq -er '[.component.measures[]? | select(.metric == "security_hotspots") | .value | tonumber] | first | numbers' <<<"$hotspots_json" 2>/dev/null)" || unreadable "hotspots answer"
 
 echo "SonarQube ${project}: gate ${gate}, ${issues} open issues, ${hotspots} hotspots to review"
 if [ "$gate" != OK ] || [ "$issues" != 0 ] || [ "$hotspots" != 0 ]; then
