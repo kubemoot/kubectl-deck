@@ -388,6 +388,7 @@ jobs:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         with:
           args: >
+            -Dproject.settings=.github/sonar-project.properties
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=600
 
