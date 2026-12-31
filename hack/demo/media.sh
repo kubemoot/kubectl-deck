@@ -6,11 +6,9 @@ ASSETS=$ROOT/docs/assets
 CONTEXT=kind-$CLUSTER
 SETTINGS=$XDG_CONFIG_HOME/kubectl-deck/settings.json
 
-# An app of one's own beside the two charts, and a login for Grafana, as the tutorial does.
+# An app of one's own beside the two charts, as the tutorial does.
 kubectl apply -f "$ROOT/examples/tutorial/hello.yaml"
 kubectl rollout status deployment/hello --timeout=180s
-kubectl -n monitoring annotate service grafana --overwrite \
-  deck.kubemoot.org/credential=secret:grafana/admin-password deck.kubemoot.org/user=admin
 
 # record NAME TAPE: runs the tape in an empty folder, where its files land.
 record() {

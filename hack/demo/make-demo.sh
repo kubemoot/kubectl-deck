@@ -93,6 +93,9 @@ helm repo add grafana https://grafana.github.io/helm-charts --force-update >/dev
 helm install headlamp headlamp/headlamp --version "$HEADLAMP_CHART_VERSION" -n headlamp --create-namespace --wait --timeout 5m
 helm install grafana grafana/grafana --version "$GRAFANA_CHART_VERSION" -n monitoring --create-namespace \
   -f "$HERE/grafana-values.yaml" --set-file "dashboards.demo.cluster-overview.json=$HERE/dashboard.json" --wait --timeout 5m
+# Grafana's login, as the tutorial sets it: Enter copies it (to the fake clipboard) and the menu shows where it is read from.
+kubectl -n monitoring annotate service grafana --overwrite \
+  deck.kubemoot.org/credential=secret:grafana/admin-password deck.kubemoot.org/user=admin
 kubectl -n headlamp create token headlamp --duration 1h > "$WORK/token"
 # Startup probe failures leave Warning events that Headlamp's overview would show: the demo starts from a settled cluster.
 kubectl delete events --all --all-namespaces >/dev/null
