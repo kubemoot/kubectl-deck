@@ -4,7 +4,7 @@
 
 # kubectl deck
 
-[![Latest release](https://img.shields.io/github/v/release/kubemoot/kubectl-deck?sort=semver)](https://github.com/kubemoot/kubectl-deck/releases/latest) [![krew](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fkubernetes-sigs%2Fkrew-index%2Fmaster%2Fplugins%2Fdeck.yaml&query=%24.spec.version&label=krew)](https://github.com/kubernetes-sigs/krew-index/blob/master/plugins/deck.yaml) [![Build status](https://github.com/kubemoot/kubectl-deck/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/kubemoot/kubectl-deck/actions/workflows/ci.yaml?query=branch%3Amain) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18503/badge)](https://www.bestpractices.dev/projects/18503) [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/kubemoot/kubectl-deck?label=openssf%20scorecard)](https://scorecard.dev/viewer/?uri=github.com/kubemoot/kubectl-deck)
+[![Latest release](https://img.shields.io/github/v/release/kubemoot/kubectl-deck?sort=semver)](https://github.com/kubemoot/kubectl-deck/releases/latest) [![krew](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fkubernetes-sigs%2Fkrew-index%2Fmaster%2Fplugins%2Fdeck.yaml&query=%24.spec.version&label=krew)](https://github.com/kubernetes-sigs/krew-index/blob/master/plugins/deck.yaml) [![Build status](https://github.com/kubemoot/kubectl-deck/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/kubemoot/kubectl-deck/actions/workflows/ci.yaml?query=branch%3Amain) [![License: Apache 2.0](https://img.shields.io/github/license/kubemoot/kubectl-deck)](https://github.com/kubemoot/kubectl-deck/blob/main/LICENSE) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18503/badge)](https://www.bestpractices.dev/projects/18503) [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/kubemoot/kubectl-deck?label=openssf%20scorecard)](https://scorecard.dev/viewer/?uri=github.com/kubemoot/kubectl-deck)
 
 **Every web UI your cluster runs, one keystroke away.**
 
@@ -32,8 +32,27 @@ kubectl krew install deck
 kubectl deck
 ```
 
-Pick an entry with the arrows and Enter. No cluster with dashboards yet? The [tutorial](docs/tutorial.md) builds one on
+Pick an entry with the arrows and Enter, and it opens in your browser, signed in through the copied token when deck
+knows the login. You annotate and configure nothing: discovery works with zero setup through the built-in catalog,
+using only the access kubectl already has. A fresh install on an existing cluster writes no files. No cluster with
+dashboards yet? The [tutorial](docs/tutorial.md) builds one on
 kind in five minutes. Other ways to install, the signed release binaries among them: [docs/install.md](docs/install.md).
+
+## How the menu is organized
+
+Pages are tabs, pages hold groups, and groups hold entries. With no settings there is one page, All, and the groups
+come from the catalog (Observability, Kubernetes, Delivery and so on).
+
+- **Favorites.** Press `*` to mark the selected entry as its page's favorite. Press Ctrl+Enter or `o` to open the favorite, whatever is selected.
+- **Groups.** Press `M` to move an entry to another group.
+- **Settings.** Press `s` for the settings page in your browser: rename, hide, reorder, add your own entries and
+  build pages.
+- **Skins.** If you use k9s, deck uses your k9s skin. It also ships Dracula, Solarized (dark and light), Nord and Gruvbox: [Skins](docs/usage.md#skins).
+- **Contexts.** Press `x` to switch deck's own session to another kubeconfig context. The kubeconfig is never written. While deck connects, `Esc` cancels.
+- **Copy and mouse.** Press `y` to copy the selected entry's address, and `m` to turn the mouse off or on. The header says `Mouse on` or `Mouse off`, or `mouse off` beside `? help` where it shows no other key, and `m` leaves the status line as it is. With the mouse off, or with Shift+drag, the terminal selects text.
+- **Services.** Press `.` to list every HTTP Service of the namespace, the way an empty menu offers them.
+- **Commands.** Press `:` in the menu to type a deck command without leaving it: what you would type after `kubectl deck`, such as `status grafana`.
+- **Help.** Press `?` for every key, grouped as Move around, Open, Look, Change, Arrange, and Help and quit. There, `w` opens deck on GitHub and `v` its releases.
 
 <!-- BEGIN sample -->
 ```text
@@ -95,10 +114,38 @@ The command gets `DECK_GRAFANA_URL`, waits until Grafana answers, and exits with
 <!-- END catalog -->
 
 2. **Annotations on your Services**, for the whole team: deck reads [Homepage](https://gethomepage.dev)'s
-   annotations and adds its own for the login ([docs/annotations.md](docs/annotations.md)).
+   annotations and adds its own for the login ([docs/annotations.md](docs/annotations.md)):
+
+   ```sh
+   kubectl -n monitoring annotate service grafana \
+     gethomepage.dev/enabled=true \
+     gethomepage.dev/name=Grafana \
+     gethomepage.dev/group=Monitoring \
+     deck.kubemoot.org/credential=secret:grafana/admin-password \
+     deck.kubemoot.org/user=admin
+   ```
+
 3. **Your own settings**, for just you: links, commands, renames, pages ([docs/settings.md](docs/settings.md)).
 
-How the menu works, every key and every command: [docs/usage.md](docs/usage.md) and [docs/commands.md](docs/commands.md).
+When you choose an entry, deck starts the port-forward, copies its login to the clipboard and clears it after a time (or, if you ask, [sends it for you](docs/usage.md#logging-in-without-the-clipboard)), and opens your browser. It
+keeps the forward up when a pod is replaced, reconnects it after sleep or a network change, and it stops when you do. When the cluster refuses port-forwards but allows `get` on `services/proxy`, deck serves the page through the API server proxy instead and says so (see [docs/usage.md](docs/usage.md#when-the-cluster-refuses-a-port-forward)). When the Service also has a public way in (an
+HTTPRoute, an Ingress, a LoadBalancer address or an Istio VirtualService, annotated or not) that the cluster vouches for
+and that answered the check as a web page, deck opens that in place of the forward, without the login. A route found on the cluster you are talking to is checked by default (`"checkLinks": "off"` checks none); `p` in the menu and `--forward` on `open` force the forward. The detail pane and
+`kubectl deck list -o wide` show each route and why a page may not load: pods not ready, a route its Gateway did not accept,
+a certificate that ends soon, a login wall in front. See [how deck finds dashboards](docs/discovery.md#public-routes-to-a-service).
+
+On a narrow terminal, a status line under the list says whether the selected forward's pods are ready, and Space opens a
+panel with its details. `f` lists every forward that is up, and `s` there stops one, in this terminal or, after a
+question, in another (only that forward stops).
+
+Other commands: `kubectl deck list` (an aligned table, `-o wide` for more, `-o name` for scripts), `kubectl deck open grafana`,
+`kubectl deck open svc/myservice -n foo` (any Service, workload or Pod),
+`kubectl deck routes svc/grafana -n monitoring` (the public routes to a Service),
+`kubectl deck stop grafana` or `stop --all` (end forwards, this terminal's or another's),
+`kubectl deck annotate svc/grafana -n monitoring` (prints the annotations for a Service, for you to review),
+`kubectl deck settings edit`, `kubectl deck completion zsh`. `kubectl deck open -n bar foo` opens the
+entry foo in bar if there is one, else the Service foo. Every command has `--help` with examples;
+[docs/commands.md](docs/commands.md) lists them all.
 
 ## Production clusters
 
@@ -109,10 +156,13 @@ for. It restricts nobody; RBAC stays the control. See
 
 ## Security
 
-- deck starts in one context and never follows a later `kubectl config use-context`; the kubeconfig is never written.
-- Forwards bind to loopback only, and each dashboard opens on its own `<name>.localhost` host, so dashboards share no
+- deck starts in one context and never follows a later `kubectl config use-context`. Press `x` to switch deck's own
+  session to another context; the kubeconfig is never written.
+- Forwards bind to loopback only (`127.0.0.1` and `::1`), and each dashboard opens on its own
+  `http://<name>.localhost:<port>` host, so dashboards share no
   cookies.
-- Credentials stay in memory, are never logged or written, and can be sent as a header instead of copied.
+- Credentials stay in memory only long enough to use them, are never logged or written to a file, are cleared from the
+  clipboard after a time if it still holds them, and can be sent as a header instead of copied.
 - A link never takes a login with it, whether deck found the route or an annotation gave the address; logins ride only on
   deck's own forwards.
 - Text from the cluster is untrusted: it is cleaned of terminal escape sequences before it is shown, and a credential
@@ -121,7 +171,7 @@ for. It restricts nobody; RBAC stays the control. See
   describe entries, never add a command, a credential, an address or a port.
 
 Releases are signed with Sigstore, carry build provenance and build byte for byte the same.
-The threat model is in [docs/security.md](docs/security.md); report a vulnerability as [SECURITY.md](SECURITY.md) says.
+The threat model, what the clipboard cannot protect and what to do about it are in [docs/security.md](docs/security.md); report a vulnerability as [SECURITY.md](SECURITY.md) says.
 
 ## Feedback and help
 
