@@ -208,3 +208,27 @@ func TestTheMenuOfAProductionContextOpensOnlyARouteOnEnter(t *testing.T) {
 		t.Fatalf("%q %v", res.Message, err)
 	}
 }
+
+func TestTheBannerShowsWhenTheSettingsCannotBeRead(t *testing.T) {
+	h := newHarness(t, tableEntries()...)
+	c := editController(t, h, func(string) string { return "" })
+	if c.Header().Production {
+		t.Fatal("no settings, no banner")
+	}
+	if err := os.WriteFile(h.cfg, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Header().Production {
+		t.Fatal("enter refuses on a broken file, so the banner must say production")
+	}
+}
+
+func TestTheMenuSaysWhyItHasNoRouteBook(t *testing.T) {
+	h := newHarness(t, tableEntries()...)
+	c := editController(t, h, func(string) string { return "" })
+	c.bookFor = nil
+	_, _, err := c.productionLink(tableEntries()[0])
+	if err == nil || !strings.Contains(err.Error(), whyNoBook) || strings.Contains(err.Error(), "checkLinks") {
+		t.Fatalf("%v", err)
+	}
+}
