@@ -8,9 +8,11 @@ import (
 
 func TestIsolatePointsEveryVariableUnderOneTemporaryFolder(t *testing.T) {
 	for _, v := range Variables {
-		if v != "TMPDIR" { // Isolate itself creates its folder under the real temp folder
-			t.Setenv(v, "real-"+v) // restored when the test ends
+		value := "real-" + v
+		if v == "TMPDIR" { // Isolate itself creates its folder under the real temp folder
+			value = os.Getenv(v)
 		}
+		t.Setenv(v, value) // restored when the test ends
 	}
 	for _, v := range Unset {
 		t.Setenv(v, "set-by-the-runner")
