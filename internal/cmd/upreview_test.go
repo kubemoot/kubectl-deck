@@ -99,10 +99,10 @@ func TestTheWatchGoesOnAfterAFailureThatIsAllowedTo(t *testing.T) {
 	var failures []string
 	done := make(chan error, 1)
 	go func() {
-		done <- watchUp(ctx, &out, s, entries, make([]forward.Status, 1), f, func(err error) error {
+		done <- watchUp(ctx, upWatch{w: &out, s: s, entries: entries, last: make([]forward.Status, 1), f: f, failed: func(err error) error {
 			failures = append(failures, err.Error())
 			return nil
-		}, nil)
+		}})
 	}()
 	f.events <- upEvent{group: []int{0}, err: errors.New("first")}
 	f.events <- upEvent{group: []int{0}, words: "still watched"}

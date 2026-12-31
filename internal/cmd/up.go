@@ -165,7 +165,7 @@ func (a *app) holdUp(cmd *cobra.Command, s *session.Session, entries []entry.Ent
 	}
 	following := followHeld(ctx, s, entries, lines)
 	said := &saidAddresses{out: cmd.OutOrStdout(), asJSON: asJSON, lines: lines}
-	lost := watchUp(ctx, cmd.ErrOrStderr(), s, entries, last, following, endOnFailure, said)
+	lost := watchUp(ctx, upWatch{w: cmd.ErrOrStderr(), s: s, entries: entries, last: last, f: following, failed: endOnFailure, said: said})
 	following.stop() // a take over that is under way ends before the forwards are stopped
 	if lost != nil {
 		failed = lost
@@ -363,10 +363,24 @@ func statuses(s *session.Session, entries []entry.Entry) []forward.Status {
 	return out
 }
 
-// watchUp says on w when the state of a forward changes, and when one held by another deck passes to this one or to
-// another, until the context ends. A forward that could not be taken over is given to failed, and its error ends the
-// watch. An address that changes is said again by said.
-func watchUp(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, last []forward.Status, f *following, failed func(error) error, said *saidAddresses) error {
+// upWatch is what watchUp watches and where it says what it sees.
+type upWatch struct {
+	w       io.Writer
+	s       *session.Session
+	entries []entry.Entry
+	last    []forward.Status
+	f       *following
+	// failed is given a forward that could not be taken over; its error ends the watch.
+	failed func(error) error
+	// said says again an address that changes; nil says nothing.
+	said *saidAddresses
+}
+
+// watchUp says on u.w when the state of a forward changes, and when one held by another deck passes to this one or to
+// another, until the context ends. A forward that could not be taken over is given to u.failed, and its error ends the
+// watch. An address that changes is said again by u.said.
+func watchUp(ctx context.Context, u upWatch) error {
+	w, s, entries, last, f, failed, said := u.w, u.s, u.entries, u.last, u.f, u.failed, u.said
 	for {
 		said.again(s, entries)
 		select {
