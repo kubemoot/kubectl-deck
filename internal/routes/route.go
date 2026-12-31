@@ -28,6 +28,7 @@ const (
 const (
 	StateChecking = "checking"
 	StateWorking  = "working"
+	StateWalled   = "behind a login"
 	StateNoAnswer = "no answer"
 	StateNoPage   = "answers, not as a web page"
 	StateNoURL    = "no address yet"
@@ -112,6 +113,8 @@ type Result struct {
 	Working bool
 	// Login names the single sign-on in front of the page, or "".
 	Login string
+	// Walled says the page asked for a login with a status and no sign-in product to name.
+	Walled bool
 	// Line is what the look said, such as "HTTP 200 text/html in 41 ms".
 	Line string
 	// Notes are the facts an admin needs: the route's own, the Service's, the certificate's.
@@ -129,16 +132,23 @@ func (r Result) State() string {
 		return StateSkipped
 	case !r.Checked:
 		return StateChecking
-	case r.Working && r.Login != "":
-		return "behind SSO (" + r.Login + ")"
 	case r.Working:
-		return StateWorking
-	case r.Line == "":
-		return StateNoAnswer
+		return r.workingState()
 	case strings.HasPrefix(r.Line, "HTTP "):
 		return StateNoPage
 	}
 	return StateNoAnswer
+}
+
+// workingState words a route that works, and what stands in front of it.
+func (r Result) workingState() string {
+	switch {
+	case r.Login != "":
+		return "behind SSO (" + r.Login + ")"
+	case r.Walled:
+		return StateWalled
+	}
+	return StateWorking
 }
 
 // Found is the routes of one entry with their results.

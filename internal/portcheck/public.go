@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -45,6 +46,8 @@ type Public struct {
 	Status int
 	// Location is where a redirect points, or nil.
 	Location *url.URL
+	// Challenge says the answer asked for a login: a 401, or a 403 that names how to sign in (WWW-Authenticate).
+	Challenge bool
 	// Cert is set for an https address whose handshake completed.
 	Cert *Cert
 }
@@ -84,7 +87,17 @@ func (i Inspector) InspectPublic(ctx context.Context, address string) Public {
 	if loc, err := out.resp.Location(); err == nil {
 		pub.Location = loc
 	}
+	if asksForLogin(out.resp) {
+		pub.Challenge, pub.Open, pub.Page = true, true, true
+		pub.Address, pub.Line = u.String(), fmt.Sprintf("HTTP %d in %s, asks for a login", out.resp.StatusCode, ms(out.elapsed))
+	}
 	return pub
+}
+
+// asksForLogin says whether the answer is a login wall: a route that gives one works, and a person signs in there.
+func asksForLogin(r *http.Response) bool {
+	return r.StatusCode == http.StatusUnauthorized ||
+		(r.StatusCode == http.StatusForbidden && r.Header.Get("Www-Authenticate") != "")
 }
 
 // publicURL is the parsed address when it is an http or https address deck may look at as a public one, else nil.

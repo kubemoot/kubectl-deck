@@ -46,7 +46,7 @@ func (c Checker) Check(ctx context.Context, r Route, look *portcheck.Public) Res
 	}
 	pub := *look
 	res.Checked, res.Line = true, pub.Line
-	res.Working = pub.Page
+	res.Working, res.Walled = pub.Page, pub.Challenge
 	if portcheck.IsRedirect(pub.Status) {
 		res.Login = LoginWall(pub.Location)
 	}

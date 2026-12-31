@@ -10,6 +10,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	clienttesting "k8s.io/client-go/testing"
+
+	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 )
 
 const (
@@ -141,6 +143,15 @@ func TestARejectedRouteIsNeverWorkingAndSaysWhy(t *testing.T) {
 	r := theRoute(t, crossRoute(acceptedStatus(condTrue, condTrue)))
 	res := Checker{}.Check(context.Background(), r.Route, nil)
 	if res.Working || res.Skipped || res.State() != "not used (no ReferenceGrant)" || !strings.Contains(strings.Join(res.Notes, " "), "no ReferenceGrant in namespace "+nsMon) {
+		t.Errorf("%+v %q", res, res.State())
+	}
+}
+
+func TestARouteThatAsksForALoginIsWorking(t *testing.T) {
+	r := theRoute(t, httpRoute(nsMon, "r", hosts(hostGrafana), "", svcGrafana))
+	look := &portcheck.Public{Report: portcheck.Report{Page: true, Line: "HTTP 401 in 1 ms, asks for a login"}, Status: 401, Challenge: true}
+	res := Checker{}.Check(context.Background(), r.Route, look)
+	if !res.Working || res.State() != StateWalled {
 		t.Errorf("%+v %q", res, res.State())
 	}
 }
