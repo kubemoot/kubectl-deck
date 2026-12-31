@@ -344,8 +344,13 @@ func (l *lazy) mayFallBack() bool {
 }
 
 // fallBack puts the fallback's forward in the place of the refused one and returns the one to follow from here; nil when
-// the fallback failed too, so the next connection starts over.
+// the fallback failed too, so the next connection starts over, or when the refused one was replaced meanwhile.
 func (l *lazy) fallBack(refused Handle, st Status) Handle {
+	// A connection may have dropped the refused forward since its follower last looked. While it is still the one behind
+	// the listener, only this follower can make it droppable, so it stays until this turn is over.
+	if !l.follows(refused) {
+		return nil
+	}
 	fw, note, ok := l.spec.Fallback(l.ctx)
 	if !ok {
 		l.mu.Lock()
