@@ -44,6 +44,39 @@ install -m 0755 kubectl-deck ~/.local/bin/
 
 On Windows, unzip the archive and put `kubectl-deck.exe` in a folder on your PATH.
 
+## GitHub Actions
+
+The action in `setup/` installs deck on a runner (Linux, macOS or Windows on amd64 or arm64). It downloads the release
+archive, verifies the signature of `checksums.txt` with cosign against the release workflow, checks the archive's
+checksum, and puts `kubectl-deck` on the job's `PATH`. Pin it by the full commit sha of a release:
+
+```yaml
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      # a step before this one writes the kubeconfig, with the context named below
+      - uses: kubemoot/kubectl-deck/setup@<full commit sha> # <release tag>
+        with:
+          forwards: |
+            grafana
+            prometheus
+          context: ci
+      - run: curl -fsS "${DECK_GRAFANA_URL%/}/api/health"
+```
+
+| Input | Meaning |
+|-------|---------|
+| `version` | the release tag to install; empty takes the latest, which asks the GitHub API with no token (set it when the runner's address is rate limited) |
+| `forwards` | entry names, one per line or separated by commas; empty only installs |
+| `context` | the kubeconfig context of the forwards; needed with `forwards` |
+| `wait-timeout` | passed to `kubectl deck up` as `--wait-timeout` (default `2m`) |
+
+With `forwards`, the action runs `kubectl deck up <names> --context <context> -o env` in the background, waits until
+every app answers (see [Waiting for the app](commands.md#waiting-for-the-app)) and adds each `DECK_<NAME>_URL` to the
+job's environment for the later steps. The forwards stay up until the job ends. When one fails, the step fails with deck's
+message. The action needs `kubectl` on the runner for `forwards`, and `unzip` on Windows.
+
 ## Upgrade and uninstall
 
 | Installed with | Upgrade | Uninstall |

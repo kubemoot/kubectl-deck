@@ -1,0 +1,46 @@
+name: Set up kubectl deck
+description: Install kubectl deck from a signed release, and optionally hold port-forwards for the rest of the job
+branding:
+  icon: anchor
+  color: blue
+
+inputs:
+  version:
+    description: The release tag to install; the latest release when empty
+    required: false
+    default: latest
+  forwards:
+    description: Entry names to forward, one per line or separated by commas; empty only installs
+    required: false
+    default: ''
+  context:
+    description: The kubeconfig context of the forwards; needed when forwards is set
+    required: false
+    default: ''
+  wait-timeout:
+    description: Passed to kubectl deck up as --wait-timeout
+    required: false
+    default: 2m
+
+runs:
+  using: composite
+  steps:
+    - name: Install cosign
+      uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+    - name: Install kubectl deck
+      shell: bash
+      env:
+        SETUP_VERSION: ${{ inputs.version }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: bash "${ACTION_PATH}/install.sh" install
+
+    - name: Start the forwards
+      if: inputs.forwards != ''
+      shell: bash
+      env:
+        SETUP_FORWARDS: ${{ inputs.forwards }}
+        SETUP_CONTEXT: ${{ inputs.context }}
+        SETUP_WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: bash "${ACTION_PATH}/install.sh" forwards
