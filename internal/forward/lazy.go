@@ -301,7 +301,8 @@ func (l *lazy) follow(inner Handle) {
 	defer l.wg.Done()
 	for inner != nil {
 		select {
-		case st := <-inner.Updates():
+		case sent := <-inner.Updates():
+			st := settled(inner, sent)
 			switch {
 			case !l.follows(inner):
 				return // another took its place
@@ -316,6 +317,15 @@ func (l *lazy) follow(inner Handle) {
 			return
 		}
 	}
+}
+
+// settled is the state to act on for a state the forward sent: the forward's own when a later attempt has succeeded
+// since, because a refusal that was overtaken is no longer true.
+func settled(inner Handle, sent Status) Status {
+	if now := inner.Status(); now.State == Up {
+		return now
+	}
+	return sent
 }
 
 // follows says whether the forward is still the one behind the listener.
@@ -356,7 +366,7 @@ func (l *lazy) fallBack(refused Handle, st Status) Handle {
 		l.mu.Lock()
 		l.noFallback = true
 		l.mu.Unlock()
-		l.show(st)
+		l.show(settled(refused, st))
 		return refused
 	}
 	refused.Stop()
