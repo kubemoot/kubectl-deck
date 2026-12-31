@@ -50,6 +50,19 @@ jobs:
           GOTOOLCHAIN: local
         run: go test -short -count=1 ./...
 
+  # The setup action's script, with fakes in place of curl, cosign and kubectl (no network, no cluster).
+  setup-action:
+    name: setup action
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # a safety net; the job takes seconds
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the setup action's script
+        run: bash setup/install.test.sh
+
   # Tidy check, lint, the race detector, the architecture rules and every script test: the same gates the
   # pre-push hook runs (Makefile), at the Makefile's pinned linter version.
   verify:
