@@ -18,7 +18,7 @@ func TestTheRoadmapExistsAndIsLinkedFromTheReadmeAndTheDocsIndex(t *testing.T) {
 			t.Errorf("the roadmap lacks %q", section)
 		}
 	}
-	for file, link := range map[string]string{"README.md": "docs/roadmap.md", "docs/index.md": "roadmap.md"} {
+	for file, link := range map[string]string{"README.md": "https://kubemoot.github.io/kubectl-deck/docs/roadmap/", "docs/index.md": "roadmap.md"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
