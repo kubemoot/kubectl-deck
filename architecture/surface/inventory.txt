@@ -54,6 +54,8 @@ flag	deck stop	--all
 flag	deck stop	--force	
 flag	deck stop	--yes	
 flag	deck up	--forward	
+flag	deck up	--health-path	
 flag	deck up	--on-first-use	
 flag	deck up	--output	-o
 flag	deck up	--tag	
+flag	deck up	--wait-timeout	

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -48,8 +49,7 @@ var errUpFailed = errors.New("not every forward started; see the failed lines")
 
 func (a *app) upCmd() *cobra.Command {
 	var tags []string
-	var output string
-	var onFirstUse bool
+	var o upOptions
 	cmd := &cobra.Command{
 		Use:   "up [name...] [-- command [args...]]",
 		Short: "Start the forwards of entries for a script, with no menu and no browser",
@@ -60,13 +60,18 @@ required: a script must never act on whatever context is current.
 With --on-first-use, or for an entry whose settings say start on-first-use, up binds the local port at once and starts
 the forward on the first connection to it; the line says "waiting for first use".
 
-up waits for the state of each forward (up or failed), then prints one line per entry on standard output, with its name,
+up waits until the app behind each forward answers: a status below 500, so a redirect or a login wall counts.
+--health-path asks another path. --wait-timeout (default 2m) is a safety net: an app that has not answered by then is
+failed, with what was last seen, and its forward stopped; 0 does not wait. A forward that starts on first use is not
+waited for.
+
+up then prints one line per entry on standard output, with its name,
 address and state separated by tabs, and a last line "ready". A script waits for that line. -o json prints the same as one
 JSON object per line. A forward another deck already holds is used as it is; when that deck ends, up takes the forward
 over, on the same local port when it is free, and says so on standard error. A link entry is only printed, and a command
 entry is not run. Changes of a forward's state after "ready" go to standard error.
 
-With -- and a command, up starts the forwards, waits until every one is up, then runs the command with its input and
+With -- and a command, up starts the forwards, waits until every app answers, then runs the command with its input and
 output attached. If one cannot come up, the command does not run. The command's environment has DECK_<NAME>_URL and
 DECK_<NAME>_PORT for each forward, <NAME> being the entry name uppercased with every other character turned into "_";
 two names that give the same variables are refused. SIGINT and SIGTERM go to the command; an
@@ -81,6 +86,7 @@ command goes on, and up exits with the command's status.`,
 		Example: `  kubectl deck up grafana --context homelab
   kubectl deck up --tag lab --context homelab -o json
   kubectl deck up grafana prometheus --context staging -n monitoring
+  kubectl deck up grafana --context homelab --health-path /api/health -- ./smoke-test.sh
   kubectl deck up grafana --context homelab -- sh -c 'curl -sf "$DECK_GRAFANA_URL"'`,
 		Args: cobra.ArbitraryArgs,
 		ValidArgsFunction: func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
@@ -94,19 +100,29 @@ command goes on, and up exits with the command's status.`,
 			if err != nil {
 				return err
 			}
-			want, err := a.checkUp(names, tags, output)
+			want, err := a.checkUp(names, tags, o)
 			if err != nil {
 				return err
 			}
-			return a.runUp(cmd, names, want, command, output == outputJSON, onFirstUse)
+			return a.runUp(cmd, names, want, command, o)
 		},
 	}
 	addTagFlag(cmd, &tags, "also start every entry that has all the given tags (repeat the flag, or separate with commas)")
-	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
-	cmd.Flags().BoolVar(&onFirstUse, "on-first-use", false, "bind each local port at once and start each forward on the first connection to it")
+	cmd.Flags().StringVarP(&o.output, "output", "o", outputText, "output format: text or json")
+	cmd.Flags().BoolVar(&o.onFirstUse, "on-first-use", false, "bind each local port at once and start each forward on the first connection to it")
+	cmd.Flags().StringVar(&o.healthPath, healthPathFlag, "", "wait for this path of each app to answer, in place of the path of its entry")
+	cmd.Flags().DurationVar(&o.wait, waitTimeoutFlag, waitTimeout, "give up on an app that has not answered after this long (a safety net); 0 does not wait")
 	cmd.Flags().BoolVar(&a.forward, "forward", false, "forward even in a context the settings mark as production, where up refuses without it; no credential is copied or sent")
 	cmd.SetFlagErrorFunc(usageFlagError)
 	return cmd
+}
+
+// upOptions are the flags of up.
+type upOptions struct {
+	output     string
+	onFirstUse bool
+	healthPath string
+	wait       time.Duration
 }
 
 // checkUpProduction refuses to start forwards in a production context that did not ask for them with --forward.
@@ -120,19 +136,22 @@ func (a *app) checkUpProduction(s *session.Session) error {
 // usageFlagError makes a bad flag a usage error, so it exits with status 2.
 func usageFlagError(_ *cobra.Command, err error) error { return usageError{err.Error()} }
 
-func (a *app) checkUp(names, tags []string, output string) ([]string, error) {
+func (a *app) checkUp(names, tags []string, o upOptions) ([]string, error) {
 	switch {
 	case *a.flags.Context == "":
 		return nil, usageError{upNeedsContext}
 	case len(names) == 0 && len(tags) == 0:
 		return nil, usageError{"up needs at least one entry name, or --tag"}
-	case output != outputText && output != outputJSON:
+	case o.output != outputText && o.output != outputJSON:
 		return nil, usageError{fmt.Sprintf("--output must be %s or %s", outputText, outputJSON)}
+	}
+	if err := checkWaitFlags(o.healthPath, o.wait); err != nil {
+		return nil, err
 	}
 	return tagFlag(tags)
 }
 
-func (a *app) runUp(cmd *cobra.Command, names, tags, command []string, asJSON, onFirstUse bool) error {
+func (a *app) runUp(cmd *cobra.Command, names, tags, command []string, o upOptions) error {
 	ctx := cmd.Context()
 	s, err := a.clusterSession(ctx, cmd.ErrOrStderr())
 	if err != nil {
@@ -153,21 +172,25 @@ func (a *app) runUp(cmd *cobra.Command, names, tags, command []string, asJSON, o
 		return err
 	}
 	a.sayUnusedRoutes(ctx, cmd.ErrOrStderr(), s, m, entries)
+	report := upReport{
+		asJSON: o.output == outputJSON, errOut: cmd.ErrOrStderr(),
+		wait: appWait{path: o.healthPath, timeout: o.wait, check: a.appAnswers},
+	}
 	if len(command) > 0 {
-		startNow(cmd.ErrOrStderr(), s, entries, onFirstUse)
-		return a.runWith(cmd, s, entries, command, asJSON)
+		startNow(cmd.ErrOrStderr(), s, entries, o.onFirstUse)
+		return a.runWith(cmd, s, entries, command, report)
 	}
 	s.HonorStart = true
-	if onFirstUse {
+	if o.onFirstUse {
 		startOnFirstUse(entries)
 	}
-	return a.holdUp(cmd, s, entries, asJSON)
+	return a.holdUp(cmd, s, entries, report)
 }
 
 // holdUp starts the forwards, says they are ready and holds them until the run is told to end.
-func (a *app) holdUp(cmd *cobra.Command, s *session.Session, entries []entry.Entry, asJSON bool) error {
+func (a *app) holdUp(cmd *cobra.Command, s *session.Session, entries []entry.Entry, report upReport) error {
 	ctx := cmd.Context()
-	lines, last, err := startAndReport(ctx, cmd.OutOrStdout(), s, entries, asJSON, upLine{State: upReady})
+	lines, last, err := startAndReport(ctx, s, entries, report.to(cmd.OutOrStdout(), upLine{State: upReady}))
 	if errors.Is(err, errEndedEarly) {
 		return a.endUp(cmd, s, nil)
 	}
@@ -179,7 +202,7 @@ func (a *app) holdUp(cmd *cobra.Command, s *session.Session, entries []entry.Ent
 		return failed
 	}
 	following := followHeld(ctx, s, entries, lines)
-	said := &saidAddresses{out: cmd.OutOrStdout(), asJSON: asJSON, lines: lines}
+	said := &saidAddresses{out: cmd.OutOrStdout(), asJSON: report.asJSON, lines: lines}
 	lost := watchUp(ctx, upWatch{w: cmd.ErrOrStderr(), s: s, entries: entries, last: last, f: following, failed: endOnFailure, said: said})
 	following.stop() // a take over that is under way ends before the forwards are stopped
 	if lost != nil {
@@ -191,16 +214,35 @@ func (a *app) holdUp(cmd *cobra.Command, s *session.Session, entries []entry.Ent
 // errEndedEarly is that of a run told to end while the forwards were starting.
 var errEndedEarly = errors.New("ended while the forwards were starting")
 
-// startAndReport starts every entry and writes their lines to w, then those of tail. It returns the lines with the
-// states the forwards had before they were written: whatever reacts to a line may change a state at once, and that
-// change must not be taken as the starting state. A run told to end meanwhile writes nothing.
-func startAndReport(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, asJSON bool, tail ...upLine) ([]upLine, []forward.Status, error) {
+// upReport is how up says what it started: where the lines go, in which form, and how it waits for the apps.
+type upReport struct {
+	// out takes the lines, errOut what is said while waiting.
+	out, errOut io.Writer
+	asJSON      bool
+	wait        appWait
+	// tail are lines written after those of the entries.
+	tail []upLine
+}
+
+// to is the report written to out, with the tail after the lines.
+func (r upReport) to(out io.Writer, tail ...upLine) upReport {
+	r.out, r.tail = out, tail
+	return r
+}
+
+// startAndReport starts every entry, waits for the apps and writes their lines, then those of the tail. It returns the
+// lines with the states the forwards had before they were written: whatever reacts to a line may change a state at once,
+// and that change must not be taken as the starting state. A run told to end meanwhile writes nothing.
+func startAndReport(ctx context.Context, s *session.Session, entries []entry.Entry, r upReport) ([]upLine, []forward.Status, error) {
 	lines := startAll(ctx, s, entries)
+	if ctx.Err() == nil {
+		awaitApps(ctx, r.errOut, s, entries, lines, r.wait)
+	}
 	if ctx.Err() != nil {
 		return nil, nil, errEndedEarly
 	}
 	last := statuses(s, entries)
-	return lines, last, writeUpLines(w, slices.Concat(lines, tail), asJSON)
+	return lines, last, writeUpLines(r.out, slices.Concat(lines, r.tail), r.asJSON)
 }
 
 // endUp stops the forwards, releases their locks and says so when a termination signal ended the run.

@@ -113,7 +113,7 @@ func childSignals() (<-chan os.Signal, func()) {
 
 // runWith starts the forwards and, when every one is up, runs the command beside them; it stops the forwards it started
 // when the command ends and ends with the command's exit status.
-func (a *app) runWith(cmd *cobra.Command, s *session.Session, entries []entry.Entry, command []string, asJSON bool) error {
+func (a *app) runWith(cmd *cobra.Command, s *session.Session, entries []entry.Entry, command []string, report upReport) error {
 	if err := checkEnvNames(entries); err != nil {
 		return err
 	}
@@ -124,7 +124,7 @@ func (a *app) runWith(cmd *cobra.Command, s *session.Session, entries []entry.En
 	signals, stopSignals := childSignals()
 	defer stopSignals()
 	ctx := cmd.Context()
-	lines, last, err := startAndReport(ctx, cmd.ErrOrStderr(), s, entries, asJSON)
+	lines, last, err := startAndReport(ctx, s, entries, report.to(cmd.ErrOrStderr()))
 	if errors.Is(err, errEndedEarly) {
 		return a.endUp(cmd, s, commandExit{exitInterrupted})
 	}
@@ -134,7 +134,7 @@ func (a *app) runWith(cmd *cobra.Command, s *session.Session, entries []entry.En
 	if failed := failedStart(lines); failed != nil {
 		return a.endUp(cmd, s, failed)
 	}
-	beside := watchBeside(ctx, cmd.ErrOrStderr(), s, entries, lines, last, asJSON)
+	beside := watchBeside(ctx, cmd.ErrOrStderr(), s, entries, lines, last, report.asJSON)
 	status, err := execx.Attached(command, commandEnv(entries, lines), a.streams.In, a.streams.Out, a.streams.Err,
 		execx.Relay{Signals: signals, FromTerminal: a.fromTerminal})
 	beside()

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -218,6 +219,7 @@ func newHarness(t *testing.T, entries ...entry.Entry) *harness {
 		return s, nil
 	}
 	a.terminal = func() bool { return true }
+	a.appAnswers = func(context.Context, string) (int, error) { return http.StatusOK, nil }
 	h.app = a
 	return h
 }

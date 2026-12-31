@@ -187,6 +187,12 @@ one more connection that completes a handshake and sends the same request over i
 certificate, since it names another host; nothing but the request line and headers is sent, and the browser verifies the
 certificate itself when it opens an `https` address.
 
+`kubectl deck up` waits for the app behind each forward it starts or uses: an unauthenticated `HEAD` (a `GET` when the
+server refuses `HEAD`) to the forward's loopback address, or to `--health-path`, repeated with a growing pause until the
+status is below 500 or `--wait-timeout` ends. It sends no cookie and no credential, follows no redirect and closes the
+response unread. For an `https` forward the certificate is not verified: the hop is deck's own loopback port-forward
+inside the API server's verified tunnel, and the answer only says that the app is there. `--wait-timeout 0` sends nothing.
+
 With several ports to choose from, deck makes these connections to each port, forwarding to at most 32 ports and looking at 8 at a time,
 all within one 3 second deadline that includes forward start-up (a port not finished by then is reported as no answer); the forwards it does not keep stop as soon as the ports have been looked at.
 
