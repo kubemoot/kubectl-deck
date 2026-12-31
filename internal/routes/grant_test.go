@@ -12,6 +12,8 @@ import (
 	clienttesting "k8s.io/client-go/testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
+
+	"github.com/kubemoot/kubectl-deck/internal/discovery"
 )
 
 const (
@@ -99,14 +101,17 @@ func TestARouteOfAnotherNamespaceNeedsAReferenceGrant(t *testing.T) {
 }
 
 func TestGrantsThatCannotBeListedAllowNothing(t *testing.T) {
-	for name, err := range map[string]error{
-		"forbidden":  forbidden("referencegrants"),
-		"not served": apierrors.NewNotFound(schema.GroupResource{Resource: "referencegrants"}, ""),
+	for name, c := range map[string]struct {
+		err  error
+		want string
+	}{
+		"forbidden":  {forbidden("referencegrants"), discovery.WhyGrantsRefused},
+		"not served": {apierrors.NewNotFound(schema.GroupResource{Resource: "referencegrants"}, ""), RejectNoGrant},
 	} {
 		dyn := dynamicOf(crossRoute(acceptedStatus(condTrue, condTrue)), goodGrant(verGrantV))
-		denyList(dyn, "referencegrants", err)
+		denyList(dyn, "referencegrants", c.err)
 		got := finder(t, dyn).Find(context.Background(), query())
-		if len(got) != 1 || got[0].Rejected != RejectNoGrant || !strings.Contains(strings.Join(got[0].Facts, " "), "cannot list the ReferenceGrants") {
+		if len(got) != 1 || got[0].Rejected != c.want || !strings.Contains(strings.Join(got[0].Facts, " "), "cannot list the ReferenceGrants") {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
