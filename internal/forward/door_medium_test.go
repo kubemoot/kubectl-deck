@@ -29,6 +29,17 @@ func noWatches(cs *fake.Clientset) {
 	})
 }
 
+// unwatchedCluster is a ready cluster behind a link a test cuts, where no watch ever opens. The Service selects its
+// pods: for one with no selector deck opens a watch of its own that the cluster cannot refuse, and its opening is news.
+func unwatchedCluster() (*fake.Clientset, *link) {
+	svc := service(httpPort())
+	svc.Spec.Selector = map[string]string{"app": "g"}
+	cs := fake.NewClientset(svc, slice("a", "http", 3000, endpoint{pod: "g-1", ready: yes()}))
+	l := newLink(cs)
+	noWatches(cs) // after the link, so that it answers first
+	return cs, l
+}
+
 // knockOn connects to the port and waits for deck to close the connection.
 func knockOn(t *testing.T, port int) {
 	t.Helper()
@@ -42,9 +53,7 @@ func knockOn(t *testing.T, port int) {
 }
 
 func TestMediumAConnectionBringsADormantForwardBackWithoutAnyWatch(t *testing.T) {
-	cs := readyCluster()
-	l := newLink(cs)
-	noWatches(cs)
+	cs, l := unwatchedCluster()
 	be := newFakeBackend()
 	c := &Client{Kubernetes: cs, Backend: cutBackend{be, l}, RetryDelay: time.Millisecond}
 	spec := svcSpec()
@@ -96,9 +105,7 @@ func wantAnswer(t *testing.T, h Handle, line string) {
 }
 
 func TestMediumAConnectionMakesADormantForwardOnFirstUseReconnect(t *testing.T) {
-	cs := readyCluster()
-	l := newLink(cs)
-	noWatches(cs)
+	cs, l := unwatchedCluster()
 	be := &echoBackend{started: make(chan string, 16), kill: make(chan error)}
 	h := lazyOn(t, &Client{Kubernetes: cs, Backend: cutBackend{be, l}, RetryDelay: time.Millisecond}, nil)
 	wantAnswer(t, h, "one")
