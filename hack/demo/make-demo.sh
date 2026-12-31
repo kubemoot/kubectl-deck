@@ -11,8 +11,16 @@
 # Needs: docker, kind, helm, kubectl, go, ffmpeg, node and npm (put node on PATH first). It downloads, with no sudo:
 # vhs (go install), ttyd (a static binary, when ttyd is not on PATH) and Playwright's Chromium.
 #
-# Usage: hack/demo/make-demo.sh [workdir]     (make demo)
+# With --media it builds the shorter animations and the screenshots of the docs instead, on the same cluster
+# (hack/demo/media.sh, which it sources).
+#
+# deck never reaches the real clipboard here: fake clipboard programs come first on PATH and discard what they get.
+#
+# Usage: hack/demo/make-demo.sh [--media] [workdir]     (make demo, make demo-media)
 set -euo pipefail
+
+MEDIA=
+if [[ ${1:-} == --media ]]; then MEDIA=1; shift; fi
 
 # Pinned versions. Playwright is pinned by package.json and package-lock.json beside this script. For the rest, Renovate
 # reads the comment above each one (renovate.json, the customManager for this file). The ttyd checksum is the sha256 of
@@ -35,12 +43,13 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 WORK=${1:-${TMPDIR:-/tmp}/deck-demo-work}
 OUT=$ROOT/docs/assets/deck-demo.gif
-mkdir -p "$WORK"/{bin,tools,xdg/config,xdg/cache,xdg/data,xdg/runtime}
+mkdir -p "$WORK"/{bin,tools,xdg/config,xdg/cache,xdg/data,xdg/state,xdg/runtime}
 chmod 700 "$WORK/xdg/runtime"
 
 export KUBECONFIG=$WORK/kc
 export XDG_CONFIG_HOME=$WORK/xdg/config XDG_CACHE_HOME=$WORK/xdg/cache XDG_DATA_HOME=$WORK/xdg/data
-export XDG_RUNTIME_DIR=$WORK/xdg/runtime
+export XDG_STATE_HOME=$WORK/xdg/state XDG_RUNTIME_DIR=$WORK/xdg/runtime
+unset KUBECTL_DECK_SETTINGS
 
 watcher_pid=
 cleanup() {
@@ -64,7 +73,17 @@ cp "$HERE/package.json" "$HERE/package-lock.json" "$HERE/capture.mjs" "$WORK/pw/
 (cd "$WORK/pw" && npm ci --silent && npx playwright install chromium)
 
 # --- deck, as kubectl-deck on a PATH that kubectl reads ---
-(cd "$ROOT" && CGO_ENABLED=0 go build -o "$WORK/bin/kubectl-deck" .)
+# The banner shows the latest release the tags name; a clone with no release tag builds as a development build.
+VERSION=$(git -C "$ROOT" tag --list 'v*' --sort=-v:refname | awk '!/-/ { sub(/^v/, ""); print; exit }')
+VERSION_FLAGS=${VERSION:+-X github.com/kubemoot/kubectl-deck/internal/version.Version=$VERSION}
+(cd "$ROOT" && CGO_ENABLED=0 go build -ldflags "$VERSION_FLAGS" -o "$WORK/bin/kubectl-deck" .)
+
+# --- fake clipboard programs, first on PATH: a copy is discarded and a paste is empty (powershell.exe is what deck runs
+# from WSL) ---
+for name in powershell.exe wl-copy wl-paste xclip xsel pbcopy pbpaste; do
+  printf '#!/bin/sh\ncat >/dev/null 2>&1 </dev/stdin || true\n' > "$WORK/bin/$name"
+  chmod +x "$WORK/bin/$name"
+done
 
 # --- the cluster ---
 kind delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" >/dev/null 2>&1 || true
@@ -85,6 +104,16 @@ printf '%s\n' "\$1" >> "$WORK/urls"
 SH
 chmod +x "$WORK/bin/record-browser"
 export BROWSER=$WORK/bin/record-browser
+# A terminal that takes color, and the built deck first on PATH.
+unset NO_COLOR REDUCE_MOTION
+export TERM=xterm-256color COLORTERM=truecolor
+export PATH=$WORK/bin:$WORK/tools:$PATH
+
+if [[ -n "$MEDIA" ]]; then
+  # shellcheck source=hack/demo/media.sh
+  source "$HERE/media.sh"
+  exit 0
+fi
 rm -f "$WORK/urls" "$WORK/headlamp.png" "$WORK/grafana.png"
 
 # nth_url waits until deck has opened the nth address, and prints it to a file.
@@ -106,10 +135,7 @@ nth_url() {
 ) &
 watcher_pid=$!
 
-# --- record the terminal, in a terminal that takes color ---
-unset NO_COLOR REDUCE_MOTION
-export TERM=xterm-256color COLORTERM=truecolor
-export PATH=$WORK/bin:$WORK/tools:$PATH
+# --- record the terminal ---
 (cd "$WORK" && vhs "$HERE/deck-demo.tape")
 wait "$watcher_pid"; watcher_pid=
 for shot in headlamp grafana; do
@@ -122,8 +148,8 @@ W=1000
 H=428
 BG=0x1a1b26
 PART_ONE_SECONDS=${PART_ONE_SECONDS:-9.1}
-FIT="scale=$W:$H:force_original_aspect_ratio=decrease:flags=lanczos,pad=$W:$H:(ow-iw)/2:(oh-ih)/2:color=$BG,fps=10,format=yuv420p"
-FADE=0.5
+FIT="scale=$W:$H:force_original_aspect_ratio=decrease:flags=lanczos,pad=$W:$H:(ow-iw)/2:(oh-ih)/2:color=$BG,fps=8,format=yuv420p"
+FADE=0.4
 HOLD=2.2
 TERM_LEN=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$WORK/demo-terminal.mp4")
 read -r STILL1 OFF1 OFF2 OFF3 < <(awk -v t="$TERM_LEN" -v a="$PART_ONE_SECONDS" -v f="$FADE" -v h="$HOLD" 'BEGIN{
@@ -131,6 +157,6 @@ read -r STILL1 OFF1 OFF2 OFF3 < <(awk -v t="$TERM_LEN" -v a="$PART_ONE_SECONDS" 
   printf "%.2f %.2f %.2f %.2f\n", s1, o1, o2, o3 }')
 STILL2=$(awk -v h="$HOLD" -v f="$FADE" 'BEGIN{print h+f}')
 ffmpeg -y -v error -i "$WORK/demo-terminal.mp4" -loop 1 -t "$STILL1" -i "$WORK/headlamp.png" -loop 1 -t "$STILL2" -i "$WORK/grafana.png" \
-  -filter_complex "[0:v]trim=0:${PART_ONE_SECONDS},setpts=PTS-STARTPTS,${FIT}[a];[0:v]trim=${PART_ONE_SECONDS},setpts=PTS-STARTPTS,${FIT}[c];[1:v]${FIT}[b];[2:v]${FIT}[d];[a][b]xfade=transition=fade:duration=$FADE:offset=${OFF1}[ab];[ab][c]xfade=transition=fade:duration=$FADE:offset=${OFF2}[abc];[abc][d]xfade=transition=fade:duration=$FADE:offset=${OFF3},split[s0][s1];[s0]palettegen=max_colors=160:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+  -filter_complex "[0:v]trim=0:${PART_ONE_SECONDS},setpts=PTS-STARTPTS,${FIT}[a];[0:v]trim=${PART_ONE_SECONDS},setpts=PTS-STARTPTS,${FIT}[c];[1:v]${FIT}[b];[2:v]${FIT}[d];[a][b]xfade=transition=fade:duration=$FADE:offset=${OFF1}[ab];[ab][c]xfade=transition=fade:duration=$FADE:offset=${OFF2}[abc];[abc][d]xfade=transition=fade:duration=$FADE:offset=${OFF3},split[s0][s1];[s0]palettegen=max_colors=160:stats_mode=diff[p];[s1][p]paletteuse=dither=none:diff_mode=rectangle" \
   -loop 0 "$OUT"
 ls -l "$OUT"
