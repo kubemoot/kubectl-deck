@@ -33,7 +33,7 @@ func TestTheReportOfAnEndedForwardNeverOverwritesTheNextOne(t *testing.T) {
 	be := newFakeBackend()
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &run{
-		c: &Client{Kubernetes: cs, Backend: be}, spec: svcSpec(), ctx: ctx, cancel: cancel,
+		c: &Client{Kubernetes: cs, Backend: portless{be}}, spec: svcSpec(), ctx: ctx, cancel: cancel,
 		res: resolver{client: cs}, wake: make(chan struct{}, 1), updates: make(chan Status, updateBuffer),
 	}
 	t.Cleanup(func() {
@@ -53,6 +53,14 @@ func TestTheReportOfAnEndedForwardNeverOverwritesTheNextOne(t *testing.T) {
 	if st.Denied || r.Status() != st || len(be.Calls()) != 2 {
 		t.Fatalf("after %d forwards: %+v", len(be.Calls()), r.Status())
 	}
+}
+
+// portless reports no local port. The fake backend listens on nothing, so the port it names belongs to nobody and any
+// other program may take it before the next forward checks it, which the run rightly reports as a port in use.
+type portless struct{ Backend }
+
+func (p portless) Forward(ctx context.Context, namespace, pod string, local, remote int, ready func(int)) error {
+	return p.Backend.Forward(ctx, namespace, pod, local, remote, func(int) { ready(0) })
 }
 
 // wakeAndAwaitTheNext reconciles, as a watch wake would, and when that started another forward waits until it is up.
