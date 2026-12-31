@@ -134,7 +134,7 @@ func (a *app) runWith(cmd *cobra.Command, s *session.Session, entries []entry.En
 	if failed := failedStart(lines); failed != nil {
 		return a.endUp(cmd, s, failed)
 	}
-	beside := watchBeside(ctx, cmd.ErrOrStderr(), s, entries, lines, last, report.asJSON)
+	beside := watchBeside(ctx, cmd.ErrOrStderr(), s, entries, lines, last, report.format)
 	status, err := execx.Attached(command, commandEnv(entries, lines), a.streams.In, a.streams.Out, a.streams.Err,
 		execx.Relay{Signals: signals, FromTerminal: a.fromTerminal})
 	beside()
@@ -153,7 +153,7 @@ func (a *app) runWith(cmd *cobra.Command, s *session.Session, entries []entry.En
 
 // watchBeside says on w what happens to the forwards while the command runs, taking over one whose holder ends, until the
 // returned function is called.
-func watchBeside(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, lines []upLine, last []forward.Status, asJSON bool) func() {
+func watchBeside(ctx context.Context, w io.Writer, s *session.Session, entries []entry.Entry, lines []upLine, last []forward.Status, format string) func() {
 	// The command goes on when deck is told to end, until it ends itself.
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	following := followHeld(ctx, s, entries, lines)
@@ -163,7 +163,7 @@ func watchBeside(ctx context.Context, w io.Writer, s *session.Session, entries [
 		// A forward that cannot be taken over is said, and the others are still watched: the command goes on.
 		// The command's variables are final, since every forward started now; an address that changes all the same is
 		// said where the first lines were.
-		said := &saidAddresses{out: w, asJSON: asJSON, lines: slices.Clone(lines)}
+		said := &saidAddresses{out: w, format: format, lines: slices.Clone(lines)}
 		_ = watchUp(ctx, upWatch{w: w, s: s, entries: entries, last: last, f: following, said: said, failed: func(err error) error {
 			_, _ = fmt.Fprintln(w, sanitize.Line(err.Error()))
 			return nil

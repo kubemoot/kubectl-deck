@@ -347,7 +347,7 @@ kubectl deck up --tag lab --context homelab -o json
 |------|---------|
 | `--context` | required: up refuses without it, so a script never acts on whatever context is current |
 | `--tag` | also start every entry that has all the given tags (hidden entries are left out; name them to include them) |
-| `-o`, `--output` | `text` (default) or `json` |
+| `-o`, `--output` | `text` (default), `json` or [`env`](#variables-for-ci) |
 | `--on-first-use` | bind each local port at once and start each forward on the first connection to it |
 | `--forward` | forward in a context your settings mark as [production](production.md), where `up` refuses without it (exit status 2); no login is copied there either way |
 | `--health-path` | wait for this path of each app, such as `/healthz`, in place of the path of its entry |
@@ -398,6 +398,23 @@ while IFS=$'\t' read -r name address state; do
 done < lines
 kill "$pid"
 ```
+
+### Variables for CI
+
+`-o env` prints one line `DECK_<NAME>_URL=<url>` on standard output for each forward that is up, or waits for its first
+use, with the [names and addresses the command after `--` gets](#run-a-command-with-the-forwards), then `# ready`, and
+keeps holding the forwards as `up` does. Two names that give the same variable are a usage error. When an entry fails,
+`up` says which on standard error, writes no `# ready` and exits 1. `-o env` cannot be combined with `--`. deck writes no
+file; a job runs it in the background, waits for `# ready` and takes the lines:
+
+```sh
+kubectl deck up grafana --context homelab -o env > urls.env &
+pid=$!
+until grep -qx '# ready' urls.env; do kill -0 "$pid" || exit 1; sleep 1; done
+grep '^DECK_' urls.env >> "$GITHUB_ENV"
+```
+
+A GitHub Actions job can use the [setup action](install.md#github-actions) instead.
 
 ### Waiting for the app
 
