@@ -1,5 +1,5 @@
 <!-- release: 0.4.0 -->
-**kubectl deck 0.4.0: from a kind cluster on your laptop to production, and into CI.** deck now opens only the routes your cluster vouches for, adds a production seatbelt, waits until your apps answer, hands CI its addresses, and comes with a tutorial, a FAQ and a GitHub Action. Upgrade now: this release fixes a security bug in 0.3.0.
+**kubectl deck 0.4.0: from a kind cluster on your laptop to production, and into CI.** deck now opens only the routes your cluster vouches for, adds a production mode, waits until your apps answer, hands CI its addresses, and comes with a tutorial, a FAQ and a GitHub Action. Upgrade now: this release fixes a security bug in 0.3.0.
 
 ### Fixed
 
@@ -10,7 +10,7 @@
 
 ### New
 
-- **A production seatbelt.** Mark a context `production: true` and deck opens routes only, copies and sends no login, forwards only with `--forward`, and shows a banner. A cluster can name itself with a `kube-public/kubectl-deck-policy` ConfigMap, and `kubectl deck policy` shows it. deck is exactly as powerful as your kubeconfig, and no more: the seatbelt guards against slips, and RBAC stays the control.
+- **Production mode, for people who hold admin access.** Mark a context `production: true`, and deck stops doing the things that go wrong quietly on a production cluster: it copies and sends no login, and it starts no port-forward unless you add `--forward`. It opens only the routes the cluster itself publishes, and shows a PRODUCTION banner so you always know where you are. It restricts nobody: what anyone can do is still decided by RBAC, and deck is exactly as powerful as your kubeconfig, and no more. A cluster can label itself with a `kube-public/kubectl-deck-policy` ConfigMap, and `kubectl deck policy` shows the label.
 - **`up` waits until your apps answer,** not only until the forward is up, for web apps. `--health-path` picks the path and `--wait-timeout` sets the safety net. Databases and other ports are ready when their forward is.
 - **`up -o env`** prints `DECK_<NAME>_URL` lines for CI to read.
 - **A GitHub Action** that installs a verified deck (Sigstore signature checked) and holds forwards for later steps.

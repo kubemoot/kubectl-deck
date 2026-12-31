@@ -102,8 +102,9 @@ How the menu works, every key and every command: [docs/usage.md](docs/usage.md) 
 
 ## Production clusters
 
-deck opens a cluster's sanctioned routes first and never adds access. For the people who hold elevated rights, a
-per-context production mode is a seatbelt: routes only, no credentials copied, forwards only when asked for. See
+deck opens a cluster's sanctioned routes first and never adds access. For the people who hold admin access,
+production mode, set per context, guards against slips: routes only, no credentials copied, forwards only when asked
+for. It restricts nobody; RBAC stays the control. See
 [docs/production.md](docs/production.md) and the [permissions](docs/permissions.md) each feature uses.
 
 ## Security
