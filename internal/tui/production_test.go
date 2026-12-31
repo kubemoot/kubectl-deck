@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/kubemoot/kubectl-deck/internal/menu"
 )
 
 const clusterWords = "prod-eu-west (PCI)"
@@ -35,5 +37,16 @@ func TestALabelAloneIsAHeaderFactNotABanner(t *testing.T) {
 	_, out := headerView(t, Header{Context: "p", Label: clusterWords}, 140, 40)
 	if strings.Contains(out, strings.TrimSpace(productionWord)) || !strings.Contains(out, clusterWords) {
 		t.Errorf("%s", out)
+	}
+}
+
+func TestAProductionContextDoesNotSayTheLoginIsSent(t *testing.T) {
+	m, _ := headerView(t, Header{Context: "p", Production: true}, 140, 40)
+	if got := m.sentByWords(menu.LoginClipboard); !strings.Contains(got, "not sent") {
+		t.Errorf("%q", got)
+	}
+	plain, _ := headerView(t, Header{Context: "p"}, 140, 40)
+	if got := plain.sentByWords(menu.LoginClipboard); got != loginModeWords(menu.LoginClipboard) {
+		t.Errorf("%q", got)
 	}
 }

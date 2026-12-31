@@ -499,7 +499,7 @@ func (m Model) detailFields(r menu.Row) []field {
 	fields = append(fields, opensFields(r)...)
 	fields = append(fields,
 		field{"login", r.Login, ""},
-		field{"sent by", loginModeWords(r.LoginMode), ""},
+		field{"sent by", m.sentByWords(r.LoginMode), ""},
 		field{"tags", strings.Join(r.Tags, ", "), ""},
 		field{"from", r.SourceDetail(), ""},
 		field{"state", m.stateLine(r), ""},
@@ -508,6 +508,14 @@ func (m Model) detailFields(r menu.Row) []field {
 	)
 	fields = append(fields, sharedFields(r)...)
 	return append(fields, routeFields(r)...)
+}
+
+// sentByWords says how the login reaches the application; in a production context it does not.
+func (m Model) sentByWords(mode string) string {
+	if m.header.Production && loginModeWords(mode) != "" {
+		return "not sent: production context"
+	}
+	return loginModeWords(mode)
 }
 
 // sharedFields say which shared file set what, one to a line.
