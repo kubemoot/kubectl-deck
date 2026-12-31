@@ -105,3 +105,16 @@ archive on your PATH and make it executable. krew installs it for you on Linux a
 kubectl deck version
 kubectl deck settings path
 ```
+
+## What is supported
+
+- **deck releases**: the latest release. Fixes, security fixes included, go into a new release rather than into older
+  ones; `kubectl krew upgrade deck` takes it.
+- **Kubernetes**: the minor versions the Kubernetes project itself supports. deck follows each client-go release, and
+  client-go works with the API server one minor version either side.
+- **Platforms**: Linux, macOS and Windows on amd64 and arm64, and WSL. The short test tier runs on all three operating
+  systems on every change.
+- **Help**: deck has one maintainer, and help is best effort. Questions go to
+  [Discussions](https://github.com/kubemoot/kubectl-deck/discussions), bugs to
+  [issues](https://github.com/kubemoot/kubectl-deck/issues), and vulnerabilities to private reporting as
+  [SECURITY.md](https://github.com/kubemoot/kubectl-deck/blob/main/SECURITY.md) says.
