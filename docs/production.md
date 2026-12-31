@@ -3,6 +3,7 @@ title: "Production clusters"
 linkTitle: "Production"
 weight: 105
 description: "What controls access to a production cluster, and the seatbelt deck adds for the people who have it."
+aliases: ["/production.html"]
 ---
 
 # Production clusters
