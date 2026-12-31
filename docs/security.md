@@ -140,7 +140,7 @@ token in its path or query is stored in your settings file and shown in notes, s
   `$XDG_STATE_HOME/kubectl-deck` (default `~/.local/state/kubectl-deck`), and the lock records in
   `$XDG_RUNTIME_DIR/kubectl-deck`. A check fails the build if the writing packages name any other file.
 - **Releases.** Versions come from git tags. Each release has a keyless Sigstore signature on its checksum file and
-  SLSA build provenance. Dependencies and actions are pinned by digest and kept current by Renovate.
+  SLSA build provenance, and builds byte for byte the same: two builds of one commit give the same archives. Dependencies and actions are pinned by digest and kept current by Renovate.
 
 The rules are in `architecture/adl/`, and each has a check that fails the build when code breaks it.
 
