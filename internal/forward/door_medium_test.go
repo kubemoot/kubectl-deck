@@ -131,14 +131,16 @@ func TestMediumAConnectionToALostForwardOnFirstUseLooksAgain(t *testing.T) {
 	wantAnswer(t, h, "two")
 }
 
+// addReady creates the slice before the Service, so a look that runs between the two finds no Service and stays Lost.
+// The other way round it finds a Service with no Ready pod, which only a watch or a timer ends, and there is neither.
 func addReady(t *testing.T, cs *fake.Clientset) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := cs.CoreV1().Services("mon").Create(ctx, service(httpPort()), metav1.CreateOptions{}); err != nil {
-		t.Fatal(err)
-	}
 	sl := slice("a", "http", 3000, endpoint{pod: "g-1", ready: yes()})
 	if _, err := cs.DiscoveryV1().EndpointSlices("mon").Create(ctx, sl, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cs.CoreV1().Services("mon").Create(ctx, service(httpPort()), metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
 }
