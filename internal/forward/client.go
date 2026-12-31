@@ -590,6 +590,9 @@ func ignoreWatchProblem(error) {
 	// Nothing to report: see the slice watch.
 }
 
+// errNothingToWatch ends a watch loop that has nothing to watch: it is not a failure to retry, and not news.
+var errNothingToWatch = errors.New("nothing to watch")
+
 // servicePods watches the pods a Service selects; a Service with no selector has none to watch.
 func (r *run) servicePods(name string) func(context.Context) (watch.Interface, error) {
 	return func(ctx context.Context) (watch.Interface, error) {
@@ -598,7 +601,7 @@ func (r *run) servicePods(name string) func(context.Context) (watch.Interface, e
 			return nil, err
 		}
 		if len(svc.Spec.Selector) == 0 {
-			return watch.NewFake(), nil // nothing ever arrives
+			return nil, errNothingToWatch
 		}
 		return r.c.Kubernetes.CoreV1().Pods(r.spec.Namespace).Watch(ctx, metav1.ListOptions{LabelSelector: selectorOf(svc)})
 	}
@@ -626,6 +629,9 @@ func (r *run) watchCurrentPod(pod string) {
 func (r *run) watchLoop(ctx context.Context, open func(context.Context) (watch.Interface, error), note func(error)) {
 	for ctx.Err() == nil {
 		w, err := open(ctx)
+		if errors.Is(err, errNothingToWatch) {
+			return
+		}
 		if err != nil {
 			note(err)
 		} else {
