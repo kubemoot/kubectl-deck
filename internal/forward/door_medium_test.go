@@ -30,7 +30,7 @@ func noWatches(cs *fake.Clientset) {
 }
 
 // unwatchedCluster is a ready cluster behind a link a test cuts, where no watch ever opens. The Service selects its
-// pods: for one with no selector deck opens a watch of its own that the cluster cannot refuse, and its opening is news.
+// pods, so the pod watch is one the cluster refuses too.
 func unwatchedCluster() (*fake.Clientset, *link) {
 	svc := service(httpPort())
 	svc.Spec.Selector = map[string]string{"app": "g"}
