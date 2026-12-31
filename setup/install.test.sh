@@ -143,6 +143,10 @@ check "an unknown command is refused" 1 "$(run nonsense)"
 
 action="${here}/action.yml"
 check "every action is pinned by commit" 0 "$(grep -E '^ *(- )?uses:' "${action}" | grep -cvE 'uses: [^@]+@[0-9a-f]{40} # ' || true)"
+install_step="$(awk '/^    - name: / { on = /Install kubectl deck/ } on' "${action}")"
+for tool in SETUP_CURL SETUP_COSIGN SETUP_KUBECTL; do
+  check "the install step empties an inherited ${tool}" 1 "$(grep -cx "        ${tool}: ''" <<<"${install_step}")"
+done
 check "no input is expanded inside a script" 0 "$(grep -cE 'run:.*\$\{\{' "${action}" || true)"
 
 [ "${failures}" -eq 0 ] || { echo "${failures} failed"; exit 1; }
