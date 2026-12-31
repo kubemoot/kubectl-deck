@@ -257,10 +257,9 @@ func (c *controller) Header() tui.Header {
 	pin := c.s.Current()
 	c.mu.Lock()
 	k8s, label := c.k8s, c.label.Words()
-	production := c.m != nil && c.m.File != nil && c.m.File.Production(pin.Context)
 	c.mu.Unlock()
 	h := tui.Header{Context: pin.Context, Cluster: pin.ClusterLabel(), User: pin.User, K8s: k8s, OtherForwards: c.s.OtherForwards(),
-		Production: production, Label: label}
+		Production: c.s.Production(), Label: label}
 	switch {
 	case c.s.Switched():
 		h.ContextFrom = "switched in deck"

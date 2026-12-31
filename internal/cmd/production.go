@@ -42,7 +42,7 @@ func (a *app) chooseWay(ctx context.Context, errOut io.Writer, s *session.Sessio
 	if plan.e.Kind != entry.KindForward {
 		return plan, nil
 	}
-	link, best, why := a.productionRoute(ctx, s, m, plan.e)
+	link, best, why := a.productionOpen(ctx, s, m, plan.e)
 	if why != "" {
 		return plan, refusedInProduction(plan.e.Name, why, "--forward")
 	}
@@ -50,27 +50,42 @@ func (a *app) chooseWay(ctx context.Context, errOut io.Writer, s *session.Sessio
 	return openPlan{e: link}, nil
 }
 
-// productionRoute is the link to the entry's public route, or why there is none.
-func (a *app) productionRoute(ctx context.Context, s *session.Session, m *session.Menu, e entry.Entry) (entry.Entry, routes.Result, string) {
-	if _, ok := routeQuery(e); !ok {
-		return e, routes.Result{}, whyNotAService
+// productionOpen is productionRoute for the command line, which waits for the look at the entry's routes.
+func (a *app) productionOpen(ctx context.Context, s *session.Session, m *session.Menu, e entry.Entry) (entry.Entry, routes.Result, string) {
+	var book *routes.Book
+	if routesEnabled(m.File) {
+		book = a.bookOf(s)
 	}
-	if a.resPort != "" || a.resPath != "" || a.via == entry.ViaProxy || e.Via == entry.ViaProxy {
-		return e, routes.Result{}, whyNeedsForward
+	needsForward := a.resPort != "" || a.resPath != "" || a.via == entry.ViaProxy
+	return productionRoute(e, routesEnabled(m.File), needsForward, book, func() { a.lookAtRoutes(ctx, m, book, []entry.Entry{e}) })
+}
+
+// productionRoute is the link to the entry's public route in a production context, or why none opens it. checks says the
+// settings let deck look at routes, needsForward that the person asked for what only a forward does, and look, when set,
+// finds the routes first.
+func productionRoute(e entry.Entry, checks, needsForward bool, book *routes.Book, look func()) (entry.Entry, routes.Result, string) {
+	var none routes.Result
+	switch _, routed := routeQuery(e); {
+	case !routed:
+		return e, none, whyNotAService
+	case needsForward || e.Via == entry.ViaProxy:
+		return e, none, whyNeedsForward
+	case !checks:
+		return e, none, whyChecksOff
+	case book == nil:
+		return e, none, whyNoBook
 	}
-	if !routesEnabled(m.File) {
-		return e, routes.Result{}, whyChecksOff
+	if look != nil {
+		look()
 	}
-	book := a.bookOf(s)
-	if book == nil {
-		return e, routes.Result{}, whyNoBook
-	}
-	a.lookAtRoutes(ctx, m, book, []entry.Entry{e})
 	if link, best, ok := publicLink(e, book); ok {
 		return link, best, ""
 	}
 	found, _ := book.Lookup(e.Name)
-	return e, routes.Result{}, whyNone(found)
+	if !found.Done {
+		return e, none, whyUnchecked
+	}
+	return e, none, whyNone(found)
 }
 
 // whyNone says why no route of the entry is opened.
@@ -86,25 +101,15 @@ func whyNone(f routes.Found) string {
 
 // productionLink is what Enter opens in the menu of a production context: the public route, else why it cannot.
 func (c *controller) productionLink(e entry.Entry) (entry.Entry, string, error) {
-	name := e.Name
-	if _, ok := routeQuery(e); !ok {
-		return e, "", refusedInProduction(name, whyNotAService, "p")
-	}
-	if e.Via == entry.ViaProxy {
-		return e, "", refusedInProduction(name, whyNeedsForward, "p")
-	}
 	book := c.currentBook()
-	if book == nil {
-		return e, "", refusedInProduction(name, whyChecksOff, "p")
-	}
-	if link, best, ok := publicLink(e, book); ok {
+	link, best, why := productionRoute(e, routesEnabled(c.cur().File), false, book, nil)
+	switch why {
+	case "":
 		return link, viaWords(best, "p"), nil
+	case whyUnchecked:
+		return e, "", errors.New("production context: the public routes of " + sanitize.Line(e.Name) + " are still being checked; press enter again")
 	}
-	found, _ := book.Lookup(e.Name)
-	if !found.Done {
-		return e, "", errors.New("production context: the public routes of " + sanitize.Line(name) + " are still being checked; press enter again")
-	}
-	return e, "", refusedInProduction(name, whyNone(found), "p")
+	return e, "", refusedInProduction(e.Name, why, "p")
 }
 
 // policyCmd prints the manifest of the cluster's label. It reads and applies nothing.
