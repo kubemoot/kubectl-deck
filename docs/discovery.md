@@ -182,7 +182,7 @@ A link an annotation or the catalog named is not: it needs `"all"` (see [the lin
 entry that reaches its page through the service proxy (`via: proxy`, or `--via proxy` on `open`) keeps that way: a route
 that answers never changes it, and `p` in the menu opens it the same way. The checks are one HEAD request (one GET when the server refuses HEAD), no
 credential, no redirect followed, at most 64 KiB read and 4 seconds, never a body. A route is **working** when it answers as a
-web page: a 2xx or 3xx with `text/html`, a redirect, or a 401 or 403 with `text/html` (a page behind a login). A route that
+web page: a 2xx or 3xx with `text/html`, a redirect, a 401, a 403 with a `WWW-Authenticate` header or a 403 with `text/html` (a page behind a login). A route that
 answers as JSON, plain text or not at all is shown with what it said and is never opened by default. The checks run in the
 background after the menu shows, a few at a time, and each row updates as its answer comes in; `r` checks again. `settings.checkLinks: "off"` turns off the routes and their checks, and the
 rest of deck works as before.
@@ -206,9 +206,12 @@ from the handshake and the login wall come from the request, so they show only f
 - a cert-manager `Certificate` for the route's Secret (the Ingress `tls` block, or the Gateway listener's certificate
   reference) that is not Ready, with its reason; no word when cert-manager is not installed;
 - a login wall: a redirect to oauth2-proxy (`/oauth2/`), Dex (`/dex/`, or `/auth` with a `client_id`), Keycloak (`/realms/`),
-  Authelia, or Cloudflare Access (`cloudflareaccess.com`, `/cdn-cgi/access/`) is shown as `behind SSO (Dex)` and still counts
-  as working, since it is the real way in for a person. deck reads only the host and the path of the redirect and the names of
-  its query keys.
+  Authelia, Cloudflare Access (`cloudflareaccess.com`, `/cdn-cgi/access/`), Okta (`okta.com`, `oktapreview.com`,
+  `/oauth2/v1/authorize`), Microsoft Entra ID (`login.microsoftonline.com`), Google (`accounts.google.com`), Auth0
+  (`auth0.com`), Authentik (`/application/o/authorize`, `/if/flow/`) or Pomerium (`/.pomerium/`) is shown as
+  `behind SSO (Dex)` and still counts as working, since it is the real way in for a person. deck reads only the host and
+  the path of the redirect and the names of its query keys. A 401, or a 403 with `WWW-Authenticate`, that names no product
+  is shown as `behind a login` and counts as working too.
 
 See [security](security.md#public-routes) for the requests deck makes and the rights it uses.
 

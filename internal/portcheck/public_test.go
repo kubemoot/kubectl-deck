@@ -301,3 +301,34 @@ func TestInspectPublicDropsALocationItCannotParse(t *testing.T) {
 		t.Fatalf("a bad Location is dropped and the status stays: %+v", got)
 	}
 }
+
+func TestInspectPublicTakesALoginChallengeAsAWorkingPage(t *testing.T) {
+	for name, c := range map[string]struct {
+		status    int
+		challenge string
+		ctype     string
+		want      bool
+	}{
+		"401 with no type":        {http.StatusUnauthorized, "", "", true},
+		"401 of an API":           {http.StatusUnauthorized, "Bearer", "application/json", true},
+		"403 with a challenge":    {http.StatusForbidden, "Basic realm=x", "application/json", true},
+		"403 with no challenge":   {http.StatusForbidden, "", "application/json", false},
+		"200 with a header alone": {http.StatusOK, "Basic realm=x", "application/json", false},
+	} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if c.ctype != "" {
+				w.Header().Set(contentTyp, c.ctype)
+			}
+			if c.challenge != "" {
+				w.Header().Set("Www-Authenticate", c.challenge)
+			}
+			w.WriteHeader(c.status)
+		}))
+		var dialed []string
+		got := publicInspector(serverAddr(s), &dialed).InspectPublic(context.Background(), publicHTTP)
+		s.Close()
+		if got.Page != c.want || got.Challenge != c.want {
+			t.Errorf("%s: page=%v challenge=%v", name, got.Page, got.Challenge)
+		}
+	}
+}
