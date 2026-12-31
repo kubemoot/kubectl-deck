@@ -49,13 +49,15 @@ const (
 func httpRouteObject(namespace, service, host string) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
-		"metadata": map[string]any{"namespace": namespace, "name": service},
+		"metadata": map[string]any{"namespace": namespace, "name": service, "generation": int64(1)},
 		"spec": map[string]any{
-			"hostnames": []any{host},
-			"rules":     []any{map[string]any{"backendRefs": []any{map[string]any{"name": service}}}},
+			"parentRefs": []any{map[string]any{"name": "gw"}},
+			"hostnames":  []any{host},
+			"rules":      []any{map[string]any{"backendRefs": []any{map[string]any{"name": service}}}},
 		},
-		"status": map[string]any{"parents": []any{map[string]any{"conditions": []any{
-			map[string]any{"type": "Accepted", "status": "True"}, map[string]any{"type": "ResolvedRefs", "status": "True"},
+		"status": map[string]any{"parents": []any{map[string]any{"parentRef": map[string]any{"name": "gw"}, "conditions": []any{
+			map[string]any{"type": "Accepted", "status": "True", "observedGeneration": int64(1)},
+			map[string]any{"type": "ResolvedRefs", "status": "True", "observedGeneration": int64(1)},
 		}}}},
 	}}
 }

@@ -107,7 +107,7 @@ func httpRouteFor(u *unstructured.Unstructured, q Query) (Route, bool) {
 		r, ok := newRoute(KindHTTPRoute, u, schemeHTTPS, discovery.RouteHostnames(u), httpMatchPath(rule), q)
 		if ok {
 			r.Facts, r.parents = httpRouteFacts(u), parentsOf(u)
-			if !acceptedByAGateway(u) {
+			if !discovery.AcceptedByAGateway(u) {
 				r.reject(RejectNotAccepted, "no Gateway has accepted this HTTPRoute with all its references resolved, so deck does not open it")
 			}
 		}

@@ -26,13 +26,14 @@ type kind struct {
 	build    func(*unstructured.Unstructured, *app) entry.Entry
 	catalog  bool // Services only: the catalog may find these without an annotation
 	optional bool
+	gateway  bool // an HTTPRoute, which counts only when the cluster vouches for it
 }
 
 var kinds = []kind{
 	{label: "Services", gvr: schema.GroupVersionResource{Version: "v1", Resource: "services"}, build: fromService, catalog: true},
 	{label: "Ingresses", gvr: schema.GroupVersionResource{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}, build: fromIngress},
 	// The Gateway API may not be installed: its absence is not an error.
-	{label: "HTTPRoutes", gvr: schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}, build: fromHTTPRoute, optional: true},
+	{label: "HTTPRoutes", gvr: schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}, build: fromHTTPRoute, optional: true, gateway: true},
 }
 
 // Request is what one discovery run is asked for: the namespaces to read when listing all of them is not allowed,
@@ -83,13 +84,14 @@ type Discoverer struct {
 func (d Discoverer) Discover(ctx context.Context, namespaces []string) Result {
 	var res Result
 	scope := uniqueSorted(namespaces)
+	grants := grantCache{}
 	for _, k := range kinds {
 		nss, note := d.scopeFor(ctx, k, scope)
 		if note != "" {
 			res.Notes, res.Incomplete = append(res.Notes, note), true
 		}
 		for _, ns := range nss {
-			d.collect(ctx, k, ns, &res)
+			d.collect(ctx, k, ns, grants, &res)
 		}
 	}
 	res.noteFailures()
@@ -188,7 +190,7 @@ func (r *Result) noteFailures() {
 	}
 }
 
-func (d Discoverer) collect(ctx context.Context, k kind, ns string, res *Result) {
+func (d Discoverer) collect(ctx context.Context, k kind, ns string, grants grantCache, res *Result) {
 	list, err := d.Meta.Resource(k.gvr).Namespace(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		res.noteListFailure(k, ns, err)
@@ -209,10 +211,29 @@ func (d Discoverer) collect(ctx context.Context, k kind, ns string, res *Result)
 			continue
 		}
 		if e, ok := d.build(k, u, a, annotated); ok {
-			res.Entries = append(res.Entries, e)
-			res.noteBackends(k, u)
+			d.publish(ctx, k, u, e, grants, res)
 		}
 	}
+}
+
+// publish lists the entry of an object and records the Services it hides catalog entries of. An HTTPRoute that does not
+// count is listed as not used and records none.
+func (d Discoverer) publish(ctx context.Context, k kind, u *unstructured.Unstructured, e entry.Entry, grants grantCache, res *Result) {
+	if k.gateway {
+		if why := d.judgeRoute(ctx, u, grants); why != "" {
+			res.Entries = append(res.Entries, notUsed(e, why))
+			return
+		}
+	}
+	res.Entries = append(res.Entries, e)
+	res.noteBackends(k, u)
+}
+
+// notUsed is the row of a route that does not count: it says why and opens nothing.
+func notUsed(e entry.Entry, why string) entry.Entry {
+	e.URL, e.RouteRejected = "", true
+	e.Disabled = "route not used: " + why
+	return e
 }
 
 // build makes the entry for one object. An object only the catalog found is skipped when it is headless or has none
@@ -243,7 +264,7 @@ func uniqueSorted(in []string) []string {
 	return out
 }
 
-// qualifyDuplicates makes names unique. When names collide, no entry keeps the plain name: every colliding entry
+// qualifyDuplicates makes names unique, and always qualifies the name of a route that does not count. When names collide, no entry keeps the plain name: every colliding entry
 // shows "name (namespace)", so the person sees each one and opening by the plain name is refused as ambiguous.
 func qualifyDuplicates(es []entry.Entry) []entry.Entry {
 	sort.SliceStable(es, func(i, j int) bool {
@@ -254,12 +275,16 @@ func qualifyDuplicates(es []entry.Entry) []entry.Entry {
 	})
 	count := map[string]int{}
 	for _, e := range es {
-		count[e.Name]++
+		if !e.RouteRejected {
+			count[e.Name]++
+		}
 	}
 	taken := map[string]bool{}
 	for i := range es {
 		base := es[i].Name
-		if count[base] > 1 {
+		if es[i].RouteRejected { // it never takes a plain name, so it cannot stand in the way of one
+			es[i].Name = fmt.Sprintf("%s (%s, not used)", base, es[i].Namespace)
+		} else if count[base] > 1 {
 			es[i].Base = base
 			es[i].Name = fmt.Sprintf("%s (%s)", base, es[i].Namespace)
 		}

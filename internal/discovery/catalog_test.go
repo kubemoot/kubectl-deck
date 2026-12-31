@@ -241,7 +241,7 @@ func TestACatalogServiceBehindAnAnnotatedRouteIsListedOnceUnderTheRoutesPlainNam
 	}
 }
 
-func TestACatalogServiceBehindAnAnnotatedIngressOrACrossNamespaceRefIsDropped(t *testing.T) {
+func TestACatalogServiceBehindAnAnnotatedIngressIsDroppedAndARouteWithoutAGrantHidesNothing(t *testing.T) {
 	w := newWorld()
 	grafanaService(w, "a", "g1")
 	grafanaService(w, "b", "g2")
@@ -251,12 +251,15 @@ func TestACatalogServiceBehindAnAnnotatedIngressOrACrossNamespaceRefIsDropped(t 
 	w.add(kinds[2], "gw", "route", map[string]string{annEnabled: "true", annName: "Route Grafana"}, routeTo("gw", "g2", "b"))
 	res := discoverWithCatalog(t, w, true)
 	got := names(res)
-	if len(got) != 3 {
-		t.Fatalf("%v", got)
+	if len(got) != 4 {
+		t.Fatalf("the Ingress, the refused route and the catalog entries of b and c: %v", got)
 	}
 	for _, e := range res.Entries {
-		if e.Source == entry.SourceCatalog && e.Namespace != "c" {
-			t.Fatalf("a catalog entry in %s should have been dropped: %v", e.Namespace, got)
+		if e.Source == entry.SourceCatalog && e.Namespace == "a" {
+			t.Fatalf("the catalog entry behind the Ingress should have been dropped: %v", got)
+		}
+		if e.Source == entry.SourceHTTPRoute && (e.URL != "" || !strings.Contains(e.Disabled, WhyNoGrant)) {
+			t.Fatalf("a route without a grant opens nothing and says why: %+v", e)
 		}
 	}
 }

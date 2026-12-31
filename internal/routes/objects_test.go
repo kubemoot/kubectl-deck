@@ -14,6 +14,8 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	clienttesting "k8s.io/client-go/testing"
+
+	"github.com/kubemoot/kubectl-deck/internal/discovery"
 )
 
 // The names the tests share.
@@ -26,14 +28,14 @@ const (
 )
 
 var listKinds = map[schema.GroupVersionResource]string{
-	sources[0].gvr: "HTTPRouteList",
-	sources[1].gvr: "IngressList",
-	sources[2].gvr: "VirtualServiceList",
-	sources[3].gvr: "VirtualServiceList",
-	gvrGateway:     "GatewayList",
-	gvrCertificate: "CertificateList",
-	gvrGrants[0]:   "ReferenceGrantList",
-	gvrGrants[1]:   "ReferenceGrantList",
+	sources[0].gvr:         "HTTPRouteList",
+	sources[1].gvr:         "IngressList",
+	sources[2].gvr:         "VirtualServiceList",
+	sources[3].gvr:         "VirtualServiceList",
+	gvrGateway:             "GatewayList",
+	gvrCertificate:         "CertificateList",
+	discovery.GrantGVRs[0]: "ReferenceGrantList",
+	discovery.GrantGVRs[1]: "ReferenceGrantList",
 }
 
 // object builds an unstructured object of a kind and version.
@@ -65,14 +67,25 @@ func httpRoute(namespace, name string, hosts []any, prefix string, services ...s
 	if prefix != "" {
 		rule["matches"] = []any{map[string]any{"path": map[string]any{"type": "PathPrefix", "value": prefix}}}
 	}
-	return object("gateway.networking.k8s.io/v1", "HTTPRoute", namespace, name,
-		map[string]any{"hostnames": hosts, "rules": []any{rule}}, acceptedStatus(condTrue, condTrue))
+	u := object("gateway.networking.k8s.io/v1", "HTTPRoute", namespace, name,
+		map[string]any{"hostnames": hosts, "rules": []any{rule}, "parentRefs": []any{map[string]any{"name": "gw"}}}, acceptedStatus(condTrue, condTrue))
+	u.SetGeneration(1)
+	return u
 }
 
-// acceptedStatus is the status of an HTTPRoute whose one parent reports these two conditions.
+// The condition types of a parent of a route.
+const (
+	condAccepted = "Accepted"
+	condResolved = "ResolvedRefs"
+)
+
+// acceptedStatus is the status of an HTTPRoute whose one parent reports these two conditions of its first generation.
 func acceptedStatus(accepted, resolved string) map[string]any {
-	return map[string]any{"parents": []any{map[string]any{"conditions": []any{
-		map[string]any{"type": condAccepted, "status": accepted}, map[string]any{"type": condResolved, "status": resolved},
+	cond := func(kind, status string) map[string]any {
+		return map[string]any{"type": kind, "status": status, "observedGeneration": int64(1)}
+	}
+	return map[string]any{"parents": []any{map[string]any{"parentRef": map[string]any{"name": "gw"}, "conditions": []any{
+		cond(condAccepted, accepted), cond(condResolved, resolved),
 	}}}}
 }
 

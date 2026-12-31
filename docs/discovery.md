@@ -154,7 +154,8 @@ ServiceAccount in the object's own namespace. See [security](security.md).
 When a catalog match is also published by an annotated route, deck lists it once. A catalog entry is dropped when its
 Service is a backend (an HTTPRoute `backendRefs` entry, or an Ingress backend service) of any route or ingress deck
 lists from annotations, or when an annotated or configured entry already forwards to the same Service. The annotated
-entry wins and keeps its plain name. Two different Services of the same app are both listed, as "Grafana (one)" and
+entry wins and keeps its plain name. An annotated HTTPRoute the cluster does not vouch for (see
+[Security](security.md#public-routes)) drops nothing: it is listed as "name (namespace, not used)", disabled, with why. Two different Services of the same app are both listed, as "Grafana (one)" and
 "Grafana (two)".
 
 ## Public routes to a Service
@@ -191,8 +192,8 @@ rest of deck works as before.
 the check in place of the port-forward and say so. A route opened this way carries no login: nothing is copied or sent,
 and you sign in on the page. A route that was not checked never opens by default. `p` in the text UI and `--forward` on `open` force the port-forward. When no route
 works, the forward opens, and deck says which routes there are and why each does not work: `open` on standard error, the
-menu in its status line and `up` on standard error. An annotated HTTPRoute or Ingress is still its own link entry and opens as
-before. `open` with `--port` or `--path` opens the forward, because they name a port of the Service and a path on it.
+menu in its status line and `up` on standard error. An annotated HTTPRoute or Ingress is still its own link entry; an HTTPRoute
+opens only when it passes the same checks, and keeps a login its annotation names from its own namespace. `open` with `--port` or `--path` opens the forward, because they name a port of the Service and a path on it.
 
 **What an admin sees.** The detail pane and `list -o wide` and `-o json` give each route with its state and the facts deck can
 read about why a page will not load. The facts from object status need no request and always show: pods not ready, a route

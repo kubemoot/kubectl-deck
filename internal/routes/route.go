@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kubemoot/kubectl-deck/internal/discovery"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
@@ -38,8 +39,8 @@ const (
 
 // Why a route the cluster declares is not used to open a page, in a word or two.
 const (
-	RejectNotAccepted = "not accepted"
-	RejectNoGrant     = "no ReferenceGrant"
+	RejectNotAccepted = discovery.WhyNotAccepted
+	RejectNoGrant     = discovery.WhyNoGrant
 	RejectElsewhere   = "another namespace"
 )
 

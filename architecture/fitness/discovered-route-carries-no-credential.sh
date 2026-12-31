@@ -2,259 +2,264 @@
 # Rule: discovered-route-carries-no-credential
 # ADL: NEVER [discovered-route-carries-no-credential] a route deck discovered carries the entry's login, or counts as a way in when the cluster did not vouch for it: the link made for a route has no login, and a route of another namespace without a grant or one no Gateway accepted is rejected
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Engine: arch_read_go_functions (the shipped Go sources by function), judged with awk over the body of each named function and grep for its calls.
+# Engine: the go-functions reader, judged with one awk program per package
 set -uo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
 arch_init discovered-route-carries-no-credential "${1:-}"
-funcs="$(arch_read_go_functions)" || { arch_fail "no Go source found, so nothing can be checked"; arch_done; }
-opener="$(arch_in "$(arch_path_re route-opener-package)" <<<"${funcs}")"
-finder="$(arch_in "$(arch_path_re route-finder-package)" <<<"${funcs}")"
 
-# clean(s, blank): s without its comments; with blank, a string that is not empty reads "_" and a rune reads 0
-# shellcheck disable=SC2016 # an awk program
-clean_awk='
-  function quoted(s, i,    q, j, c) {
-    q = substr(s, i, 1)
-    for (j = i + 1; j <= length(s); j++) {
-      c = substr(s, j, 1)
-      if (c == "\\" && q != "`") j++
-      else if (c == q) break
-    }
-    return j - i + 1
-  }
-  function shown(tok, blank) {
-    if (!blank) return tok
-    if (substr(tok, 1, 1) == "\047") return "0"
-    return length(tok) == 2 ? "\"\"" : "\"_\""
-  }
-  function clean(s, blank,    out, i, c, n) {
-    out = ""
-    for (i = 1; i <= length(s); i += n) {
-      c = substr(s, i, 1); n = 1
-      if (substr(s, i, 2) == "//") break
-      if (substr(s, i, 2) == "/*" && index(substr(s, i + 2), "*/")) { n = index(substr(s, i + 2), "*/") + 3; continue }
-      if (c == "\"" || c == "`" || c == "\047") { n = quoted(s, i); out = out shown(substr(s, i, n), blank) }
-      else out = out c
-    }
-    return out
-  }
-'
+# The names the cases use, handed to awk through the environment.
+for name in route-link-function route-login-fields route-link-mark route-lister grant-judge grant-matcher \
+  route-rejecter httproute-builder acceptance-check route-judge route-publisher backend-recorder parent-matcher \
+  condition-reader parent-fields acceptance-conditions; do
+  var="N_${name//-/_}"
+  export "${var}=$(arch_define "${name}")"
+done
 
-# body <evidence> <function> <blank>: the code lines of every function of that name, comments removed
-body() {
-  grep -E "^[^:]+:[0-9]+:\[$2\] " <<<"$1" | sed -E 's/^[^:]+:[0-9]+:\[[^]]*\] //' |
-    awk -v blank="$3" "${clean_awk}"'{ print clean($0, blank) }'
+# The awk program reads the functions of one package (-v part=opener|finder|trust) and prints "case<TAB>finding".
+# shellcheck disable=SC2016 # the awk program is in single quotes on purpose
+PROGRAM='
+function name(n) { return ENVIRON["N_" n] }
+function say(c, m) { print c "\t" m }
+
+# clean: the code of a line without comments; a string that is not empty becomes "_", and its text is kept in lits.
+function clean(s,    out, i, c, q, body) {
+  out = ""; lits = SUBSEP
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (c == "/" && substr(s, i + 1, 1) == "/") break
+    if (c != "\"" && c != "`" && c != "\047") { out = out c; continue }
+    q = c; body = ""
+    for (i++; i <= length(s) && substr(s, i, 1) != q; i++) {
+      if (q != "`" && substr(s, i, 1) == "\\") body = body substr(s, i++, 1)
+      body = body substr(s, i, 1)
+    }
+    lits = lits body SUBSEP
+    out = out (body == "" ? "\"\"" : "\"_\"")
+  }
+  sub(/[ \t]+$/, "", out); sub(/^[ \t]+/, "", out)
+  return out
+}
+function count(s, re) { return gsub(re, "&", s) }
+function calls(s, f) { return s ~ ("(^|[^A-Za-z0-9_])" f "\\(") }
+
+# split_top: the parts of s around sep, where sep is outside every bracket.
+function split_top(s, sep, parts,    i, c, d, n, cur) {
+  split("", parts); n = 0; d = 0; cur = ""
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (index("([{", c)) d++
+    if (index(")]}", c)) d--
+    if (d == 0 && substr(s, i, length(sep)) == sep) { parts[++n] = cur; cur = ""; i += length(sep) - 1; continue }
+    cur = cur c
+  }
+  parts[++n] = cur
+  for (i = 1; i <= n; i++) gsub(/^[ \t]+|[ \t]+$/, "", parts[i])
+  return n
+}
+function assignment(s) { return match(s, /[^=!<>+*\/|&^%-]=([^=]|$)/) }
+
+# ---- package level: constants, and which functions exist and what they hold ----
+function constant(s,    p, lhs) {
+  if (s ~ /^const \($/) { inconst = 1; return }
+  if (s == ")") inconst = 0
+  if (!inconst && s !~ /^const /) return
+  if (!assignment(s)) return
+  lhs = substr(s, 1, RSTART); sub(/^const /, "", lhs); sub(/[ \t].*/, "", lhs)
+  split(substr(lits, 2), p, SUBSEP)
+  constof[p[1]] = constof[p[1]] " " lhs
+}
+function names(f, word,    n, i, c) {
+  if (index(said[f], SUBSEP word SUBSEP)) return 1
+  n = split(constof[word], c, " ")
+  for (i = 1; i <= n; i++) if (body[f] ~ ("(^|[^A-Za-z0-9_.])" c[i] "([^A-Za-z0-9_]|$)")) return 1
+  return 0
 }
 
-# calls <code> <name>: true when the code, its declaration lines aside, calls the name
-calls() {
-  local n
-  n="$(grep -v '^func ' <<<"$1" | grep -cE "(^|[^A-Za-z0-9_])$2[(]")"
-  [ "${n}" -gt 0 ]
+# ---- the link: what is assigned to each field of each variable ----
+function setfield(target, value,    v, f, want) {
+  if (target !~ /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_]+$/) return
+  v = target; sub(/\..*/, "", v); f = target; sub(/.*\./, "", f)
+  if (!(f in field)) return
+  want = field[f]
+  if (value == want) good[v, f] = 1
+  else bad[v, f] = value
+  if (f == name("route_link_mark") && value == "true") linkvar[v] = 1
+}
+function literal(s,    v, inner, n, i, p, k) {
+  if (!match(s, /^(var )?[A-Za-z_][A-Za-z0-9_]* :?= &?[A-Za-z0-9_.]+\{/)) return 0
+  inner = substr(s, RSTART + RLENGTH); sub(/\}$/, "", inner)
+  v = s; sub(/^var /, "", v); sub(/ .*/, "", v)
+  n = split_top(inner, ",", p)
+  for (i = 1; i <= n; i++) {
+    k = p[i]; sub(/:.*/, "", k); sub(/^[^:]*:[ \t]*/, "", p[i])
+    setfield(v "." k, p[i])
+  }
+  return 1
+}
+function assigns(s,    l, r, n, m, i, lp, rp) {
+  if (literal(s) || !assignment(s)) return
+  l = substr(s, 1, RSTART); r = substr(s, RSTART + 2)
+  sub(/[ \t:]+$/, "", l)
+  n = split_top(l, ",", lp); m = split_top(r, ",", rp)
+  for (i = 1; i <= n; i++) setfield(lp[i], n == m ? rp[i] : "?")
 }
 
-# link-keeps-the-login
-# fields-may-be-cleared-in-any-assignment: an allowance, honored by reading every assignment, single or multiple, in any order
-link_fn="$(arch_define route-link-function)"
-link_code="$(body "${opener}" "${link_fn}" 1)"
-# shellcheck disable=SC2016 # an awk program
-link_awk='
-  function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
-  # split s at the commas outside every bracket
-  function parts(s, out,    i, c, d, n, cur) {
-    n = 0; d = 0; cur = ""
-    for (i = 1; i <= length(s); i++) {
-      c = substr(s, i, 1)
-      if (c ~ /[([{]/) d++
-      if (c ~ /[])}]/) d--
-      if (c == "," && d == 0) { out[++n] = trim(cur); cur = "" } else cur = cur c
-    }
-    if (trim(cur) != "") out[++n] = trim(cur)
-    return n
+# ---- if blocks: their header, their direct statements and where they end ----
+function negated(op, f,    i, d, c) {
+  if (op !~ ("^!([A-Za-z0-9_]+\\.)*" f "\\(")) return 0
+  for (i = index(op, "("); i <= length(op); i++) {
+    c = substr(op, i, 1)
+    if (c == "(") d++
+    if (c == ")" && --d == 0) return i == length(op)
   }
-  function empty(f, v) {
-    if (f == mark) return v == "true"
-    if (f == "Credential") return v == "nil"
-    return v == "\"\"" || v == "``"
+  return 0
+}
+function open_if(s, inside,    hdr, n, i, p) {
+  hdr = s; sub(/^(\} else )?if /, "", hdr); sub(/[ \t]*\{$/, "", hdr)
+  top++; level[top] = inside; last[top] = ""; rejects[top] = 0
+  judged[top] = calls(hdr, name("route_judge"))
+  n = split_top(hdr, ";", p)
+  n = split_top(p[n], "||", p)
+  refused[top] = 0
+  for (i = 1; i <= n; i++) if (negated(p[i], name("acceptance_check"))) refused[top] = 1
+}
+function close_if() {
+  if (refused[top] && rejects[top]) guarded[fn] = 1
+  if (judged[top] && last[top] ~ /^return([^A-Za-z0-9_]|$)/) {
+    returned = 1
+    if (fn == name("route_publisher")) judging = 1
   }
-  # record that variable v has field f set to val, in the current block
-  function setfield(v, f, val) {
-    if (!(f in want)) return
-    if (!empty(f, val)) { print "sets " f " of " v " to " val; return }
-    done[v, f, path] = 1
-  }
-  function forget(v,    k, a) { for (k in done) { split(k, a, SUBSEP); if (a[1] == v) delete done[k] } }
-  # a whole value given to v: a literal sets the fields it names, anything else leaves every field as it was found
-  function whole(v, val,    inner, n, p, i, at) {
-    forget(v)
-    if (val !~ /^&?[A-Za-z0-9_.]+[{].*[}]$/) return
-    inner = val; sub(/^[^{]*[{]/, "", inner); sub(/[}]$/, "", inner)
-    n = parts(inner, p)
-    for (i = 1; i <= n; i++) {
-      at = index(p[i], ":")
-      if (at) setfield(v, trim(substr(p[i], 1, at - 1)), trim(substr(p[i], at + 1)))
+  top--
+}
+function statement(s, before, after) {
+  if (top && before == level[top]) {
+    if (s ~ /^\}/) close_if()
+    else {
+      last[top] = s
+      if (s !~ /^(if|for|switch|select|go|defer) / && calls(s, name("route_rejecter"))) rejects[top] = 1
     }
   }
-  function assign(lhs, rhs,    l, r, n, m, i, t, at) {
-    n = parts(lhs, l); m = parts(rhs, r)
-    for (i = 1; i <= n; i++) {
-      t = l[i]; sub(/^var /, "", t); sub(/ .*/, "", t); at = index(t, ".")
-      if (at) setfield(substr(t, 1, at - 1), substr(t, at + 1), n == m ? r[i] : "another value")
-      else if (t in linkvar) whole(t, n == m ? r[i] : "")
-    }
+  if (s ~ /^(\} else )?if .*\{$/) open_if(s, after)
+  if (part == "trust" && fn == name("route_publisher") && calls(s, name("backend_recorder"))) {
+    if (!returned) early = 1
   }
-  # is field f of v set in this block or one around it
-  function covered(v, f,    p) {
-    for (p = path; p != ""; sub(/[^\/]*\/$/, "", p)) if ((v, f, p) in done) return 1
-    return 0
-  }
-  function judge(v,    f) { for (f in want) if (!covered(v, f)) print "returns " v " without setting " f }
-  function returned(s,    r, n, v) {
-    sub(/^return */, "", s); n = parts(s, r)
-    if (n && r[n] == "false") return
-    v = n ? r[1] : named
-    if (v ~ /[{(]/) { whole("(returned value)", v); v = "(returned value)" }
-    judge(v); links++
-  }
-  # the first pass names the link variables: the first result of every return that is not a failure
-  function learn(s,    r, n) {
-    if (s ~ /^func / && match(s, /\) \([A-Za-z_][A-Za-z0-9_]* /)) { named = substr(s, RSTART + 3, RLENGTH - 4) }
-    if (s !~ /^return( |$)/) return
-    sub(/^return */, "", s); n = parts(s, r)
-    if (n == 0) linkvar[named] = 1
-    else if (r[n] != "false") linkvar[r[1]] = 1
-  }
-  function statement(s,    at) {
-    if (s ~ /^return( |$)/) { returned(s); return }
-    at = match(s, /(^|[^=!<>+*\/|&-])(:=|=)([^=]|$)/)
-    if (!at) return
-    at = index(substr(s, RSTART), "=") + RSTART - 1
-    assign(trim(substr(s, 1, at - (substr(s, at - 1, 1) == ":" ? 2 : 1))), trim(substr(s, at + 1)))
-  }
-  # open and close the blocks a statement holds
-  function blocks(s,    i, c) {
-    for (i = 1; i <= length(s); i++) {
-      c = substr(s, i, 1)
-      if (c == "{") path = path (++id) "/"
-      if (c == "}") sub(/[^\/]*\/$/, "", path)
-    }
-  }
-  function depth(s,    t, u) { t = s; u = s; return gsub(/[([{]/, "", t) - gsub(/[])}]/, "", u) }
-  # a statement goes on over lines that end in a comma or =, and over an open literal
-  function more(s) { return s ~ /(,|=|[(])$/ || (s ~ /[A-Za-z0-9_][{]/ && s !~ /^(func|if|for|switch) / && depth(s) > 0) }
-  { line = trim($0); cur = cur == "" ? line : cur " " line
-    if (more(cur)) next
-    all[++count] = cur; cur = "" }
-  END {
-    n = split(fields " " mark, w, " "); for (i = 1; i <= n; i++) want[w[i]] = 1
-    for (i = 1; i <= count; i++) learn(all[i])
-    for (i = 1; i <= count; i++) {
-      if (all[i] ~ /^func /) { path = ""; for (k in done) delete done[k] }
-      statement(all[i]); blocks(all[i])
-    }
-    if (!links) print "returns no link"
-  }
-'
-if [ -z "${link_code}" ]; then
-  arch_fail link-keeps-the-login "the route link function ${link_fn} is missing from the opener package"
-else
-  found="$(awk -v fields="$(arch_define route-login-fields)" -v mark="$(arch_define route-link-mark)" "${link_awk}" <<<"${link_code}" | LC_ALL=C sort -u)"
-  [ -z "${found}" ] || while IFS= read -r hit; do arch_fail link-keeps-the-login "${link_fn} ${hit}"; done <<<"${found}"
-fi
-
-# cross-namespace-counted-without-grant
-lister="$(arch_define route-lister)"
-judge="$(arch_define grant-judge)"
-matcher="$(arch_define grant-matcher)"
-rejecter="$(arch_define route-rejecter)"
-lister_code="$(body "${finder}" "${lister}" 1)"
-judge_code="$(body "${finder}" "${judge}" 1)"
-calls "${lister_code}" "${judge}" || arch_fail cross-namespace-counted-without-grant "${lister} of the finder package does not call ${judge}, or is missing"
-calls "${judge_code}" "${matcher}" || arch_fail cross-namespace-counted-without-grant "${judge} does not call ${matcher}, or is missing"
-calls "${judge_code}" "${rejecter}" || arch_fail cross-namespace-counted-without-grant "${judge} does not call ${rejecter}, or is missing"
-
-# unaccepted-route-counted: the rejecter is called directly in a block entered whenever the acceptance check is false
-builder="$(arch_define httproute-builder)"
-check="$(arch_define acceptance-check)"
-# shellcheck disable=SC2016 # an awk program
-guard_awk='
-  # the position of the brace that opens the block of the condition starting at i
-  function opening(s, i,    c, d) {
-    for (d = 0; i <= length(s); i++) {
-      c = substr(s, i, 1)
-      if (c ~ /[([]/) d++
-      if (c ~ /[])]/) d--
-      if (c == "{" && d == 0) return i
-    }
-    return 0
-  }
-  # the text of the block opened at i that is not inside a block nested in it
-  function direct(s, i,    c, d, out) {
-    for (d = 0; i <= length(s); i++) {
-      c = substr(s, i, 1)
-      if (c == "{") d++
-      if (c == "}" && --d == 0) break
-      if (d == 1) out = out c
-    }
-    return out
-  }
-  # true when one of the alternatives of the condition is the negated call and nothing else
-  function negated(cond,    i, c, d, alt) {
-    sub(/^.*;/, "", cond); gsub(/[ \t]/, "", cond); cond = cond "||"
-    for (i = 1; i <= length(cond); i++) {
-      c = substr(cond, i, 1)
-      if (c == "(") d++
-      if (c == ")") d--
-      if (d == 0 && substr(cond, i, 2) == "||") {
-        if (alt ~ ("^[(]*![(]*" check "[(].*[)]$") && alt !~ /&&/) return 1
-        alt = ""; i++
-      } else alt = alt c
-    }
-    return 0
-  }
-  { s = s " " $0 }
-  END {
-    while (match(s, /(^|[^A-Za-z0-9_])if /)) {
-      s = substr(s, RSTART + RLENGTH)
-      at = opening(s, 1)
-      if (at && negated(substr(s, 1, at - 1)) && direct(s, at) ~ ("(^|[^A-Za-z0-9_])" rejecter "[(]")) { print "guarded"; exit }
-    }
-  }
-'
-guarded="$(body "${finder}" "${builder}" 1 | awk -v check="${check}" -v rejecter="${rejecter}" "${guard_awk}")"
-[ -n "${guarded}" ] || arch_fail unaccepted-route-counted "${builder} does not call ${rejecter} on !${check}(...), or is missing"
-
-# declared <string>: the names of the package level constants of the finder package declared with the string
-declared() {
-  grep -E '^[^:]+:[0-9]+:\[\] ' <<<"${finder}" | sed -E 's/^[^:]+:[0-9]+:\[\] //' | awk -v want="\"$1\"" "${clean_awk}"'
-    function spec(s,    at, names, values, n, i) {
-      at = index(s, "="); if (!at) return
-      names = substr(s, 1, at - 1); n = split(substr(s, at + 1), values, ",")
-      for (i = 1; i <= n; i++) {
-        gsub(/^[ \t]+|[ \t]+$/, "", values[i])
-        if (values[i] == want) { split(names, parts, ","); name = parts[i]; sub(/^[ \t]+/, "", name); sub(/[ \t].*/, "", name); print name }
-      }
-    }
-    { s = clean($0, 0) }
-    s ~ /^const [(]/ { block = 1; next }
-    block && s ~ /^[)]/ { block = 0 }
-    block { spec(s) }
-    s ~ /^const [A-Za-z_]/ { sub(/^const /, "", s); spec(s) }
-  '
 }
 
-check_text="$(body "${finder}" "${check}" 0)"
-check_code="$(body "${finder}" "${check}" 1 | grep -v '^func ')"
-if [ -z "${check_text}" ]; then
-  arch_fail unaccepted-route-counted "the acceptance check ${check} is missing"
-else
-  for condition in $(arch_define acceptance-conditions); do
-    names="$(declared "${condition}" | paste -sd'|')"
-    literal="$(grep -cE "\"${condition}\"|\`${condition}\`" <<<"${check_text}")"
-    constant=0
-    [ -z "${names}" ] || constant="$(grep -cE "(^|[^A-Za-z0-9_.])(${names})([^A-Za-z0-9_]|\$)" <<<"${check_code}")"
-    [ "$((literal + constant))" -gt 0 ] || arch_fail unaccepted-route-counted "${check} does not read the condition ${condition}"
-  done
-fi
+function unfinished(s) {
+  if (s ~ /(,|=|\(|\|\||&&|\.|\+)$/) return !(s ~ /^(const|var|import) \($/)
+  return s ~ /^(var )?[A-Za-z_][A-Za-z0-9_]* :?= &?[A-Za-z0-9_.]+\{/ && count(s, "[{]") > count(s, "[}]")
+}
+function flush(    before) {
+  if (held == "") return
+  before = depth
+  depth += count(held, "[{]") - count(held, "[}]")
+  if (part == "opener" && fn == name("route_link_function")) assigns(held)
+  statement(held, before, depth)
+  held = ""
+}
+
+BEGIN {
+  n = split(name("route_login_fields"), lf, " ")
+  for (i = 1; i <= n; i++) field[lf[i]] = (lf[i] == "Credential") ? "nil" : "\"\""
+  field[name("route_link_mark")] = "true"
+}
+{
+  file = $0; sub(/:.*/, "", file)
+  text = $0; sub(/^[^:]*:[0-9]+:/, "", text)
+  match(text, /^\[[^]]*\] ?/)
+  f = substr(text, 2, index(text, "]") - 2); text = substr(text, RLENGTH + 1)
+  if (f != fn || file != last_file) { flush(); depth = 0; top = 0; returned = 0; fn = f; last_file = file }
+  line = clean(text)
+  if (line == "") next
+  code = line
+  if (code ~ /^func /) { declared[f] = 1; sub(/^func (\([^)]*\) )?[A-Za-z0-9_]+/, "", code) }
+  if (f == "") constant(line)
+  body[f] = body[f] " " code
+  said[f] = said[f] substr(lits, 1)
+  if (calls(code, name("backend_recorder")) && f != name("route_publisher")) outside[f] = 1
+  if (f == "") next
+  if (line ~ /^func / && line ~ /\{$/) { flush(); depth = 1; next }
+  held = held == "" ? line : held " " line
+  if (!unfinished(held)) flush()
+}
+
+function judge_link(    f, v, k, found, c) {
+  c = "link-keeps-the-login"; f = name("route_link_function")
+  if (!declared[f]) { say(c, "no function " f " in the opener package"); return }
+  for (v in linkvar) {
+    found = 1
+    for (k in field) {
+      if ((v, k) in bad) say(c, f " sets " v "." k " to " bad[v, k] ", not " field[k])
+      else if (!((v, k) in good)) say(c, f " does not set " v "." k " to " field[k])
+    }
+  }
+  if (!found) say(c, f " does not set " name("route_link_mark") " of the link to true")
+}
+function need(c, from, to) {
+  if (declared[from] && !calls(body[from], to)) say(c, from " does not call " to)
+}
+function exists(c, f) { if (!declared[f]) say(c, "no function " f) }
+function judge_finder(    c, l, j, b) {
+  c = "cross-namespace-counted-without-grant"; l = name("route_lister"); j = name("grant_judge")
+  exists(c, l); exists(c, j)
+  need(c, l, j); need(c, j, name("grant_matcher")); need(c, j, name("route_rejecter"))
+  b = name("httproute_builder")
+  if (!guarded[b]) say("unaccepted-route-counted", b " does not call " name("route_rejecter") " directly in an if on the negated " name("acceptance_check"))
+}
+function judge_conditions(    a, n, i, w) {
+  a = name("acceptance_check")
+  if (!declared[a]) { say("unaccepted-route-counted", "no function " a); return }
+  n = split(name("acceptance_conditions"), w, " ")
+  for (i = 1; i <= n; i++) if (!names(a, w[i])) say("unaccepted-route-counted", a " does not read the condition " w[i])
+}
+function judge_parents(    c, a, m, r, w) {
+  c = "stale-or-foreign-parent-counted"
+  a = name("acceptance_check"); m = name("parent_matcher"); r = name("condition_reader")
+  if (!declared[a]) return
+  exists(c, m); exists(c, r); need(c, a, m); need(c, a, r)
+  split(name("parent_fields"), w, " ")
+  if (declared[m] && !names(m, w[1])) say(c, m " does not name " w[1])
+  if (declared[r] && !names(r, w[2])) say(c, r " does not name " w[2])
+}
+function judge_publisher(    c, p, j, f) {
+  c = "annotated-route-not-judged"; p = name("route_publisher"); j = name("route_judge")
+  for (f in outside) say(c, (f == "" ? "package level code" : f) " calls " name("backend_recorder"))
+  exists(c, p); exists(c, j); need(c, p, j)
+  need(c, j, name("acceptance_check")); need(c, j, name("grant_matcher"))
+  if (declared[p] && calls(body[p], j) && (early || !judging))
+    say("rejected-route-hides-a-catalog-entry", p " has no if on " j " that returns before " name("backend_recorder"))
+}
+END {
+  flush()
+  if (part == "opener") judge_link()
+  if (part == "finder") judge_finder()
+  if (part == "trust") { judge_conditions(); judge_parents(); judge_publisher() }
+}
+'
+
+code="$(arch_read_go_functions)" || code=""
+
+# judge <part> <path name>: run the program on one package and report its findings.
+judge() {
+  local case_id message
+  while IFS=$'\t' read -r case_id message; do
+    [ -z "${case_id}" ] || arch_fail "${case_id}" "${message}"
+  done < <(arch_in "$(arch_path_re "$2")" <<<"${code}" | awk -v part="$1" "${PROGRAM}")
+}
+
+# [discovered-route-carries-no-credential/link-keeps-the-login]
+# [discovered-route-carries-no-credential/fields-may-be-cleared-in-any-assignment] honored: every assignment in the body counts
+judge opener route-opener-package
+
+# [discovered-route-carries-no-credential/cross-namespace-counted-without-grant]
+# [discovered-route-carries-no-credential/unaccepted-route-counted] the builder here, the acceptance check below
+judge finder route-finder-package
+
+# [discovered-route-carries-no-credential/unaccepted-route-counted] the conditions the acceptance check reads
+# [discovered-route-carries-no-credential/annotated-route-not-judged]
+# [discovered-route-carries-no-credential/rejected-route-hides-a-catalog-entry]
+# [discovered-route-carries-no-credential/stale-or-foreign-parent-counted]
+judge trust route-trust-package
+
 arch_done
