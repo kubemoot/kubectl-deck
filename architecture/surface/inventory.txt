@@ -3,6 +3,7 @@ command	deck annotate
 command	deck clipboard-clear
 command	deck list
 command	deck open
+command	deck policy
 command	deck routes
 command	deck settings
 command	deck settings edit
@@ -42,6 +43,8 @@ flag	deck open	--pick
 flag	deck open	--pod	
 flag	deck open	--port	
 flag	deck open	--via	
+flag	deck policy	--display-name	
+flag	deck policy	--environment	
 flag	deck routes	--output	-o
 flag	deck status	--output	-o
 flag	deck status	--timeout	
@@ -49,6 +52,7 @@ flag	deck status	--wait
 flag	deck stop	--all	
 flag	deck stop	--force	
 flag	deck stop	--yes	
+flag	deck up	--forward	
 flag	deck up	--on-first-use	
 flag	deck up	--output	-o
 flag	deck up	--tag	

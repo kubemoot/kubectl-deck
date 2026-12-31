@@ -157,6 +157,10 @@ instead.
 
 For a Service, an entry or `svc/<name>`, `open` first looks for its [public routes](discovery.md#public-routes-to-a-service) (an HTTPRoute, an Ingress, a LoadBalancer address, an Istio VirtualService) and checks that each answers as a web page, under the default `settings.checkLinks` as with `"all"`: the routes come from the cluster you are talking to. The first route that answered opens in place of the port-forward, and deck says which one on standard error; no forward is started, so the command returns once the browser has the address. `--forward` opens the port-forward instead; on a link entry it is an error, because a link has no Service to forward to, and nothing opens. An entry with `via: proxy`, or `--via proxy`, keeps the service proxy and looks at no route. When routes exist and none answers, deck prints each with why (a Service with no ready pods, a route its Gateway did not accept, a route of another namespace with no ReferenceGrant, a certificate problem) and opens the forward. A route never carries the entry's login: nothing is copied or sent, and the line says to sign in on the page. `--port` and `--path` name a port and a path of the forward, so with either deck looks at no route. With `settings.checkLinks` set to `"off"` it looks at none.
 
+In a context your settings mark as [production](production.md), no login is copied or sent, and `open` uses only a
+public route: with none that works it says why and stops, and `--forward` opens the port-forward. Links and command
+entries open as usual.
+
 `--favorite` opens the favorite entry of a page instead of one you name: the page given with `--page` (`All` is the All tab), else
 the page open last in this context, else the first page. When the page has none, or the favorite is hidden or not on the
 page right now, the command says so and opens nothing.
@@ -344,6 +348,7 @@ kubectl deck up --tag lab --context homelab -o json
 | `--tag` | also start every entry that has all the given tags (hidden entries are left out; name them to include them) |
 | `-o`, `--output` | `text` (default) or `json` |
 | `--on-first-use` | bind each local port at once and start each forward on the first connection to it |
+| `--forward` | forward in a context your settings mark as [production](production.md), where `up` refuses without it (exit status 2); no login is copied there either way |
 
 It starts the entries named and the entries the tags match; a name is an entry's name, as `open` matches it. When every
 forward is up or has failed it prints one line per entry on standard output (name, address and state, separated by tabs;
@@ -501,6 +506,21 @@ of your settings file and notes that give the server and the reason. `list` and 
 | 1 | the cluster cannot be reached, or a problem with what was found: not a Service, no Service backend, an ambiguous name, a failed read | the cluster cannot be reached, no pod is ready, or the same problems | the cluster cannot be reached, a forward failed to start, or one held by another deck could not be taken over | no forward of the name is up, the name is ambiguous, or a forward was not stopped |
 | 2 | usage error | usage error | usage error | usage error, or no terminal and no `--yes` |
 | 3 | the entry or Service is not found | the entry or object is not found | a name or the tags match nothing | not used |
+
+## `kubectl deck policy`
+
+Prints the YAML that [labels a cluster](production.md#the-clusters-label) for the menu: the ConfigMap
+`kube-public/kubectl-deck-policy`, and the Role and RoleBinding `kubectl-deck-policy-reader` that let every
+authenticated account get it. It reads no cluster and applies nothing.
+
+| Flag | Meaning |
+|------|---------|
+| `--display-name` | the name of the cluster to show, at most 64 characters |
+| `--environment` | the environment shown beside it, such as `PCI`, at most 64 characters |
+
+```sh
+kubectl deck policy --display-name prod-eu-west --environment PCI
+```
 
 ## `kubectl deck annotate <svc/name>`
 

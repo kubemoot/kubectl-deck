@@ -306,6 +306,7 @@ func (s *Server) settingsChange(form url.Values) (op, error) {
 	}
 	return func(f *config.File) error {
 		applyLook(form, spec, f)
+		s.applyProduction(form, f)
 		applySkin(form, skinSpec, f)
 		if err := applyCheckLinks(form, f); err != nil {
 			return err

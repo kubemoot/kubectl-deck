@@ -307,11 +307,13 @@ type view struct {
 	Skin             skinView
 	Mouse, Catalog   bool
 	CheckLinks       string
-	ErrorList        []errLink
-	Page             *pageForm
-	Entry            *entryView
-	Override         *overrideView
-	Group            *groupForm
+	// Production is one box for each context of the kubeconfig, checked when the settings mark it as production.
+	Production []option
+	ErrorList  []errLink
+	Page       *pageForm
+	Entry      *entryView
+	Override   *overrideView
+	Group      *groupForm
 	// AddDisc is the form that adds discovered dashboards to a group.
 	AddDisc *addView
 	Pending []pendingView
@@ -359,6 +361,7 @@ func (s *Server) buildView(sess *session, f *config.File, sel selection) view {
 		v.JSON = s.newJSONView(sel)
 	default:
 		v.Title, v.CancelHref = "Discovery", "/"+catDiscovery
+		v.Production = s.productionChoices(f)
 	}
 	v.giveFormsTheToken()
 	return v

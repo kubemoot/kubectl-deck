@@ -141,6 +141,10 @@
 <p class="note">A link from a cluster is an address someone else chose; checking it sends that address one request from this machine. Applies at once.</p>
 <noscript><button type="submit">Save</button></noscript>
 </fieldset>
+{{with .Production}}<fieldset class="group"><legend>Production</legend>
+{{range $i, $c := .}}<input type="hidden" name="productionContext" value="{{$c.Value}}"><label class="check"><input type="checkbox" id="production-{{$i}}" name="production" value="{{$c.Value}}"{{if $c.Selected}} checked{{end}}> {{$c.Label}} is production</label>
+{{end}}<p class="note">In a production context deck copies and sends no login, and opens only a public route the cluster vouches for unless you ask for the port-forward. It guards against a slip; RBAC is what controls access. Applies at once.</p>
+</fieldset>{{end}}
 </div>
 </form>
 {{end}}

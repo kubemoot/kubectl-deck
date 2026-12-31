@@ -57,6 +57,8 @@ type theme struct {
 	hint, rule, tab, tabOpen lipgloss.Style
 	// row is the text of a row in no particular state; only a skin colors it.
 	row lipgloss.Style
+	// production is the banner of a production context: white on red, whatever the skin.
+	production lipgloss.Style
 }
 
 // palette is a color for light terminals and one for dark terminals.
@@ -99,6 +101,7 @@ func newTheme(o Options) theme {
 	}
 	selected := lipgloss.NewStyle().Reverse(true).Bold(true)
 	return theme{
+		production:  lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#B71C1C")),
 		hint:        fg(mutedColor),
 		rule:        fg(mutedColor),
 		tab:         fg(mutedColor),

@@ -262,6 +262,8 @@ dynamic client) and its EndpointSlices, and the cert-manager Certificates and Ga
 and `get`), and, for a route of another namespace, the ReferenceGrants of the Service's namespace (`list`). Your RBAC decides: a resource you cannot read, or a cluster without it, is skipped with no error. The rights, in
 RBAC terms: `list` on `httproutes` and `gateways` (gateway.networking.k8s.io), `ingresses` (networking.k8s.io),
 `referencegrants` (gateway.networking.k8s.io), `virtualservices` (networking.istio.io), `certificates` (cert-manager.io), `endpointslices` (discovery.k8s.io) and `services`.
+Apart from routes, deck asks for one ConfigMap, `kubectl-deck-policy` in `kube-public`, the cluster's
+[label](production.md#the-clusters-label).
 deck lists across all namespaces when it may, and the Service's own namespace when it may not.
 
 A route is a way into a Service only when the cluster vouches for it, because anyone who may create a route in their own
