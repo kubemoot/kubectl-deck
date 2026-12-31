@@ -2,205 +2,257 @@
 # Rule: production-context-copies-nothing
 # ADL: NEVER [production-context-copies-nothing] a production context gets a login copied or sent, or forwards started by up without the forward flag: the login chooser asks the production check before anything prepares a login, its production branch ends a header login and prepares none, and up asks its guard before it starts anything
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Engine: arch_read_go_functions (the shipped Go sources by function), judged with awk over the body of each named function and grep for its calls.
+# Engine: the go-code reader; one awk pass splits it into functions, comments dropped and strings masked, and judges them
 set -uo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
 arch_init production-context-copies-nothing "${1:-}"
-funcs="$(arch_read_go_functions)" || { arch_fail "no Go source found, so nothing can be checked"; arch_done; }
-session="$(arch_in "$(arch_path_re production-session-package)" <<<"${funcs}")"
-command_pkg="$(arch_in "$(arch_path_re production-command-package)" <<<"${funcs}")"
-chooser="$(arch_define login-chooser)"
-preparer="$(arch_define login-preparer)"
-fallback="$(arch_define header-fallback)"
-check="$(arch_define production-check)"
-ender="$(arch_define login-ender)"
 
-# clean(s): s without its comments, and with nothing inside its strings and runes
-# shellcheck disable=SC2016 # an awk program
-clean_awk='
-  function clean(s,    out, tok) {
-    if (incmt) { if (!match(s, /\*\//)) return ""; s = substr(s, RSTART + 2); incmt = 0 }
-    out = ""
-    while (match(s, /"([^"\\]|\\.)*"|\047([^\047\\]|\\.)*\047|`[^`]*`|\/\/.*|\/\*([^*]|\*+[^*\/])*\*+\/|\/\*.*/)) {
-      tok = substr(s, RSTART, RLENGTH)
-      out = out substr(s, 1, RSTART - 1) (substr(tok, 1, 1) == "/" ? " " : "\"\"")
-      if (substr(tok, 1, 2) == "/*" && tok !~ /\*\/$/) incmt = 1
-      s = substr(s, RSTART + RLENGTH)
-    }
-    return out s
+# Splits the evidence into functions (body with masked strings, rbody as written) and the constants of each folder.
+PARSER="$(
+  cat <<'AWK'
+# line "./path:n:text" -> cleaned code (strings masked) and raw (comments dropped)
+function scan(s,    i, c, two, n) {
+  code = ""; raw = ""; n = length(s)
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1); two = substr(s, i, 2)
+    if (inblock || inraw) { i = inside(s, i); continue }
+    if (two == "//") break
+    if (two == "/*") { inblock = 1; i++; continue }
+    if (c == "\"" || c == "'") { i = quoted(s, i, c); continue }
+    if (c == "`") inraw = 1
+    code = code c; raw = raw c
   }
-'
-
-# body <evidence> <function>: the code of every function of that name on one line, its declaration lines left out and
-# its statements parted by ";"
-body() {
-  grep -E "^[^:]+:[0-9]+:\[$2\] " <<<"$1" | sed -E 's/^[^:]+:[0-9]+:\[[^]]*\] //' |
-    awk "${clean_awk}"'
-      { s = clean($0); sub(/[ \t]+$/, "", s) }
-      s ~ /^func / { if (s !~ /\}$/) next; sub(/^[^{]*[{]/, "", s); sub(/[}]$/, "", s) }
-      { printf "%s%s", s, (s ~ /(&&|[|][|]|[(,.])$/ ? " " : ";") }
-    '
 }
-
-# call_at <code> <name>: the position of the first call of the name, 0 when there is none
-call_at() {
-  awk -v name="$2" '{ print match($0, "(^|[^A-Za-z0-9_])" name "[(]") ? RSTART : 0 }' <<<"${1:- }"
+# one character of a block comment or a raw string; returns the last position used
+function inside(s, i,    c) {
+  c = substr(s, i, 1)
+  if (inraw) { raw = raw c; if (c == "`") { inraw = 0; code = code c }; return i }
+  if (substr(s, i, 2) != "*/") return i
+  inblock = 0
+  return i + 1
 }
+# a quoted literal starting at i: an empty one stays empty, any other is masked as S
+function quoted(s, i, q,    j, c) {
+  for (j = i + 1; j <= length(s); j++) {
+    c = substr(s, j, 1)
+    if (c == "\\") j++
+    else if (c == q) break
+  }
+  code = code q (j > i + 1 ? "S" : "") q
+  raw = raw substr(s, i, j - i + 1)
+  return j
+}
+function dirof(p) { sub(/^\.\//, "", p); if (!sub(/\/[^\/]*$/, "", p)) p = "."; return p }
+function trim(s) { gsub(/^[ \t\n]+|[ \t\n]+$/, "", s); return s }
+function sep(s) { return (s ~ /([,&|(.=]|[^+]\+)[ \t]*$/) ? " " : "\n" }
+# the name, receiver type and receiver (or first parameter) variable of a func line; returns what follows the name
+function declare(s,    r, parts, k) {
+  cur = ++nf; rest = s; sub(/^func[ \t]*/, "", rest)
+  if (match(rest, /^\([^)]*\)[ \t]*/)) {
+    r = substr(rest, 2, index(rest, ")") - 2); rest = substr(rest, RLENGTH + 1)
+    k = split(r, parts, /[ \t]+/)
+    if (k > 1) fvar[cur] = parts[1]
+    r = parts[k]; sub(/^\*/, "", r); sub(/\[.*/, "", r); frecv[cur] = r
+  }
+  match(rest, /^[A-Za-z0-9_]+/)
+  fname[cur] = substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 1)
+  if (fvar[cur] == "" && match(rest, /^\([A-Za-z0-9_]+/)) fvar[cur] = substr(rest, 2, RLENGTH - 1)
+  return rest
+}
+function braces(s,    t) { t = s; return gsub(/\{/, "", t) - gsub(/\}/, "", s) }
+function add(c, r) { body[cur] = body[cur] c sep(c); rbody[cur] = rbody[cur] r "\n" }
+function constant(d, c, r,    name) {
+  if (c ~ /^const[ \t]*\(/) { inconst = 1; return }
+  if (inconst && c ~ /^\)/) { inconst = 0; return }
+  if (!inconst && c !~ /^const[ \t]/) return
+  sub(/^[ \t]*(const[ \t]+)?/, "", r)
+  if (match(r, /^[A-Za-z0-9_]+([ \t]+[A-Za-z0-9_.]+)?[ \t]*=[ \t]*"[^"]*"/)) {
+    r = substr(r, 1, RLENGTH); name = r; sub(/[^A-Za-z0-9_].*/, "", name)
+    sub(/^[^"]*"/, "", r); sub(/"$/, "", r)
+    consts[d, r] = consts[d, r] name " "
+  }
+}
+{
+  i = index($0, ":"); path = substr($0, 1, i - 1); text = substr($0, i + 1); text = substr(text, index(text, ":") + 1)
+  if (path != last) { last = path; cur = 0; inblock = 0; inraw = 0; inconst = 0 }
+  scan(text); d = dirof(path)
+  if (!cur && code ~ /^func[ \t(]/) {
+    after = declare(code); fdir[cur] = d
+    add(after, after)
+    if (code ~ /\}[ \t]*$/ && braces(code) == 0) cur = 0
+    next
+  }
+  if (!cur) { constant(d, code, raw); next }
+  add(code, raw)
+  if (code ~ /^\}[ \t]*$/) cur = 0
+}
+# the function of that name in the folder, with that receiver type when one is given; 0 when there is none
+function lookup(d, name, recv,    i) {
+  for (i = 1; i <= nf; i++) if (fdir[i] == d && fname[i] == name && (recv == "" || frecv[i] == recv)) return i
+  return 0
+}
+# where the first call of name starts in s, or 0
+function callpos(s, name) { return match(" " s, "[^A-Za-z0-9_]" name "\\(") ? RSTART : 0 }
+# the position of the bracket closing the one opened at i
+function closing(s, i,    d, c) {
+  for (; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (index("([{", c)) d++
+    else if (index(")]}", c) && --d == 0) return i
+  }
+  return length(s)
+}
+# the parts of s split at sep, ignoring what is inside brackets
+function topsplit(s, sp, out,    i, c, d, n, part) {
+  split("", out)
+  for (i = 1; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (index("([{", c)) d++
+    else if (index(")]}", c)) d--
+    if (d == 0 && substr(s, i, length(sp)) == sp) { out[++n] = trim(part); part = ""; i += length(sp) - 1 }
+    else part = part c
+  }
+  out[++n] = trim(part)
+  return n
+}
+# every if statement of s: where it starts (IFAT), its header (IFHEAD), condition (IFCOND) and block (IFBLOCK)
+function ifs(s,    n, from, at) {
+  from = 1
+  while (match(substr(" " s, from), /[^A-Za-z0-9_.]if[ \t(!]/)) {
+    at = from + RSTART - 1
+    n = oneif(s, at, n)
+    from = at + 2
+  }
+  return n
+}
+function oneif(s, at, n,    i, c, d, parts, k, end) {
+  for (i = at + 2; i <= length(s); i++) {
+    c = substr(s, i, 1)
+    if (index("([", c)) d++
+    else if (index(")]", c)) d--
+    else if (c == "{" && d == 0) break
+  }
+  if (i > length(s)) return n
+  end = closing(s, i); n++
+  IFAT[n] = at; IFHEAD[n] = substr(s, at + 2, i - at - 2); IFBLOCK[n] = substr(s, i + 1, end - i - 1)
+  k = topsplit(IFHEAD[n], ";", parts); IFCOND[n] = parts[k]
+  return n
+}
+AWK
+)"
 
-# ifs: for every if statement of a function, its condition and the text of its block
-# shellcheck disable=SC2016 # an awk program
-ifs_awk='
-  # the position of the brace that opens the block of the condition that starts s
-  function opening(s,    i, c, d) {
-    for (i = 1; i <= length(s); i++) {
-      c = substr(s, i, 1)
-      if (c ~ /[([]/) d++
-      if (c ~ /[])]/) d--
-      if (c == "{" && d == 0) return i
-    }
-    return 0
+# The cases, in the order of the rule:
+# [login-prepared-in-production]
+# [header-injected-in-production]
+# [up-forwards-without-the-flag]
+# [a-login-withheld-may-be-said]
+JUDGE_CASES="$(
+  cat <<'AWK'
+function report(c, m) { printf "%s\t%s\n", c, m }
+function check(s) { return s ~ ("^([A-Za-z0-9_]+\\.)*" CHECK "\\(\\)$") }
+# whether s calls Prepare on an Auth call, directly or through a variable that holds its result
+function prepares(s,    st, n, i, v) {
+  if (s ~ /(^|[^A-Za-z0-9_])Auth\([^\n]*\)\.[ \t]*Prepare\(/) return 1
+  n = split(s, st, /[\n;{}]/)
+  for (i = 1; i <= n; i++) if (match(st[i], /[A-Za-z0-9_]+[ \t]*:?=[ \t]*([A-Za-z0-9_]+\.)*Auth\([^()]*(\([^()]*\))?[^()]*\)[ \t]*$/)) {
+    v = substr(st[i], RSTART); sub(/[^A-Za-z0-9_].*/, "", v)
+    if ((" " s) ~ ("[^A-Za-z0-9_.]" v "\\.Prepare\\(")) return 1
   }
-  # the text of the block opened at i
-  function block(s, i,    j, c, d) {
-    for (j = i; j <= length(s); j++) {
-      c = substr(s, j, 1)
-      if (c == "{") d++
-      if (c == "}" && --d == 0) break
-    }
-    return substr(s, i + 1, j - i - 1)
-  }
-  # the condition without its init statement, blanks and the parentheses around all of it
-  function bare(c) {
-    sub(/^.*;/, "", c); gsub(/[ \t]/, "", c)
-    while (c ~ /^[(].*[)]$/ && wraps(c)) c = substr(c, 2, length(c) - 2)
-    return c
-  }
-  function wraps(c,    i, d, x) {
-    for (i = 1; i < length(c); i++) {
-      x = substr(c, i, 1)
-      if (x == "(") d++
-      if (x == ")" && --d == 0) return 0
-    }
-    return 1
-  }
-  function is_check(c) { return c ~ ("^([A-Za-z0-9_]+([(][)])?[.])*" check "[(][^()]*[)]$") }
-  # the values of the returns of a block: "n" for nil, "o" for another value, "e" for none
-  function returns(s,    v, out) {
-    while (match(s, /(^|[;{}: \t])return([ \t;}]|$)/)) {
-      s = substr(s, RSTART + RLENGTH - 1)
-      v = s; sub(/[;}].*$/, "", v); gsub(/[ \t]/, "", v)
-      out = out (v == "nil" ? "n" : v == "" ? "e" : "o")
-    }
-    return out
-  }
-'
-
+  return 0
+}
+# the production if of the chooser: the first whose condition is a call of the check
+function prodif(f,    n, i) {
+  n = ifs(body[f])
+  for (i = 1; i <= n; i++) if (check(IFCOND[i])) return i
+  return 0
+}
 # login-prepared-in-production
-# shellcheck disable=SC2016 # an awk program
-chooser_awk='
-  {
-    s = $0; past = 0
-    while (match(s, /(^|[^A-Za-z0-9_])if /)) {
-      start = past + RSTART
-      past += RSTART + RLENGTH - 1
-      s = substr(s, RSTART + RLENGTH)
-      at = opening(s)
-      if (at && is_check(bare(substr(s, 1, at - 1)))) { print start; print block(s, at); exit }
-    }
+function prepared(f, p,    c, at) {
+  c = "login-prepared-in-production"
+  if (!f) report(c, SESSION ": the login chooser " CHOOSER " is missing")
+  else if (!p) report(c, SESSION " " CHOOSER " has no if on " CHECK "()")
+  else {
+    at = callpos(body[f], PREPARER)
+    if (at && at < IFAT[p]) report(c, SESSION " " CHOOSER " calls " PREPARER " before asking " CHECK "()")
   }
-'
-chooser_code="$(body "${session}" "${chooser}")"
-found="$(awk -v check="${check}" "${ifs_awk}${chooser_awk}" <<<"${chooser_code}")"
-production_block=""
-if [ -z "${found}" ]; then
-  arch_fail login-prepared-in-production "${chooser} of the session package is missing, or has no if on ${check}()"
-else
-  production_block="$(sed -n '2,$p' <<<"${found}")"
-  prepared="$(call_at "${chooser_code}" "${preparer}")"
-  if [ "${prepared}" -gt 0 ] && [ "${prepared}" -lt "$(sed -n 1p <<<"${found}")" ]; then
-    arch_fail login-prepared-in-production "${chooser} calls ${preparer} before it asks ${check}()"
-  fi
-fi
-
-other_callers="$(grep -vE "^[^:]+:[0-9]+:\[(${chooser}|${fallback})\] |^[^:]+:[0-9]+:\[[^]]*\] func " <<<"${session}" |
-  awk "${clean_awk}"'{ match($0, /^[^:]+:[0-9]+:\[[^]]*\] /); print substr($0, 1, RLENGTH) clean(substr($0, RLENGTH + 1)) }' |
-  grep -E "\] .*(^|[^A-Za-z0-9_])${preparer}[(]|\] ${preparer}[(]")"
-while IFS= read -r hit; do
-  [ -z "${hit}" ] || arch_fail login-prepared-in-production "${hit%% *} calls ${preparer}"
-done <<<"${other_callers}"
-
-# Prepare on the result of an Auth call, chained or held in a variable, anywhere but in the login preparer
-# shellcheck disable=SC2016 # an awk program
-auth_awk='
-  function judge(    s, v) {
-    s = code; code = ""
-    if (s == "" || allowed) return
-    gsub(/[.][ \t]+/, ".", s)
-    if (s ~ ("(^|[^A-Za-z0-9_])Auth[(]" args "[)][.]Prepare[(]")) { print where; return }
-    while (match(s, "[A-Za-z_][A-Za-z0-9_]*([ \t]+[A-Za-z0-9_.]+)?[ \t]*:?=[ \t]*([A-Za-z0-9_]+([(][)])?[.])*Auth[(]")) {
-      v = substr(s, RSTART, RLENGTH); sub(/[^A-Za-z0-9_].*$/, "", v)
-      s = substr(s, RSTART + RLENGTH)
-      if (s ~ ("(^|[^A-Za-z0-9_.])" v "[.]Prepare[(]")) { print where; return }
-    }
+  others(c)
+}
+function others(c,    i, mine) {
+  for (i = 1; i <= nf; i++) {
+    mine = fdir[i] == SESSION ? fname[i] : ""
+    if (fdir[i] == SESSION && mine != CHOOSER && mine != FALLBACK && callpos(body[i], PREPARER)) report(c, SESSION " " mine " calls " PREPARER)
+    if (mine != PREPARER && prepares(body[i])) report(c, fdir[i] " " fname[i] " calls Prepare on an Auth result")
   }
-  BEGIN { args = "([^()]|[(]([^()]|[(][^()]*[)])*[)])*" }
-  {
-    match($0, /^[^:]+:[0-9]+:\[[^]]*\] /)
-    head = substr($0, 1, RLENGTH); text = substr($0, RLENGTH + 1)
-    split(head, part, ":")
-    fn = head; sub(/^[^[]*\[/, "", fn); sub(/\] $/, "", fn)
-    key = part[1] SUBSEP fn
-    if (key != last) { judge(); last = key; incmt = 0; where = part[1] " [" fn "]"; allowed = (fn == preparer && part[1] ~ ENVIRON["HOME_RE"]) }
-    code = code " " clean(text)
+}
+# the values of the return statements of s
+function returns(s, out,    st, n, i, k) {
+  split("", out)
+  n = split(s, st, /[\n;]/)
+  for (i = 1; i <= n; i++) if (match(" " st[i] " ", /[^A-Za-z0-9_.]return[^A-Za-z0-9_]/)) {
+    out[++k] = trim(substr(" " st[i] " ", RSTART + 7))
+    sub(/[ \t]*\}.*/, "", out[k])
   }
-  END { judge() }
-'
-direct="$(HOME_RE="$(arch_path_re production-session-package)" awk -v preparer="${preparer}" "${clean_awk}${auth_awk}" <<<"${funcs}")"
-while IFS= read -r hit; do
-  [ -z "${hit}" ] || arch_fail login-prepared-in-production "${hit} calls Prepare on the result of an Auth call"
-done <<<"${direct}"
-
-# header-injected-in-production: not judged when the chooser has no production if
-# a-login-withheld-may-be-said: an allowance, honored by judging only the ender, the returns and the preparer
-if [ -n "${found}" ]; then
-  [ "$(call_at "${production_block}" "${ender}")" -gt 0 ] ||
-    arch_fail header-injected-in-production "the production block of ${chooser} does not call ${ender}"
-  values="$(awk "${ifs_awk}"'{ all = all $0 } END { print returns(all) }' <<<"${production_block}")"
-  [[ "${values}" =~ ^n+$ ]] ||
-    arch_fail header-injected-in-production "the production block of ${chooser} does not return nil"
-  [ "$(call_at "${production_block}" "${preparer}")" -eq 0 ] ||
-    arch_fail header-injected-in-production "the production block of ${chooser} calls ${preparer}"
-fi
-
+  return k + 0
+}
+function returnsnil(block,    st, n, i, r, k, top) {
+  k = returns(block, r)
+  for (i = 1; i <= k; i++) if (r[i] != "nil") return 0
+  n = topsplit(block, "\n", st)
+  for (i = 1; i <= n; i++) if (st[i] ~ /(^|;[ \t]*)return[ \t]+nil$/) top = 1
+  return top
+}
+# header-injected-in-production, a-login-withheld-may-be-said (other calls in the block are not looked at)
+function injected(p,    c, b) {
+  c = "header-injected-in-production"; b = IFBLOCK[p]
+  if (!callpos(b, ENDER)) report(c, SESSION " " CHOOSER ": the production block does not call " ENDER)
+  if (!returnsnil(b)) report(c, SESSION " " CHOOSER ": the production block does not return nil")
+  if (callpos(b, PREPARER)) report(c, SESSION " " CHOOSER ": the production block calls " PREPARER)
+}
+function joins(cond,    p, a, b) {
+  if (topsplit(cond, "&&", p) != 2) return 0
+  a = "^!([A-Za-z0-9_]+\\.)*" FLAG "$"
+  return (check(p[1]) && p[2] ~ a) || (check(p[2]) && p[1] ~ a)
+}
+function refuses(f,    n, i, j, k, r) {
+  n = ifs(body[f])
+  for (i = 1; i <= n; i++) {
+    if (!joins(IFCOND[i])) continue
+    k = returns(IFBLOCK[i], r)
+    for (j = 1; j <= k; j++) if (r[j] != "" && r[j] != "nil") return 1
+  }
+  return 0
+}
 # up-forwards-without-the-flag
-runner="$(arch_define up-runner)"
-guard="$(arch_define up-guard)"
-starter="$(arch_define up-starter)"
-runner_code="$(body "${command_pkg}" "${runner}")"
-asked="$(call_at "${runner_code}" "${guard}")"
-started="$(call_at "${runner_code}" "${starter}")"
-if [ "${asked}" -eq 0 ] || [ "${started}" -eq 0 ] || [ "${asked}" -gt "${started}" ]; then
-  arch_fail up-forwards-without-the-flag "${runner} of the command package does not call ${guard} before ${starter}"
+function upflag(    c, run, guard, g, s) {
+  c = "up-forwards-without-the-flag"
+  run = lookup(COMMAND, RUNNER, "")
+  if (!run) report(c, COMMAND ": the up runner " RUNNER " is missing")
+  else {
+    g = callpos(body[run], GUARD); s = callpos(body[run], STARTER)
+    if (!g || !s || g > s) report(c, COMMAND " " RUNNER " does not call " GUARD " before " STARTER)
+  }
+  guard = lookup(COMMAND, GUARD, "")
+  if (!guard) report(c, COMMAND ": the up guard " GUARD " is missing")
+  else if (!refuses(guard)) report(c, COMMAND " " GUARD " has no if on " CHECK "() && !" FLAG " that returns an error")
+}
+END {
+  f = lookup(SESSION, CHOOSER, ""); p = f ? prodif(f) : 0
+  prepared(f, p)
+  if (p) injected(p)
+  upflag()
+}
+AWK
+)"
+
+# A tree with no Go source leaves the evidence empty, and every name a case asks for is then missing.
+code="$(arch_read_go_code)" || code=""
+if ! findings="$(awk -v SESSION="$(arch_define production-session-package)" -v COMMAND="$(arch_define production-command-package)" -v CHOOSER="$(arch_define login-chooser)" -v PREPARER="$(arch_define login-preparer)" -v FALLBACK="$(arch_define header-fallback)" -v CHECK="$(arch_define production-check)" -v ENDER="$(arch_define login-ender)" -v RUNNER="$(arch_define up-runner)" -v GUARD="$(arch_define up-guard)" -v STARTER="$(arch_define up-starter)" -v FLAG="$(arch_define forward-flag)" \
+  "${PARSER}
+${JUDGE_CASES}" <<<"${code}")"; then
+  arch_fail "the awk engine failed"
 fi
-# shellcheck disable=SC2016 # an awk program
-guard_awk='
-  function not_flag(c) { return c ~ ("^![(]*[*]?([A-Za-z0-9_]+[.])*" flag "[)]*$") }
-  # true when the condition is the check and the negated flag joined by and, in either order
-  function joined(c,    p) {
-    if (split(c, p, "&&") != 2) return 0
-    return (is_check(p[1]) && not_flag(p[2])) || (is_check(p[2]) && not_flag(p[1]))
-  }
-  {
-    s = $0
-    while (match(s, /(^|[^A-Za-z0-9_])if /)) {
-      s = substr(s, RSTART + RLENGTH)
-      at = opening(s)
-      if (at && joined(bare(substr(s, 1, at - 1))) && returns(block(s, at)) ~ /o/) { print "guarded"; exit }
-    }
-  }
-'
-guarded="$(body "${command_pkg}" "${guard}" | awk -v check="${check}" -v flag="$(arch_define forward-flag)" "${ifs_awk}${guard_awk}")"
-[ -n "${guarded}" ] ||
-  arch_fail up-forwards-without-the-flag "${guard} is missing, or does not refuse on ${check}() && !$(arch_define forward-flag)"
+while IFS=$'\t' read -r case_id message; do
+  [ -z "${case_id}" ] || arch_fail "${case_id}" "${message}"
+done <<<"${findings}"
 arch_done
