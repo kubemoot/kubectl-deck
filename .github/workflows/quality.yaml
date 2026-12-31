@@ -1,4 +1,5 @@
-# Independent quality pipeline - runs in parallel with CI, never blocks builds.
+# Independent quality pipeline - runs in parallel with CI, never blocks builds. The release gate is the sonarqube
+# job of the Staging workflow, which Publish Release requires through the "staging" status.
 # Reports to the self-hosted SonarQube for centralized code quality analysis.
 # Main only: SonarQube is reachable from the self-hosted cluster runners, and pull
 # requests run on GitHub-hosted runners that cannot reach it.

@@ -2,7 +2,7 @@
 # Refuses a release candidate whose commit has no green full Staging run.
 #
 # Pull requests and pushes to main run only the short tests. Everything else (CodeQL for every
-# language, and any medium or long test) runs in the Staging workflow (staging.yaml), which
+# language, any medium or long test, and the SonarQube gate) runs in the Staging workflow (staging.yaml), which
 # records its verdict on the commit as the commit status "staging". A Staging run that selected only part of the checks records "staging/partial"
 # and never "staging", so a subset can never satisfy this check. Publish Release calls this
 # with the candidate's commit: a public release is never cut from a commit the full suite has
