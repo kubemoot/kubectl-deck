@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -230,11 +231,30 @@ func TestALocalPortAnotherProgramHoldsFailsAtStart(t *testing.T) {
 	}
 }
 
-func TestTheEntrysOwnLocalPortIsUsed(t *testing.T) {
-	port, err := loopback.FreePort()
-	if err != nil {
-		t.Fatal(err)
+// The ports tried for a test that must name its port before anything listens on it. They lie below the ports the
+// systems hand out by themselves (from 32768 on Linux, 49152 on Windows and macOS), so no listener on port 0 and no
+// outgoing connection takes one between the choice and the bind. Each test process has a block of its own.
+const (
+	ownPortBase   = 20000
+	ownPortBlock  = 10
+	ownPortBlocks = 1000
+)
+
+// unclaimedPort is a free port of this process's block.
+func unclaimedPort(t *testing.T) int {
+	t.Helper()
+	first := ownPortBase + os.Getpid()%ownPortBlocks*ownPortBlock
+	for port := first; port < first+ownPortBlock; port++ {
+		if loopback.Available(port) {
+			return port
+		}
 	}
+	t.Fatalf("no free port from %d", first)
+	return 0
+}
+
+func TestTheEntrysOwnLocalPortIsUsed(t *testing.T) {
+	port := unclaimedPort(t)
 	spec := svcSpec()
 	spec.LocalPort = port
 	h := startProxy(t, newFakeAPI(t, nil), spec)

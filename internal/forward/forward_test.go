@@ -539,14 +539,16 @@ func TestAListenFailureFromTheBackendIsLost(t *testing.T) {
 type failingBackend struct {
 	err   error
 	calls atomic.Int32
-	// called, when set, gets one signal per call, so a test waits for the call instead of for time.
+	// called, when set, gets a signal per call, so a test waits for the call instead of for time. A signal nobody has room
+	// for is dropped: a backend that blocked there would never return, and Stop would wait for it for ever.
 	called chan struct{}
 }
 
 func (f *failingBackend) Forward(context.Context, string, string, int, int, func(int)) error {
 	f.calls.Add(1)
-	if f.called != nil {
-		f.called <- struct{}{}
+	select {
+	case f.called <- struct{}{}: // a nil channel is never ready
+	default:
 	}
 	return f.err
 }
