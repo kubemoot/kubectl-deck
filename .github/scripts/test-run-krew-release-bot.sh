@@ -22,6 +22,7 @@ check "the image is named by digest" "1" "$(grep -cE '^ghcr\.io/rajatjindal/krew
 check "no tag-pinned image is named" "0" "$(grep -cE 'krew-release-bot:' <<<"${args}")"
 check "the release tag is the input" "1" "$(grep -c '^INPUT_KREW_PLUGIN_RELEASE_TAG=v0.99.0$' <<<"${args}")"
 check "the tag is the ref" "1" "$(grep -c '^GITHUB_REF=refs/tags/v0.99.0$' <<<"${args}")"
+check "the bot is told it runs in GitHub Actions" "1" "$(grep -c '^GITHUB_ACTIONS=true$' <<<"${args}")"
 check "the repository is passed" "1" "$(grep -c '^GITHUB_REPOSITORY=kubemoot/kubectl-deck$' <<<"${args}")"
 check "the workspace is mounted" "1" "$(grep -c '^/w:/github/workspace$' <<<"${args}")"
 check "no token is passed" "0" "$(grep -ci 'token\|secret' <<<"${args}")"

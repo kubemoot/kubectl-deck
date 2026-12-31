@@ -3,7 +3,8 @@
 #
 # The action's action.yml names the image by tag (docker://ghcr.io/rajatjindal/krew-release-bot:v0.0.50 at
 # c970b8a8f6dc, the v0.0.51 action), and a tag can move. This runs the same image the same way a docker action does
-# (the workspace mounted at /github/workspace, the GITHUB_* variables and the INPUT_ variable the action passes), but
+# (the workspace mounted at /github/workspace, GITHUB_ACTIONS and the other GITHUB_* variables, and the INPUT_ variable
+# the action passes), but
 # by the digest of that tag.
 #
 # Trust boundary: the image sends the release tag and repository to the bot service, which opens the krew-index pull
@@ -27,10 +28,13 @@ fi
 : "${GITHUB_SHA:?GITHUB_SHA is not set}"
 : "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is not set}"
 
-# The bot reads GITHUB_REF for the tag when the input is empty; the input is what the action sets.
+# The bot reads GITHUB_REF for the tag when the input is empty; the input is what the action sets. It picks its CI
+# provider from GITHUB_ACTIONS=true, which a docker action passes and a plain docker run does not: without it the bot
+# stops with "failed to identify the CI/CD provider".
 exec "${KREW_BOT_DOCKER:-docker}" run --rm \
   --workdir /github/workspace \
   --volume "${GITHUB_WORKSPACE}:/github/workspace" \
+  --env GITHUB_ACTIONS=true \
   --env GITHUB_REPOSITORY="${GITHUB_REPOSITORY}" \
   --env GITHUB_ACTOR="${GITHUB_ACTOR}" \
   --env GITHUB_SHA="${GITHUB_SHA}" \
