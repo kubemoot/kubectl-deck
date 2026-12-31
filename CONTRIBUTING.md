@@ -126,8 +126,3 @@ The JSON Schema is embedded from `internal/config/schema/settings.schema.json` a
 
 Plain, direct sentences. No em or en dashes. File names use ASCII letters, digits, spaces, hyphens, underscores and
 periods only. Write Kubemoot and kubectl deck in prose, `kubectl-deck` for the binary and repository.
-
-## Brand files
-
-The logo copies under `.github/assets` come from the Kubemoot brand repository and are checked by
-`scripts/brand-sync.sh check` against `scripts/brand.lock`. Never edit one by hand.
