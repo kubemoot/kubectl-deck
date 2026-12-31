@@ -140,16 +140,18 @@ func fromRoute(e *entry.Entry, routeKind string, backends []string) {
 	}
 }
 
-// linkEntry makes a url entry from an href, or refuses it.
-func linkEntry(e entry.Entry, href string) entry.Entry {
+// linkEntry makes a url entry from an href, or refuses it. Every link discovery builds from an annotated object passes
+// here, and none carries a login: the address is one somebody else wrote. What names a login is kept for the forward.
+func linkEntry(e entry.Entry, href string, to entry.Behind) entry.Entry {
 	e.Kind = entry.KindURL
+	e.SetAsideLogin(to)
 	u, err := weburl.Validate(href)
 	if err != nil {
 		refuse(&e, err.Error())
 		e.Disabled = "no usable link"
 		return e
 	}
-	e.URL = u
+	e.URL, e.AnnotatedURL = u, u
 	return e
 }
 

@@ -184,6 +184,9 @@ type Entry struct {
 	// PublicRoute marks a link to a public route deck found itself: it carries no login, and deck copies and sends
 	// nothing for it.
 	PublicRoute bool `json:"-"`
+	// AnnotatedURL is the address an annotation gave a link entry, and Behind the port-forward its login is used through.
+	AnnotatedURL string  `json:"-"`
+	Behind       *Behind `json:"-"`
 	// RouteRejected says the entry is an HTTPRoute the cluster does not vouch for: it opens nothing and hides nothing.
 	RouteRejected bool `json:"-"`
 }

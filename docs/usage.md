@@ -25,7 +25,7 @@ the same reason. Nothing of the cluster is listed until you start deck again.
 | up, down, `j`, `k` | move |
 | Enter | open the entry; a public route to its Service that was checked and answers as a web page ([discovery](discovery.md#public-routes-to-a-service)) opens in place of the port-forward |
 | Space | open a panel with the selected entry's details, at any width (see [Layout](#layout)) |
-| `p` | open the selected entry through its port-forward even when a public route answers; a link has no forward, and deck says so |
+| `p` | open the selected entry through its port-forward even when a public route answers; on a link an annotation made with a login, forward to the annotated Service and use it; any other link has no forward, and deck says so |
 | Ctrl+Enter, Shift+Enter, `o` | open the page's favorite entry, whatever is selected. Ctrl+Enter and Shift+Enter work where the terminal tells them from Enter (a terminal with the kitty keyboard protocol); `o` works in every terminal. A terminal without that protocol that sends Ctrl+Enter as Ctrl+J still works |
 | `M` | move the selected entry to another group: a picker of the groups, type to filter, Enter chooses, Esc cancels; a name no group has makes a new group |
 | `x` | switch the context: a picker of the kubeconfig's contexts with cluster, user and namespace, the current one marked; type to filter, Enter switches, Esc cancels. Clicking the Context line in the header opens it too. Only deck's session changes: the kubeconfig and its current-context are never written |

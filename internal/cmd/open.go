@@ -287,7 +287,11 @@ func (a *app) targetPlan(ctx context.Context, cmd *cobra.Command, s *session.Ses
 		return openPlan{}, errors.New("--port and --path apply only to a kind/name argument such as svc/grafana")
 	}
 	if a.forward && e.Kind == entry.KindURL {
-		return openPlan{}, errors.New(menu.NoForward(sanitize.Line(e.Name)))
+		forwarded, ok := e.Forwarded()
+		if !ok {
+			return openPlan{}, errors.New(menu.NoForward(sanitize.Line(e.Name)))
+		}
+		e = forwarded
 	}
 	return openPlan{e: e}, nil
 }

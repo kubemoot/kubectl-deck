@@ -21,7 +21,7 @@ func fromService(u *unstructured.Unstructured, a *app) entry.Entry {
 	e := common(o, entry.SourceService, a)
 	href := o.ann(annHref)
 	if href != "" && o.ann(annForward) != trueValue {
-		return linkEntry(e, href)
+		return linkEntry(e, href, forwardOfService(u, a))
 	}
 	e.Kind = entry.KindForward
 	e.Target = "svc/" + o.name
@@ -40,6 +40,19 @@ func fromService(u *unstructured.Unstructured, a *app) entry.Entry {
 		e.Path = a.path
 	}
 	return e
+}
+
+// forwardOfService is the forward behind the link of a Service with an href, on the port and path a forward of it takes.
+func forwardOfService(u *unstructured.Unstructured, a *app) entry.Behind {
+	o := objectOf(u)
+	to := routeForward(o, o.name, servicePort(u, o.ann(annTargetPort), a))
+	if a != nil && to.Path == "" {
+		to.Path = a.path
+	}
+	if a != nil && to.Host == "" {
+		to.Host = a.host
+	}
+	return to
 }
 
 // servicePort returns the annotated port, or the first port of the Service (its name when it has
@@ -87,7 +100,7 @@ func fromHTTPRoute(u *unstructured.Unstructured, _ *app) entry.Entry {
 		}
 	}
 	fromRoute(&e, "HTTPRoute", routeBackends(u))
-	return linkEntry(e, href)
+	return linkEntry(e, href, routeForward(o, e.Backend, routePort(u, e.Backend)))
 }
 
 // fromIngress opens the href, or the first rule's host (https when a TLS block names it).
@@ -99,7 +112,7 @@ func fromIngress(u *unstructured.Unstructured, _ *app) entry.Entry {
 		href = ingressHost(u, joinedPath(o, &e))
 	}
 	fromRoute(&e, "Ingress", ingressBackends(u))
-	return linkEntry(e, href)
+	return linkEntry(e, href, routeForward(o, e.Backend, ingressPort(u, e.Backend)))
 }
 
 // joinedPath returns the path annotation to add after a host, checked by the rule the browser applies. A path that
