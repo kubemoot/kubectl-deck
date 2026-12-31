@@ -45,7 +45,8 @@ gif "$WORK/production/production.mp4" "$ASSETS/deck-production.gif"
 rm -f "$SETTINGS"
 
 # The settings page, on a settings file made for the picture.
-PAGE=$WORK/settings-page.json
+PAGE=$WORK/home/.config/kubectl-deck/settings.json
+mkdir -p "$(dirname "$PAGE")"
 cp "$HERE/settings-page.json" "$PAGE"
 chmod 600 "$PAGE"
 kubectl-deck settings --context "$CONTEXT" --settings "$PAGE" --no-browser > "$WORK/settings.log" 2>&1 &
