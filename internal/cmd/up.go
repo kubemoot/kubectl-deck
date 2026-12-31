@@ -67,7 +67,9 @@ waited for.
 
 up then prints one line per entry on standard output, with its name,
 address and state separated by tabs, and a last line "ready". A script waits for that line. -o json prints the same as one
-JSON object per line. A forward another deck already holds is used as it is; when that deck ends, up takes the forward
+JSON object per line. -o env prints DECK_<NAME>_URL=<url> for each forward that is up, then "# ready", and holds them like
+up does: a CI job runs it in the background, waits for that line and takes the variables. With -o env any entry that
+fails ends up with status 1 and no "# ready". A forward another deck already holds is used as it is; when that deck ends, up takes the forward
 over, on the same local port when it is free, and says so on standard error. A link entry is only printed, and a command
 entry is not run. Changes of a forward's state after "ready" go to standard error.
 
@@ -85,6 +87,7 @@ matched. In a context the settings mark as production, up refuses without --forw
 command goes on, and up exits with the command's status.`,
 		Example: `  kubectl deck up grafana --context homelab
   kubectl deck up --tag lab --context homelab -o json
+  kubectl deck up grafana --context homelab -o env > urls.env &
   kubectl deck up grafana prometheus --context staging -n monitoring
   kubectl deck up grafana --context homelab --health-path /api/health -- ./smoke-test.sh
   kubectl deck up grafana --context homelab -- sh -c 'curl -sf "$DECK_GRAFANA_URL"'`,
@@ -100,6 +103,9 @@ command goes on, and up exits with the command's status.`,
 			if err != nil {
 				return err
 			}
+			if err := checkUpOutput(o.output, command); err != nil {
+				return err
+			}
 			want, err := a.checkUp(names, tags, o)
 			if err != nil {
 				return err
@@ -108,7 +114,7 @@ command goes on, and up exits with the command's status.`,
 		},
 	}
 	addTagFlag(cmd, &tags, "also start every entry that has all the given tags (repeat the flag, or separate with commas)")
-	cmd.Flags().StringVarP(&o.output, "output", "o", outputText, "output format: text or json")
+	cmd.Flags().StringVarP(&o.output, "output", "o", outputText, "output format: text, json or env (DECK_<NAME>_URL lines for CI)")
 	cmd.Flags().BoolVar(&o.onFirstUse, "on-first-use", false, "bind each local port at once and start each forward on the first connection to it")
 	cmd.Flags().StringVar(&o.healthPath, healthPathFlag, "", "wait for this path of each app to answer, in place of the path of its entry")
 	cmd.Flags().DurationVar(&o.wait, waitTimeoutFlag, waitTimeout, "give up on an app that has not answered after this long (a safety net); 0 does not wait")
@@ -136,14 +142,23 @@ func (a *app) checkUpProduction(s *session.Session) error {
 // usageFlagError makes a bad flag a usage error, so it exits with status 2.
 func usageFlagError(_ *cobra.Command, err error) error { return usageError{err.Error()} }
 
+// checkUpOutput refuses an output form up does not have, and env with a command, which has the variables itself.
+func checkUpOutput(output string, command []string) error {
+	switch {
+	case output != outputText && output != outputJSON && output != outputEnv:
+		return usageError{fmt.Sprintf("--output must be %s, %s or %s", outputText, outputJSON, outputEnv)}
+	case output == outputEnv && len(command) > 0:
+		return usageError{"-o " + outputEnv + " holds the forwards and cannot be combined with --; the command gets the variables without it"}
+	}
+	return nil
+}
+
 func (a *app) checkUp(names, tags []string, o upOptions) ([]string, error) {
 	switch {
 	case *a.flags.Context == "":
 		return nil, usageError{upNeedsContext}
 	case len(names) == 0 && len(tags) == 0:
 		return nil, usageError{"up needs at least one entry name, or --tag"}
-	case o.output != outputText && o.output != outputJSON:
-		return nil, usageError{fmt.Sprintf("--output must be %s or %s", outputText, outputJSON)}
 	}
 	if err := checkWaitFlags(o.healthPath, o.wait); err != nil {
 		return nil, err
@@ -173,7 +188,7 @@ func (a *app) runUp(cmd *cobra.Command, names, tags, command []string, o upOptio
 	}
 	a.sayUnusedRoutes(ctx, cmd.ErrOrStderr(), s, m, entries)
 	report := upReport{
-		asJSON: o.output == outputJSON, errOut: cmd.ErrOrStderr(),
+		format: o.output, errOut: cmd.ErrOrStderr(),
 		wait: appWait{path: o.healthPath, timeout: o.wait, check: a.appAnswers},
 	}
 	if len(command) > 0 {
@@ -190,6 +205,11 @@ func (a *app) runUp(cmd *cobra.Command, names, tags, command []string, o upOptio
 // holdUp starts the forwards, says they are ready and holds them until the run is told to end.
 func (a *app) holdUp(cmd *cobra.Command, s *session.Session, entries []entry.Entry, report upReport) error {
 	ctx := cmd.Context()
+	if report.format == outputEnv {
+		if err := checkEnvNames(entries); err != nil {
+			return err
+		}
+	}
 	lines, last, err := startAndReport(ctx, s, entries, report.to(cmd.OutOrStdout(), upLine{State: upReady}))
 	if errors.Is(err, errEndedEarly) {
 		return a.endUp(cmd, s, nil)
@@ -198,11 +218,12 @@ func (a *app) holdUp(cmd *cobra.Command, s *session.Session, entries []entry.Ent
 		return err
 	}
 	failed := failedStart(lines)
-	if failed != nil && s.RunningForwards() == 0 {
-		return failed
+	// A job that reads variables must not go on with one missing, so env ends on any failure.
+	if failed != nil && (s.RunningForwards() == 0 || report.format == outputEnv) {
+		return a.endUp(cmd, s, failed)
 	}
 	following := followHeld(ctx, s, entries, lines)
-	said := &saidAddresses{out: cmd.OutOrStdout(), asJSON: report.asJSON, lines: lines}
+	said := &saidAddresses{out: cmd.OutOrStdout(), format: report.format, lines: lines}
 	lost := watchUp(ctx, upWatch{w: cmd.ErrOrStderr(), s: s, entries: entries, last: last, f: following, failed: endOnFailure, said: said})
 	following.stop() // a take over that is under way ends before the forwards are stopped
 	if lost != nil {
@@ -218,8 +239,9 @@ var errEndedEarly = errors.New("ended while the forwards were starting")
 type upReport struct {
 	// out takes the lines, errOut what is said while waiting.
 	out, errOut io.Writer
-	asJSON      bool
-	wait        appWait
+	// format is the form of the lines: text, json or env.
+	format string
+	wait   appWait
 	// tail are lines written after those of the entries.
 	tail []upLine
 }
@@ -228,6 +250,20 @@ type upReport struct {
 func (r upReport) to(out io.Writer, tail ...upLine) upReport {
 	r.out, r.tail = out, tail
 	return r
+}
+
+// write writes the lines of the entries, then the tail. env writes nothing when an entry failed: the failures are
+// said on errOut instead.
+func (r upReport) write(lines []upLine) error {
+	if r.format == outputEnv && failedStart(lines) != nil {
+		for _, l := range lines {
+			if l.State == upFailed {
+				_ = writeUpLine(r.errOut, l, outputText)
+			}
+		}
+		return nil
+	}
+	return writeUpLines(r.out, slices.Concat(lines, r.tail), r.format)
 }
 
 // startAndReport starts every entry, waits for the apps and writes their lines, then those of the tail. It returns the
@@ -242,7 +278,7 @@ func startAndReport(ctx context.Context, s *session.Session, entries []entry.Ent
 		return nil, nil, errEndedEarly
 	}
 	last := statuses(s, entries)
-	return lines, last, writeUpLines(r.out, slices.Concat(lines, r.tail), r.asJSON)
+	return lines, last, r.write(lines)
 }
 
 // endUp stops the forwards, releases their locks and says so when a termination signal ended the run.
@@ -383,19 +419,22 @@ func startOneUp(ctx context.Context, s *session.Session, e entry.Entry) upLine {
 	return line
 }
 
-// writeUpLines prints the lines: tab-separated text, or one JSON object to a line.
-func writeUpLines(w io.Writer, lines []upLine, asJSON bool) error {
+// writeUpLines prints the lines: tab-separated text, one JSON object to a line, or variables.
+func writeUpLines(w io.Writer, lines []upLine, format string) error {
 	for _, l := range lines {
-		if err := writeUpLine(w, l, asJSON); err != nil {
+		if err := writeUpLine(w, l, format); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func writeUpLine(w io.Writer, l upLine, asJSON bool) error {
-	if asJSON {
+func writeUpLine(w io.Writer, l upLine, format string) error {
+	switch format {
+	case outputJSON:
 		return writeJSONLine(w, l)
+	case outputEnv:
+		return writeEnvLine(w, l)
 	}
 	if l.State == upReady {
 		_, err := fmt.Fprintln(w, upReady)
@@ -478,7 +517,7 @@ func endOnFailure(err error) error { return err }
 // saidAddresses are the lines up wrote, so that an address that changes is said again where it was said first.
 type saidAddresses struct {
 	out    io.Writer
-	asJSON bool
+	format string
 	lines  []upLine
 }
 
@@ -497,7 +536,7 @@ func (a *saidAddresses) again(s *session.Session, entries []entry.Entry) {
 			a.lines[i].State = upUp // taken over: this deck holds it now
 		}
 		// A reader that went away is not a reason to stop holding the forwards.
-		_ = writeUpLine(a.out, a.lines[i], a.asJSON)
+		_ = writeUpLine(a.out, a.lines[i], a.format)
 	}
 }
 
