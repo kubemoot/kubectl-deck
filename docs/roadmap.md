@@ -13,16 +13,19 @@ in [Discussions](https://github.com/kubemoot/kubectl-deck/discussions) or an
 [issue](https://github.com/kubemoot/kubectl-deck/issues). This page says what the project is considering and what it
 will not do. There are no dates.
 
-## Being considered
+## Next
 
-Each idea keeps deck a client that uses only your kubeconfig's access and installs nothing in the cluster.
+Ideas being considered, none of them promised. Each keeps deck a client that uses only your kubeconfig's access and
+installs nothing in the cluster.
 
 - **One menu across all your contexts**, each read with its own access, so you stop running deck once per cluster.
-- **Open with no typing**: a picker over every HTTP Service in a namespace.
 - **Deep links from the terminal**: `kubectl deck open grafana --for pod/<name>` opens Grafana on that pod's dashboard.
 - **`kubectl deck doctor`**: why a web UI does not load, from pods to route to certificate to the missing RBAC verb, in
   one answer.
 - **A team menu in Git**: export the annotations for a pull request, so a new teammate sees the team's menu.
+
+## Later
+
 - **`up` profiles**: a file in a repository that names the forwards its project needs.
 - **A cluster policy** that platform teams publish to make the production seatbelt the default, with a reason for each
   forward. Only if teams ask for it.
