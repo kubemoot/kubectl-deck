@@ -43,13 +43,20 @@ your Services, HTTPRoutes and Ingresses. You annotate and configure nothing to s
 {{% /blocks/feature %}}
 
 {{% blocks/feature icon="fa-plug" title="Forwards that stay up" url="docs/usage/" url_text="Usage" %}}
-Forwards you started keep running when you switch context, until you quit. A forward with no chosen port gets
-the same local address every day while that port is free.
+Forwards you started keep running when you switch context, until you quit. A forward lost to sleep, a wake or a
+network change comes back on the same local port, and a forward can wait to start until its first connection. A
+forward with no chosen port gets the same local address every day while that port is free.
 {{% /blocks/feature %}}
 
-{{% blocks/feature icon="fa-key" title="Credentials copied safely" url="docs/platforms/" url_text="Platform notes" %}}
+{{% blocks/feature icon="fa-key" title="Logins, copied or sent" url="docs/usage/#logging-in-without-the-clipboard" url_text="Logging in" %}}
 When deck knows the login, it copies the credential and clears the clipboard after the clear time (45 seconds by
-default), only if the clipboard still holds the same content.
+default), only if the clipboard still holds the same content. With `login: header`, deck instead adds the
+credential to each request through a local proxy, and nothing is copied.
+{{% /blocks/feature %}}
+
+{{% blocks/feature icon="fa-terminal" title="Scripts and CI" url="docs/commands/" url_text="Commands" %}}
+`kubectl deck up names -- command` starts the forwards, waits until they are ready, runs your command with their
+addresses in `DECK_<NAME>_URL`, and stops them when it exits.
 {{% /blocks/feature %}}
 
 {{% blocks/feature icon="fa-sliders" title="Your own pages and groups" url="docs/settings/" url_text="Settings reference" %}}

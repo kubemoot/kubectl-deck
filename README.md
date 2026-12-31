@@ -13,8 +13,9 @@
 kubectl deck is a kubectl plugin with a terminal UI. Run `kubectl deck` and it lists the web UIs your cluster
 already runs (Grafana, Headlamp, Argo CD, Prometheus and more), grouped into a menu. The aim of the project is to make a
 cluster's web UIs as easy to reach as its resources. Pick one and deck opens it in your browser, through a port-forward
-or its public address, with the login token copied when deck knows the login. It uses only the access kubectl already
-has and installs nothing in the cluster.
+or its public address, with the login token copied, or sent as a header, when deck knows the login. For scripts,
+`kubectl deck up names -- command` runs a command with its forwards. It uses only the access kubectl already has and
+installs nothing in the cluster.
 
 **Documentation: <https://kubemoot.github.io/kubectl-deck/>**
 
