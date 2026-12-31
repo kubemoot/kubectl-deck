@@ -1,6 +1,7 @@
 // Opens the address the demo BROWSER script recorded, in Playwright's own Chromium, and saves a screenshot.
 // Usage: node capture.mjs headlamp <url-file> <token-file> <out.png>
 //        node capture.mjs grafana <url-file> <out.png>
+//        node capture.mjs settings <url-file> <out.png>
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
@@ -41,9 +42,24 @@ async function grafana(page, url) {
   await page.waitForTimeout(5000);
 }
 
+// settings opens deck's settings page on its one-time address and shows one entry of the person's own, cut to the
+// height of what the page holds.
+async function settings(page, url, out) {
+  await page.goto(url, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(new URL('../entries?item=Runbooks', url).toString(), { waitUntil: 'load' });
+  await page.locator('input[name="name"]').first().waitFor({ timeout: 30000 });
+  const height = await page.evaluate(() => Math.ceil(document.body.getBoundingClientRect().height));
+  await page.screenshot({ path: out, clip: { x: 0, y: 0, width: viewport.width, height: Math.min(height, 980) } });
+}
+
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport, colorScheme: 'dark' });
+  const settingsShot = mode === 'settings';
+  const page = await browser.newPage({
+    viewport: settingsShot ? { width: viewport.width, height: 980 } : viewport,
+    deviceScaleFactor: settingsShot ? 2 : 1,
+    colorScheme: 'dark',
+  });
   if (mode === 'headlamp') {
     const [urlFile, tokenFile, out] = args;
     await headlamp(page, readFileSync(urlFile, 'utf8').trim(), readFileSync(tokenFile, 'utf8').trim());
@@ -52,6 +68,9 @@ try {
     const [urlFile, out] = args;
     await grafana(page, readFileSync(urlFile, 'utf8').trim());
     await page.screenshot({ path: out });
+  } else if (mode === 'settings') {
+    const [urlFile, out] = args;
+    await settings(page, readFileSync(urlFile, 'utf8').trim(), out);
   } else {
     throw new Error(`capture: unknown mode ${mode}`);
   }

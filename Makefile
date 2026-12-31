@@ -88,6 +88,10 @@ vuln: ## Known vulnerabilities reachable from the code (govulncheck, pinned; nee
 demo: ## Rebuild docs/assets/deck-demo.gif (a dev tool: kind, helm, vhs, ffmpeg, Playwright; never run in CI)
 	hack/demo/make-demo.sh
 
+.PHONY: demo-media
+demo-media: ## Rebuild the shorter animations and the screenshots of the docs (the same tools as demo)
+	hack/demo/make-demo.sh --media
+
 .PHONY: tidy-check
 tidy-check: ## Fail when go.mod or go.sum is not tidy
 	go mod tidy -diff
