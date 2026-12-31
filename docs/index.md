@@ -12,7 +12,7 @@ title: "Documentation"
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18503/badge)](https://www.bestpractices.dev/projects/18503)
 [![krew](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fkubernetes-sigs%2Fkrew-index%2Fmaster%2Fplugins%2Fdeck.yaml&query=%24.spec.version&label=krew)](https://github.com/kubernetes-sigs/krew-index/blob/master/plugins/deck.yaml)
 
-**Every web UI and tool for your cluster, one keystroke away.**
+**Every web UI your cluster runs, one keystroke away.**
 
 kubectl deck is a kubectl plugin with a terminal UI. Run `kubectl deck` and it lists the web UIs your cluster
 already runs (Grafana, Headlamp, Argo CD, Prometheus and more), grouped into a menu. The aim of the project is to make a
@@ -50,10 +50,15 @@ More in [Usage](usage.md) and the [Settings reference](settings.md).
 ## Documentation
 
 - [Install](install.md)
+- [Tutorial](tutorial.md): a kind cluster with a full menu in five minutes
+- [deck and other tools](comparison.md)
+- [Questions and answers](faq.md)
 - [Usage](usage.md)
 - [How deck finds dashboards](discovery.md): the catalog, annotations and your own entries
 - [Commands](commands.md)
 - [Settings reference](settings.md), with the [JSON Schema](settings.schema.json)
+- [Permissions](permissions.md): the access each feature uses, and Roles to copy
+- [Production](production.md): deck on clusters that matter
 - [Annotations reference](annotations.md)
 - [Platform notes](platforms.md)
 - [The direnv pattern](direnv.md)

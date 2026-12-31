@@ -3,6 +3,7 @@ title: "deck and other tools"
 linkTitle: "Comparison"
 weight: 15
 description: "When deck helps, and when kubectl, k9s, kftray, Headlamp, Homepage or Tilt is the better tool."
+aliases: ["/comparison.html"]
 ---
 
 # deck and other tools
