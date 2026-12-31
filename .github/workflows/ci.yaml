@@ -86,6 +86,7 @@ jobs:
         run: |
           bash .github/scripts/test-require-staging.sh
           bash .github/scripts/test-staging-verdict.sh
+          bash .github/scripts/test-sonar-clean.sh
           bash .github/scripts/test-fuzz-targets.sh
           bash .github/scripts/test-install-kubectl.sh
           bash .github/scripts/test-catalog-drift-issue.sh

@@ -12,6 +12,9 @@
 #                   Runs in every Staging run; a missing Chrome fails it.
 #   browser-webkit  the same browser tests in Safari's engine (WebKit, through Playwright) on macOS. Runs in every
 #                   Staging run; a missing WebKit fails it.
+#   sonarqube       the SonarQube scan on the in-cluster runners, waiting for the quality gate, then sonar-clean.sh:
+#                   the gate passed, no open issue, no hotspot to review. Runs in every Staging run, so the
+#                   "staging" status Publish Release requires holds only for a commit SonarQube found clean.
 #   e2e             the long tier: deck against a throwaway kind cluster with its own KUBECONFIG (scripts/e2e-kind.sh).
 #                   A skip (exit 3) fails the job: a test that cannot exercise its target proved nothing.
 # All are selected by default: that is the full run. A check can be run alone, for a branch or a
@@ -354,9 +357,49 @@ jobs:
       - name: Scan for names of one install and for secrets
         uses: kubemoot/release-actions/public-safety@fb77f7deb98813cb429a0b3f025d6e4dfd51e65b # release-actions main
 
+  # SonarQube on the in-cluster runners (the server has no public route). The scan waits for the quality gate; then
+  # sonar-clean.sh refuses any open issue or hotspot to review in the whole project, since the gate judges new code only.
+  sonarqube:
+    needs: plan
+    runs-on: homelab-runners
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the staged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 0  # full history for SonarQube new-code detection
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Tests with coverage
+        run: go test -short -coverprofile=cover.out ./...
+
+      - name: SonarQube scan, waiting for the quality gate
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        with:
+          args: >
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=600
+
+      - name: No open issue and no hotspot to review
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        run: bash .github/scripts/sonar-clean.sh kubectl-deck
+
   # Records the verdict on the commit. A full run records "staging"; a subset "staging/partial".
   record:
-    needs: [plan, codeql, fuzz, e2e, platforms, browser, browser-webkit, krew, public-safety]
+    needs: [plan, codeql, fuzz, e2e, platforms, browser, browser-webkit, krew, public-safety, sonarqube]
     if: always()
     runs-on: ubuntu-latest
     permissions:
