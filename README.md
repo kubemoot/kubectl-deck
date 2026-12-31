@@ -178,6 +178,8 @@ the [roadmap](https://kubemoot.github.io/kubectl-deck/docs/roadmap/). To work on
 
 Everything else, from install to troubleshooting, is in the [documentation](https://kubemoot.github.io/kubectl-deck/docs/).
 
+For AI assistants: [llms.txt](https://kubemoot.github.io/kubectl-deck/llms.txt) maps these docs, and [llms-full.txt](https://kubemoot.github.io/kubectl-deck/llms-full.txt) holds them all in one file.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
