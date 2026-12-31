@@ -11,11 +11,12 @@ import (
 // The names Isolate redirects.
 const (
 	varHome     = "HOME"
+	varCache    = "XDG_CACHE_HOME"
 	varSettings = "KUBECTL_DECK_SETTINGS"
 )
 
 // Variables are what deck reads to find its folders, and what Isolate redirects.
-var Variables = []string{varHome, "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CACHE_HOME", varSettings, "TMPDIR"}
+var Variables = []string{varHome, "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", varCache, varSettings, "TMPDIR"}
 
 // Unset are the variables that make client-go fall back to the cluster a test runs in (the service account folder and
 // POD_NAMESPACE), or to a kubeconfig the person set. A test of pinning names its kubeconfig and must never reach the
@@ -27,6 +28,9 @@ var Unset = []string{"KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT", "POD_
 //
 //	func TestMain(m *testing.M) { os.Exit(testenv.Run(m.Run)) }
 func Isolate() (cleanup func(), err error) {
+	if err := keepBrowsers(); err != nil {
+		return nil, err
+	}
 	root, err := os.MkdirTemp("", "deck-test-home-")
 	if err != nil {
 		return nil, err
@@ -36,7 +40,7 @@ func Isolate() (cleanup func(), err error) {
 		"XDG_CONFIG_HOME": filepath.Join(root, "config"),
 		"XDG_RUNTIME_DIR": filepath.Join(root, "run"),
 		"XDG_STATE_HOME":  filepath.Join(root, "state"),
-		"XDG_CACHE_HOME":  filepath.Join(root, "cache"),
+		varCache:          filepath.Join(root, "cache"),
 		varSettings:       filepath.Join(root, "config", "kubectl-deck", "settings.json"),
 		"TMPDIR":          filepath.Join(root, "tmp"),
 	}
