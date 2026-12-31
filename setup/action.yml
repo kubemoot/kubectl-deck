@@ -32,6 +32,10 @@ runs:
       shell: bash
       env:
         SETUP_VERSION: ${{ inputs.version }}
+        # Empty, so that a variable the job inherited cannot name other tools and skip the verification.
+        SETUP_CURL: ''
+        SETUP_COSIGN: ''
+        SETUP_KUBECTL: ''
         ACTION_PATH: ${{ github.action_path }}
       run: bash "${ACTION_PATH}/install.sh" install
 
