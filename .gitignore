@@ -20,3 +20,4 @@ site/resources
 site/node_modules
 site/.hugo_build.lock
 site/.tools
+examples/tutorial/kubeconfig
