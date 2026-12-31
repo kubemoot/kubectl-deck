@@ -2,11 +2,14 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func trustedRoute() *unstructured.Unstructured {
@@ -105,5 +108,28 @@ func TestAnAnnotationCredentialOfARouteStaysInItsNamespace(t *testing.T) {
 	res := discoverRoute(t, map[string]string{annCredential: "secret:mon/grafana-admin/password"}, func(*unstructured.Unstructured) {})
 	if c := res.Entries[0].Credential; c != nil {
 		t.Errorf("a credential of another namespace was taken: %+v", c)
+	}
+}
+
+func TestARefusalToListGrantsSaysSo(t *testing.T) {
+	refused := apierrors.NewForbidden(schema.GroupResource{Resource: "referencegrants"}, "", errors.New("no"))
+	unserved := apierrors.NewNotFound(schema.GroupResource{Resource: "referencegrants"}, "")
+	for name, c := range map[string]struct {
+		errs []error
+		want string
+	}{
+		"refused":               {[]error{refused, refused}, WhyGrantsRefused},
+		"refused then unserved": {[]error{refused, unserved}, WhyGrantsRefused},
+		"not served":            {[]error{unserved, unserved}, WhyNoGrant},
+		"listed":                {[]error{nil}, WhyNoGrant},
+	} {
+		calls := 0
+		_, err := ListGrants(func(schema.GroupVersionResource) ([]unstructured.Unstructured, error) {
+			calls++
+			return nil, c.errs[calls-1]
+		})
+		if got := GrantRefusal(err); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }

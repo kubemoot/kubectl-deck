@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -16,8 +18,9 @@ import (
 
 // Why a route is not used.
 const (
-	WhyNotAccepted = "not accepted"
-	WhyNoGrant     = "no ReferenceGrant"
+	WhyNotAccepted   = "not accepted"
+	WhyNoGrant       = "no ReferenceGrant"
+	WhyGrantsRefused = "no right to list ReferenceGrants"
 )
 
 const (
@@ -111,25 +114,53 @@ func anyOf(list []any, match func(map[string]any) bool) bool {
 	})
 }
 
-// grantCache reads the ReferenceGrants of a namespace once in a run.
-type grantCache map[string][]unstructured.Unstructured
-
-// grantsOf are the ReferenceGrants of the namespace, from the first version that lists; none when none does, so grants
-// that cannot be listed allow nothing.
-func (d Discoverer) grantsOf(ctx context.Context, cache grantCache, namespace string) []unstructured.Unstructured {
-	if got, ok := cache[namespace]; ok {
-		return got
-	}
-	var found []unstructured.Unstructured
+// ListGrants are the ReferenceGrants of one namespace, from the first version of GrantGVRs that list lists, else why none
+// did: a refusal rather than a version the cluster does not serve. Grants that cannot be listed allow nothing.
+func ListGrants(list func(schema.GroupVersionResource) ([]unstructured.Unstructured, error)) ([]unstructured.Unstructured, error) {
+	var failed error
 	for _, gvr := range GrantGVRs {
-		list, err := d.Dynamic.Resource(gvr).Namespace(namespace).List(ctx, metav1.ListOptions{})
+		items, err := list(gvr)
 		if err == nil {
-			found = list.Items
-			break
+			return items, nil
+		}
+		if failed == nil || !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err) {
+			failed = err
 		}
 	}
-	cache[namespace] = found
-	return found
+	return nil, failed
+}
+
+// GrantRefusal is why a route of another namespace is not used when no listed grant allows it: an RBAC refusal to list
+// the grants says so.
+func GrantRefusal(err error) string {
+	if apierrors.IsForbidden(err) {
+		return WhyGrantsRefused
+	}
+	return WhyNoGrant
+}
+
+// grantList is the grants of a namespace, or why they were not listed.
+type grantList struct {
+	items []unstructured.Unstructured
+	err   error
+}
+
+// grantCache reads the ReferenceGrants of a namespace once in a run.
+type grantCache map[string]grantList
+
+func (d Discoverer) grantsOf(ctx context.Context, cache grantCache, namespace string) grantList {
+	got, ok := cache[namespace]
+	if !ok {
+		got.items, got.err = ListGrants(func(gvr schema.GroupVersionResource) ([]unstructured.Unstructured, error) {
+			list, err := d.Dynamic.Resource(gvr).Namespace(namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil, err
+			}
+			return list.Items, nil
+		})
+		cache[namespace] = got
+	}
+	return got
 }
 
 // judgeRoute says why the HTTPRoute does not count, or "".
@@ -143,10 +174,10 @@ func (d Discoverer) judgeRoute(ctx context.Context, u *unstructured.Unstructured
 			continue
 		}
 		grants := d.grantsOf(ctx, cache, namespace)
-		if !slices.ContainsFunc(grants, func(g unstructured.Unstructured) bool {
+		if !slices.ContainsFunc(grants.items, func(g unstructured.Unstructured) bool {
 			return GrantAllows(&g, u.GetNamespace(), service)
 		}) {
-			return WhyNoGrant
+			return GrantRefusal(grants.err)
 		}
 	}
 	return ""

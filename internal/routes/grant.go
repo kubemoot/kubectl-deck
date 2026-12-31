@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/kubemoot/kubectl-deck/internal/discovery"
 )
@@ -40,20 +41,16 @@ func (f *Finder) judgeGrant(ctx context.Context, r *Route, q Query) {
 		note = "the HTTPRoute is in namespace " + cut(r.Namespace) + " and deck cannot list the ReferenceGrants of namespace " +
 			cut(q.Namespace) + " (" + words(err) + "), so deck does not open it"
 	}
-	r.reject(RejectNoGrant, note)
+	r.reject(discovery.GrantRefusal(err), note)
 }
 
-// grants are the ReferenceGrants of the namespace, from the first version that lists, else why none did.
+// grants are the ReferenceGrants of the namespace, else why they were not listed.
 func (f *Finder) grants(ctx context.Context, namespace string) ([]unstructured.Unstructured, error) {
-	var failed error
-	for _, gvr := range discovery.GrantGVRs {
+	return discovery.ListGrants(func(gvr schema.GroupVersionResource) ([]unstructured.Unstructured, error) {
 		l := f.list(ctx, gvr, namespace)
-		if !l.failed {
-			return l.items, nil
+		if l.failed {
+			return nil, l.err
 		}
-		if failed == nil || !absent(l.err) {
-			failed = l.err
-		}
-	}
-	return nil, failed
+		return l.items, nil
+	})
 }
