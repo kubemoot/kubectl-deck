@@ -18,30 +18,8 @@ must not have `create` on `pods/portforward` there, and a person who must not re
 Secret. Nothing in deck, in your settings or in the cluster's label below changes what an account may do: `kubectl` does
 the same things with the same kubeconfig.
 
-For people who only need to find the public addresses, a Role with no port-forward and no Secret is enough:
-
-```yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: deck-routes-only
-  namespace: monitoring
-rules:
-  - apiGroups: [""]
-    resources: ["services"]
-    verbs: ["get", "list"]
-  - apiGroups: ["discovery.k8s.io"]
-    resources: ["endpointslices"]
-    verbs: ["get", "list"]
-  - apiGroups: ["gateway.networking.k8s.io"]
-    resources: ["httproutes", "gateways", "referencegrants"]
-    verbs: ["get", "list"]
-  - apiGroups: ["networking.k8s.io"]
-    resources: ["ingresses"]
-    verbs: ["get", "list"]
-```
-
-Bind it with a RoleBinding in each namespace whose dashboards they use.
+For people who only need to find and open the public addresses, the
+[Role for opening routes only](permissions.md#a-role-for-opening-routes-only) grants no port-forward and no Secret.
 
 ## The seatbelt
 
@@ -62,7 +40,8 @@ In that context:
 - `up` refuses without `--forward`;
 - the menu heads its header with a red `PRODUCTION` banner.
 
-Links and command entries of your settings file open as usual, without a login. The seatbelt is yours: it is not read
+Links and command entries of your settings file open as usual, without a login. So do the links an annotation on a Service
+or an Ingress names with `href`: deck opens that address as written, with no route check. The seatbelt is yours: it is not read
 from the cluster, a shared file cannot set it, and a settings file that cannot be read counts as production.
 
 ## The cluster's label
