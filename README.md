@@ -30,8 +30,8 @@ kubectl deck
 ```
 
 Pick an entry and press Enter: it opens in your browser. If deck knows the login, it copies the password for you to
-paste. No cluster to try it on? [Build one on kind in five minutes](docs/tutorial.md). [Other ways to
-install](docs/install.md).
+paste. No cluster to try it on? [Build one on kind in five minutes](https://kubemoot.github.io/kubectl-deck/docs/tutorial/). [Other ways to
+install](https://kubemoot.github.io/kubectl-deck/docs/install/).
 
 <details>
 <summary>The menu as text</summary>
@@ -81,7 +81,7 @@ The settings page (`s`):
 | Headlamp, Lens | a graphical cluster view | a fast terminal launcher; deck can open Headlamp for you |
 | Homepage, Backstage | a team portal in the cluster | nothing to install; deck reads Homepage's annotations |
 
-More in the [comparison](docs/comparison.md).
+More in the [comparison](https://kubemoot.github.io/kubectl-deck/docs/comparison/).
 
 ## Scripts and CI
 
@@ -91,7 +91,7 @@ More in the [comparison](docs/comparison.md).
 ```
 
 deck waits until Grafana answers, runs your command with `DECK_GRAFANA_URL` set, stops the forward and exits with the
-command's status. See [GitHub Actions](docs/install.md#github-actions).
+command's status. See [GitHub Actions](https://kubemoot.github.io/kubectl-deck/docs/install/#github-actions).
 
 ![A terminal runs kubectl deck up for Grafana with a curl command after two dashes: deck starts the forward, waits until Grafana answers, and curl prints 200. Then kubectl deck up with the env output prints the Grafana address as DECK_GRAFANA_URL and a ready line, and Ctrl+C stops the forward.](docs/assets/deck-ci.gif)
 
@@ -105,7 +105,7 @@ deck builds its menu from three sources, and works before you set up any of them
 
 When a Service has a route the cluster vouches for (an HTTPRoute, Ingress or LoadBalancer), deck opens it. Otherwise it
 starts a port-forward that survives pod restarts, sleep and network changes. Details:
-[how deck finds dashboards](docs/discovery.md) and [annotations](docs/annotations.md).
+[how deck finds dashboards](https://kubemoot.github.io/kubectl-deck/docs/discovery/) and [annotations](https://kubemoot.github.io/kubectl-deck/docs/annotations/).
 
 <details>
 <summary>The apps in the catalog</summary>
@@ -152,13 +152,13 @@ The menu starts as one list. Tabs are optional: add your own in the settings to 
 | `kubectl deck stop --all` | stop the forwards |
 | `kubectl deck settings` | edit your settings in the browser |
 
-Every command and flag: [commands](docs/commands.md). The menu, skins and logins: [usage](docs/usage.md).
+Every command and flag: [commands](https://kubemoot.github.io/kubectl-deck/docs/commands/). The menu, skins and logins: [usage](https://kubemoot.github.io/kubectl-deck/docs/usage/).
 
 ## Production clusters
 
 deck opens a cluster's public routes first and never adds access. Mark a context as production to guard people with admin access
 against slips: routes only by default, no logins copied, forwards only when asked for. It restricts nobody; RBAC stays the control. See
-[docs/production.md](docs/production.md) and the [permissions](docs/permissions.md) each feature uses.
+[docs/production.md](https://kubemoot.github.io/kubectl-deck/docs/production/) and the [permissions](https://kubemoot.github.io/kubectl-deck/docs/permissions/) each feature uses.
 
 ![The menu in a context marked as production, with a red PRODUCTION banner over the header. Enter on Grafana is refused, with the reason that it has no public route. Then p starts the port-forward, and no login is copied.](docs/assets/deck-production.gif)
 
@@ -166,13 +166,13 @@ against slips: routes only by default, no logins copied, forwards only when aske
 
 deck never writes your kubeconfig, forwards listen on loopback only, deck clears the clipboard after a set time, and a
 link never carries a login. Releases are signed with Sigstore and carry build provenance. The threat model is in
-[security](docs/security.md); [report vulnerabilities privately](SECURITY.md).
+[security](https://kubemoot.github.io/kubectl-deck/docs/security/); [report vulnerabilities privately](SECURITY.md).
 
 ## Feedback and help
 
 deck is new, and your feedback shapes what comes next. Ask a question or share an idea in
 [Discussions](https://github.com/kubemoot/kubectl-deck/discussions), report a bug from inside deck (press `!`), and see
-the [roadmap](docs/roadmap.md). To work on deck, read [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md).
+the [roadmap](https://kubemoot.github.io/kubectl-deck/docs/roadmap/). To work on deck, read [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md).
 
 ## Documentation
 
