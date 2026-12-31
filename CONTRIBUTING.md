@@ -130,4 +130,4 @@ periods only. Write Kubemoot and kubectl deck in prose, `kubectl-deck` for the b
 ## Brand files
 
 The logo copies under `.github/assets` come from the Kubemoot brand repository and are checked by
-`scripts/brand-sync.sh check` against `brand.lock`. Never edit one by hand.
+`scripts/brand-sync.sh check` against `scripts/brand.lock`. Never edit one by hand.

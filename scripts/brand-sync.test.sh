@@ -32,7 +32,7 @@ setup() {
     echo "commit $old"
     echo "$zero static/mark.svg icon/mark.svg"
     echo "$zero static/favicon.ico icon/favicon.ico"
-  } >"$work/component/brand.lock"
+  } >"$work/component/scripts/brand.lock"
 }
 
 sync() {
@@ -54,7 +54,7 @@ expect_fail() {
 }
 
 lock_line() {
-  grep -E " $1 " "$work/component/brand.lock" | cut -d' ' -f1
+  grep -E " $1 " "$work/component/scripts/brand.lock" | cut -d' ' -f1
 }
 
 setup
@@ -67,13 +67,13 @@ fi
 
 if sync check >/dev/null; then pass "check passes on fresh copies"; else fail "check passes on fresh copies"; fi
 
-if grep -q "a comment that refresh keeps" <<<"$(head -1 "$work/component/brand.lock")"; then
+if grep -q "a comment that refresh keeps" <<<"$(head -1 "$work/component/scripts/brand.lock")"; then
   pass "refresh keeps the lock's comments"
 else
   fail "refresh keeps the lock's comments"
 fi
 
-if sync refresh "$new" >/dev/null && grep -q "^commit $new$" "$work/component/brand.lock" &&
+if sync refresh "$new" >/dev/null && grep -q "^commit $new$" "$work/component/scripts/brand.lock" &&
   [[ "$(cat "$work/component/static/favicon.ico")" == "new ico" ]] && sync check >/dev/null; then
   pass "refresh COMMIT moves the pin and the copies together"
 else
@@ -87,75 +87,79 @@ rm "$work/component/static/mark.svg"
 expect_fail "check fails on a missing copy" "missing: static/mark.svg" check
 
 setup
-sed -i "s/^commit .*/commit main/" "$work/component/brand.lock"
+sed -i "s/^commit .*/commit main/" "$work/component/scripts/brand.lock"
 expect_fail "check fails without a full commit sha" "commit <40-character sha>" check
 
 setup
-echo "nothash static/x.svg icon/mark.svg" >>"$work/component/brand.lock"
+echo "nothash static/x.svg icon/mark.svg" >>"$work/component/scripts/brand.lock"
 expect_fail "check fails on a malformed entry" "malformed entry" check
 
 setup
-echo "$zero ../outside.svg icon/mark.svg" >>"$work/component/brand.lock"
+echo "$zero ../outside.svg icon/mark.svg" >>"$work/component/scripts/brand.lock"
 expect_fail "refresh refuses a destination outside the component" "destination must be" refresh
 
 setup
-echo "$zero static/x.svg ../../etc/passwd" >>"$work/component/brand.lock"
+echo "$zero static/x.svg ../../etc/passwd" >>"$work/component/scripts/brand.lock"
 expect_fail "refresh refuses a source outside brand/" "source must be" refresh
 
 setup
-grep -v "^$zero" "$work/component/brand.lock" >"$work/lock" && mv "$work/lock" "$work/component/brand.lock"
+grep -v "^$zero" "$work/component/scripts/brand.lock" >"$work/lock" && mv "$work/lock" "$work/component/scripts/brand.lock"
 expect_fail "check fails on a lock with no files" "lists no files" check
 
 setup
 sync refresh >/dev/null
-before="$(cat "$work/component/brand.lock")"
-echo "$zero static/gone.svg icon/gone.svg" >>"$work/component/brand.lock"
+before="$(cat "$work/component/scripts/brand.lock")"
+echo "$zero static/gone.svg icon/gone.svg" >>"$work/component/scripts/brand.lock"
 expect_fail "refresh fails on a source missing at the commit" "could not fetch brand/icon/gone.svg" refresh
 if [[ "$(cat "$work/component/static/mark.svg")" == "old mark" && ! -e "$work/component/static/gone.svg" ]] &&
-  [[ "$(head -n 4 "$work/component/brand.lock")" == "$before" ]]; then
+  [[ "$(head -n 4 "$work/component/scripts/brand.lock")" == "$before" ]]; then
   pass "a failed refresh leaves the copies and the lock untouched"
 else
   fail "a failed refresh leaves the copies and the lock untouched"
 fi
 
 setup
-rm "$work/component/brand.lock"
+rm "$work/component/scripts/brand.lock"
 expect_fail "check fails without a lock file" "no lock file" check
 
 setup
-sed -i "/^commit /d" "$work/component/brand.lock"
+sed -i "/^commit /d" "$work/component/scripts/brand.lock"
 expect_fail "check fails without a commit line" "exactly one 'commit" check
 
 setup
-echo "commit $new" >>"$work/component/brand.lock"
+echo "commit $new" >>"$work/component/scripts/brand.lock"
 expect_fail "check fails on two commit lines" "found 2" check
 
 setup
-echo "$zero static/x.svg icon/mark.svg extra" >>"$work/component/brand.lock"
+echo "$zero static/x.svg icon/mark.svg extra" >>"$work/component/scripts/brand.lock"
 expect_fail "check fails on an entry with extra fields" "malformed entry" check
 
 setup
-echo "$zero static/x.svg" >>"$work/component/brand.lock"
+echo "$zero static/x.svg" >>"$work/component/scripts/brand.lock"
 expect_fail "check fails on an entry without a source" "malformed entry" check
 
 setup
-echo "$zero /tmp/x.svg icon/mark.svg" >>"$work/component/brand.lock"
+echo "$zero /tmp/x.svg icon/mark.svg" >>"$work/component/scripts/brand.lock"
 expect_fail "refresh refuses an absolute destination" "destination must be" refresh
 
 setup
-echo "$zero static/x.svg /etc/passwd" >>"$work/component/brand.lock"
+echo "$zero static/x.svg /etc/passwd" >>"$work/component/scripts/brand.lock"
 expect_fail "refresh refuses an absolute source" "source must be" refresh
 
 setup
-echo "$zero static/mark.svg icon/favicon.ico" >>"$work/component/brand.lock"
+echo "$zero static/mark.svg icon/favicon.ico" >>"$work/component/scripts/brand.lock"
 expect_fail "refresh refuses two entries with one destination" "duplicate destination" refresh
 
 setup
-echo "$zero brand.lock icon/mark.svg" >>"$work/component/brand.lock"
+echo "$zero brand.lock icon/mark.svg" >>"$work/component/scripts/brand.lock"
 expect_fail "refresh refuses to overwrite the lock" "may not be the lock" refresh
 
 setup
-echo "$zero scripts/brand-sync.sh icon/mark.svg" >>"$work/component/brand.lock"
+echo "$zero scripts/brand.lock icon/mark.svg" >>"$work/component/scripts/brand.lock"
+expect_fail "refresh refuses to overwrite the lock beside the script" "may not be the lock" refresh
+
+setup
+echo "$zero scripts/brand-sync.sh icon/mark.svg" >>"$work/component/scripts/brand.lock"
 expect_fail "refresh refuses to overwrite a sync script" "may not be the lock" refresh
 
 setup
