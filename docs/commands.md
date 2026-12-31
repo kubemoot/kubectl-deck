@@ -52,6 +52,7 @@ standard output is a pipe, so a pipe gets only the table.
 | `--tag` | list only the entries that have every given tag; repeat it or separate tags with commas |
 | `--all-contexts` | include entries that show only in other contexts (see [Contexts](usage.md#contexts)) |
 | `--forwards` | list only the forwards that are up, in every terminal (see [Live forwards](#live-forwards)) |
+| `--all-services` | list the Services of the namespace (`-n`, else the context's) whose ports look like HTTP, instead of the menu; nothing is saved (see [When nothing is found](usage.md#when-nothing-is-found)) |
 
 ```text
 $ kubectl deck list

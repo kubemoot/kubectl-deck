@@ -34,6 +34,7 @@ the same reason. Nothing of the cluster is listed until you start deck again.
 | `g`, `G`, Home, End, PgUp, PgDn | the first row, the last row, a screenful up or down. The pickers and the forwards panel take the same keys (in a picker's filter `g`, `G`, `j` and `k` are text, and PgUp, PgDn, Home and End still move) |
 | `h` | hide the entry, or unhide it when hidden rows are shown; saved to the settings file |
 | `a` | show or hide the hidden entries |
+| `.` | show the HTTP Services of the namespace in place of the menu, or go back to it (see [When nothing is found](#when-nothing-is-found)) |
 | `:` | press `:` in the menu to type a deck command without leaving it: what you would type after `kubectl deck` (`open`, `routes`, `status`, `annotate` or `stop`), such as `status grafana` or `routes headlamp`. It starts filled with `open` and the selected entry; Enter runs it and its output shows in a panel that scrolls. Up and down recall earlier commands of this run, Ctrl+U clears the line, Ctrl+W deletes a word, Home and End move the cursor, and typing `routes`, `status`, `annotate`, `stop` or `open` and a space replaces the filled line; Esc closes it (see [CLI and menu](#cli-and-menu)) |
 | `@` | the annotations of the selected entry's Service, as `annotate` prints them |
 | `/` | filter the page by name, group or description (fuzzy), and by tag with `tag:<t>` words; Enter keeps the filter, Esc clears it |
@@ -56,6 +57,16 @@ the same reason. Nothing of the cluster is listed until you start deck again.
 
 `d` deletes only entries that live in your settings file. A discovered entry cannot be deleted from here,
 because the cluster would bring it back; hide it instead.
+
+### When nothing is found
+
+When discovery finds no entry, the menu says so and offers the Services of the namespace (the context's, or `-n`):
+`.` shows every Service with a port that looks like HTTP, and `.` again goes back. A port looks like HTTP when its name
+or `appProtocol` is `http`, `https`, `web`, `ui`, `http2`, `h2c` or `kubernetes.io/h2c`, or its number is 80, 443, 8080,
+8443, 3000 or 9090. `.` works on any menu. Enter opens a row as `kubectl deck open svc/<name>` does, with its checks,
+and shows what it said; `p` opens the port-forward even when a public route answers. The rows are not saved anywhere, so
+the keys that change the settings file do nothing on them. The same list on the command line is
+`kubectl deck list --all-services`.
 
 ### Layout
 

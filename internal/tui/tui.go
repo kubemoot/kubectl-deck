@@ -135,6 +135,18 @@ type WaitReporter interface {
 	WaitingNote() string
 }
 
+// ServiceView is the part of a controller that lists the HTTP Services of the namespace in place of the menu. They are
+// not saved anywhere.
+type ServiceView interface {
+	// ServicesNamespace is the namespace that would be listed, or "" when Services cannot be listed.
+	ServicesNamespace() string
+	ShowingServices() bool
+	// ToggleServices lists the Services and shows them, or goes back to the menu.
+	ToggleServices(ctx context.Context) (Result, error)
+	// ServiceLine is the command that opens the Service at row i, through its port-forward when forward is set.
+	ServiceLine(i int, forward bool) (string, error)
+}
+
 // ElsewhereRefresher is the part of a controller that knows the forwards of other terminals: it reads them, and Rows
 // then shows what it read.
 type ElsewhereRefresher interface {
@@ -355,7 +367,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // background takes the messages the menu sends itself on a timer: handled is false for any other.
 func (m Model) background(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
-	switch msg.(type) {
+	switch msg := msg.(type) {
+	case servicesMsg:
+		return m.gotServices(msg), nil, true
 	case tickMsg:
 		m.header = m.ctl.Header()
 		return m, tea.Batch(tick(), m.elsewhereCmd()), true
@@ -615,6 +629,10 @@ func (m Model) key(k string) (tea.Model, tea.Cmd) {
 
 // dispatch runs a key on the menu itself.
 func (m Model) dispatch(k string) (tea.Model, tea.Cmd) {
+	if m.showingServices() && unsavedKeys[k] {
+		m.message = servicesUnsaved
+		return m, nil
+	}
 	switch k {
 	case keyQuit, keyCtrlC:
 		m.quitting = true
@@ -667,6 +685,8 @@ func (m Model) dispatchEntry(k string) (tea.Model, tea.Cmd) {
 		return m.openCredential()
 	case keys.Command:
 		return m.openPrompt()
+	case keys.AllServices:
+		return m.toggleServices()
 	case keys.Annotate:
 		return m.annotateSelected()
 	case keyRefresh:
@@ -925,6 +945,14 @@ func (m Model) openRowAs(i int, forward bool) (tea.Model, tea.Cmd) {
 		m.message = sanitize.Clean(m.rows[i].Name) + " cannot be opened: " + m.rows[i].Disabled
 		return m, nil
 	}
+	if m.showingServices() {
+		return m.openService(i, forward)
+	}
+	return m.openEntry(i, forward)
+}
+
+// openEntry opens a row of the menu that can be opened.
+func (m Model) openEntry(i int, forward bool) (tea.Model, tea.Cmd) {
 	if ev, ok := m.ctl.LoginOffer(i); ok {
 		m.asks = append(m.asks, ev)
 		if len(m.asks) == 1 {

@@ -91,6 +91,9 @@ func runTUI(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfi
 
 // controller adapts the session to what the text UI calls.
 type controller struct {
+	// viewing says the rows are services, the HTTP Services of the namespace, in place of the menu.
+	viewing  bool
+	services []entry.Entry
 	// elsewhere is what the last refresh found held by other terminals; nil before the first.
 	elsewhere func(entry.Entry) string
 	// moved are the forwards other terminals hold that answer on a new address, by entry name.
@@ -219,6 +222,7 @@ func (c *controller) SwitchContext(ctx context.Context, name string) (tui.Result
 	if c.host != nil {
 		c.host.setMenu(m)
 	}
+	c.viewing, c.services = false, nil
 	c.checks = nil
 	c.generation++
 	c.k8s = ""
@@ -291,6 +295,9 @@ func (c *controller) Notes() []string {
 func (c *controller) SettingsNotes() []string { return c.cur().SettingsNotes }
 
 func (c *controller) Rows() []menu.Row {
+	if entries, services := c.shown(); services {
+		return c.serviceRows(entries)
+	}
 	cur := c.cur()
 	rows := menu.Rows(cur.Entries, c.s.Status)
 	c.mu.Lock()
@@ -335,7 +342,7 @@ func (c *controller) RefreshElsewhere(ctx context.Context) {
 func (c *controller) WaitingNote() string { return c.s.WaitingNote() }
 
 func (c *controller) at(i int) (entry.Entry, error) {
-	entries := c.cur().Entries
+	entries, _ := c.shown()
 	if i < 0 || i >= len(entries) {
 		return entry.Entry{}, fmt.Errorf("no entry at position %d", i)
 	}
@@ -571,6 +578,9 @@ func (c *controller) tabs() []pages.Tab { return pages.TabsIn(c.cur().File, c.s.
 
 // Tabs returns the page names: the configured pages, then All.
 func (c *controller) Tabs() []string {
+	if c.ShowingServices() {
+		return nil
+	}
 	tabs := c.tabs()
 	names := make([]string, len(tabs))
 	for i, t := range tabs {
@@ -585,7 +595,7 @@ func (c *controller) Tabs() []string {
 // Favorite is the favorite entry of the page at index page, as a row shows its name, or "".
 func (c *controller) Favorite(page int) string {
 	tabs := c.tabs()
-	if page < 0 || page >= len(tabs) {
+	if page < 0 || page >= len(tabs) || c.ShowingServices() {
 		return ""
 	}
 	m := c.cur()
