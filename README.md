@@ -161,7 +161,8 @@ The threat model, what the clipboard cannot protect, and what to do about it are
 
 [Install](docs/install.md), [usage](docs/usage.md), [how deck finds dashboards](docs/discovery.md), [commands](docs/commands.md),
 [settings](docs/settings.md), [annotations](docs/annotations.md), [platforms](docs/platforms.md),
-[direnv](docs/direnv.md), [troubleshooting](docs/troubleshooting.md), [security](docs/security.md).
+[direnv](docs/direnv.md), [troubleshooting](docs/troubleshooting.md), [security](docs/security.md),
+[production clusters](docs/production.md).
 To work on deck: [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md).
 
 ## Why the name

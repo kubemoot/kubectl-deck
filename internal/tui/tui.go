@@ -36,6 +36,10 @@ type Header struct {
 	Notice string
 	// OtherForwards counts the forwards this run keeps going into clusters other than the current one.
 	OtherForwards int
+	// Production says the settings mark the context as production: the header says so in red.
+	Production bool
+	// Label is what the cluster says it is, or "".
+	Label string
 }
 
 // ContextChoice is a kubeconfig context the person can switch to.

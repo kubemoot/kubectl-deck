@@ -75,7 +75,12 @@ it (annotated or not), its LoadBalancer address and the Istio VirtualServices th
 web page opens in place of the port-forward, and deck says so. deck copies and sends no login for it, so you sign in on
 the page. --forward opens the port-forward instead. --port and --path
 name a port of the Service and a path on it, so with either deck opens the forward. A route found on the current cluster
-is checked under the default checkLinks; with checkLinks set to off in the settings no route is looked at.`,
+is checked under the default checkLinks; with checkLinks set to off in the settings no route is looked at.
+
+In a context the settings mark as production ("contexts": {"<name>": {"production": true}}) no credential is copied or
+sent, and open uses only a public route the cluster vouches for: with none that works it says why and stops, and
+--forward opens the port-forward anyway. Links and command entries open as usual. It guards against a slip; RBAC is what
+controls access.`,
 		Example: `  kubectl deck open grafana
   kubectl deck open "Argo CD" --context staging
   kubectl deck open proxmox
@@ -174,7 +179,10 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 		explainNotReadyObject(ctx, cmd.ErrOrStderr(), s, err)
 		return err
 	}
-	plan = a.preferRoute(ctx, cmd.ErrOrStderr(), s, m, plan)
+	label := a.saidLabel(ctx, cmd.ErrOrStderr(), s)
+	if plan, err = a.chooseWay(ctx, cmd.ErrOrStderr(), s, m, plan); err != nil {
+		return err
+	}
 	if plan.choices != nil {
 		return a.openChoices(ctx, cmd, s, plan)
 	}
@@ -185,16 +193,22 @@ func (a *app) runOpen(cmd *cobra.Command, name string) error {
 		return err
 	}
 	errOut := cmd.ErrOrStderr()
+	res.ClusterLabel = label
 	a.hideUnopened(&res)
 	reportOpen(errOut, res)
+	return a.followOpen(ctx, cmd, s, e, res, plan.stopOnLost)
+}
+
+// followOpen is what an open does after it is reported: run the command of a command entry, or hold the forward.
+func (a *app) followOpen(ctx context.Context, cmd *cobra.Command, s *session.Session, e entry.Entry, res session.Opened, stopOnLost bool) error {
 	if len(res.Command) > 0 && a.menu != nil {
 		return errors.New("a command entry runs from the menu with Enter, not from the prompt")
 	}
 	if len(res.Command) > 0 {
-		return execx.Foreground(ctx, res.Command, cmd.InOrStdin(), cmd.OutOrStdout(), errOut)
+		return execx.Foreground(ctx, res.Command, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
 	}
 	if res.Held {
-		return a.holdOpen(ctx, cmd, s, e, plan.stopOnLost)
+		return a.holdOpen(ctx, cmd, s, e, stopOnLost)
 	}
 	return nil
 }
@@ -316,20 +330,41 @@ func reportOpen(w interface{ Write([]byte) (int, error) }, res session.Opened) {
 // addressLines say what the look found and where the page is; an empty line says nothing.
 func addressLines(res session.Opened) []string {
 	lines := []string{res.Probe}
+	on := onCluster(res.ClusterLabel)
 	switch {
 	case res.NoBrowser:
-		lines = append(lines, "not opened (the menu runs with --no-browser): the page is at "+res.Address+proxiedWords(res, ", "))
+		lines = append(lines, "not opened (the menu runs with --no-browser): the page is at "+res.Address+proxiedWords(res, ", ")+on)
 	case res.NotOpened:
-		lines = append(lines, "not opened; the forward answers at "+res.Address+proxiedWords(res, ", "))
+		lines = append(lines, "not opened; the forward answers at "+res.Address+proxiedWords(res, ", ")+on)
 	}
 	words := proxiedWords(res, "")
 	switch {
 	case res.URL != "":
-		lines = append(lines, "opened "+res.URL+proxiedWords(res, ", "))
+		lines = append(lines, "opened "+res.URL+proxiedWords(res, ", ")+on)
 	case words != "" && !res.NotOpened:
 		lines = append(lines, "the page is served "+words)
 	}
 	return lines
+}
+
+// saidLabel is the cluster's policy label as words, after its note, if any, is said.
+func (a *app) saidLabel(ctx context.Context, errOut io.Writer, s *session.Session) string {
+	if a.down != nil { // a link opens without the cluster, so nothing is asked of it
+		return ""
+	}
+	label := s.Label(ctx)
+	if label.Note != "" {
+		_, _ = fmt.Fprintln(errOut, "note: "+label.Note)
+	}
+	return label.Words()
+}
+
+// onCluster names the cluster a page is on, when it says what it is.
+func onCluster(label string) string {
+	if label == "" {
+		return ""
+	}
+	return " on " + sanitize.Line(label)
 }
 
 // noteLines are what there is to tell beside the address.

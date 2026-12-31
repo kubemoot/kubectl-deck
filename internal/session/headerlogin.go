@@ -57,6 +57,11 @@ func (s *Session) chooseLogin(ctx context.Context, c Connection, e entry.Entry, 
 	if e.PublicRoute { // a route deck found carries no login, so nothing is read, copied or sent
 		return nil
 	}
+	if s.Production() {
+		s.dropLogin(c, e)
+		withholdLogin(e, out)
+		return nil
+	}
 	if e.LookOnly { // the entry carries no credential, so nothing is read, and an open login stays
 		s.prepareLogin(ctx, c, e, out)
 		return nil

@@ -59,6 +59,7 @@ More in [Usage](usage.md) and the [Settings reference](settings.md).
 - [The direnv pattern](direnv.md)
 - [Troubleshooting](troubleshooting.md)
 - [Security](security.md)
+- [Production clusters](production.md)
 - [Roadmap](roadmap.md)
 
 ## Why the name

@@ -146,6 +146,28 @@ func (f *File) MotionEnabled() bool { return f.Motion == nil || *f.Motion }
 // AllTab reports whether the All tab is added when pages exist: unless the file says false.
 func (f *File) AllTab() bool { return f.ShowAll == nil || *f.ShowAll }
 
+// ContextSettings are the settings that apply in one kubeconfig context.
+type ContextSettings struct {
+	// Production turns on the seatbelt: deck copies and sends no credential, and opens only a public route the cluster
+	// vouches for unless the port-forward is asked for. It protects an authorized person from a slip, not the cluster.
+	Production bool `json:"production,omitempty"`
+}
+
+// Production says whether the settings mark the context as production.
+func (f *File) Production(context string) bool { return f.Contexts[context].Production }
+
+// SetProduction marks the context as production, or not; a context with no settings left is removed.
+func (f *File) SetProduction(context string, on bool) {
+	if !on {
+		delete(f.Contexts, context)
+		return
+	}
+	if f.Contexts == nil {
+		f.Contexts = map[string]ContextSettings{}
+	}
+	f.Contexts[context] = ContextSettings{Production: true}
+}
+
 // CatalogEnabled reports whether the catalog of well-known dashboards is searched. It is on unless the file says false.
 func (f *File) CatalogEnabled() bool {
 	return f.Settings.Catalog == nil || *f.Settings.Catalog
@@ -155,6 +177,8 @@ func (f *File) CatalogEnabled() bool {
 type File struct {
 	Schema   string   `json:"$schema,omitempty"`
 	Settings Settings `json:"settings,omitzero"`
+	// Contexts are the settings of one kubeconfig context each, by its name.
+	Contexts map[string]ContextSettings `json:"contexts,omitempty"`
 	// Banner is "default", "off" or the path of an art file for the top of the text UI.
 	Banner Banner `json:"banner,omitempty"`
 	// BannerColor colors plain art: a color name or a 256-color number.

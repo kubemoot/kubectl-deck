@@ -26,6 +26,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/menu"
 	"github.com/kubemoot/kubectl-deck/internal/pagecheck"
 	"github.com/kubemoot/kubectl-deck/internal/pages"
+	"github.com/kubemoot/kubectl-deck/internal/policy"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/report"
 	"github.com/kubemoot/kubectl-deck/internal/routes"
@@ -71,6 +72,7 @@ func runTUI(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfi
 	defer ctl.host.close()
 	defer ctl.stopRoutes()
 	ctl.fetchServerVersion(ctx)
+	ctl.fetchLabel(ctx)
 	opts := ui.options(m.File, isTerminal(os.Stdout), func() bool { return lipgloss.HasDarkBackground(os.Stdin, os.Stdout) }, banner.ReadFile)
 	if opts.Note == "" && !fileExists(s.Store.Path) {
 		opts.Note = firstRunNote(m.Entries)
@@ -114,6 +116,8 @@ type controller struct {
 	clipboard func() (clipboard.Backend, error)
 	// k8s is the API server version, read once at start.
 	k8s string
+	// label is the cluster's policy label, read once at start and after a switch of context.
+	label policy.Label
 	// bookFor builds the book of public routes of a cluster; nil looks for none. book is the current cluster's, built
 	// when first asked for and dropped on a switch of context.
 	bookFor func(pin *cluster.Pinned) *routes.Book
@@ -144,6 +148,29 @@ func (c *controller) fetchServerVersion(ctx context.Context) {
 		}
 		c.mu.Unlock()
 	})
+}
+
+// fetchLabel reads the cluster's policy label in the background; the header shows it when it arrives.
+func (c *controller) fetchLabel(ctx context.Context) {
+	pin := c.s.Current()
+	if pin == nil || pin.Client == nil {
+		return
+	}
+	safego.Go(func() {
+		label := c.s.Label(ctx)
+		c.mu.Lock()
+		if c.s.Current() == pin {
+			c.label = label
+		}
+		c.mu.Unlock()
+		c.s.Notify()
+	})
+}
+
+func (c *controller) clusterLabel() policy.Label {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.label
 }
 
 // cur is the menu now. A switch of context replaces it, so it is read under the lock.
@@ -195,9 +222,11 @@ func (c *controller) SwitchContext(ctx context.Context, name string) (tui.Result
 	c.checks = nil
 	c.generation++
 	c.k8s = ""
+	c.label = policy.Label{}
 	c.book = nil
 	c.mu.Unlock()
 	c.fetchServerVersion(ctx)
+	c.fetchLabel(ctx)
 	c.startRoutes(ctx)
 	return tui.Result{Message: joinSentence("Switched to "+sanitize.Line(conn.Pin.Context)+" ("+sanitize.Line(conn.Pin.ClusterLabel())+")", cleared)}, nil
 }
@@ -221,11 +250,13 @@ func (c *controller) buildSwitch(ctx context.Context, name, from string) (*sessi
 var _ tui.Controller = (*controller)(nil)
 
 func (c *controller) Header() tui.Header {
-	c.mu.Lock()
-	k8s := c.k8s
-	c.mu.Unlock()
 	pin := c.s.Current()
-	h := tui.Header{Context: pin.Context, Cluster: pin.ClusterLabel(), User: pin.User, K8s: k8s, OtherForwards: c.s.OtherForwards()}
+	c.mu.Lock()
+	k8s, label := c.k8s, c.label.Words()
+	production := c.m != nil && c.m.File != nil && c.m.File.Production(pin.Context)
+	c.mu.Unlock()
+	h := tui.Header{Context: pin.Context, Cluster: pin.ClusterLabel(), User: pin.User, K8s: k8s, OtherForwards: c.s.OtherForwards(),
+		Production: production, Label: label}
 	switch {
 	case c.s.Switched():
 		h.ContextFrom = "switched in deck"
@@ -241,15 +272,19 @@ func (c *controller) Header() tui.Header {
 // Notes are the notes of the menu, with one line that counts those on the settings files.
 func (c *controller) Notes() []string {
 	m := c.cur()
+	notes := slices.Clone(m.Notes)
+	if note := c.clusterLabel().Note; note != "" {
+		notes = append(notes, note)
+	}
 	n := len(m.SettingsNotes)
 	if n == 0 {
-		return m.Notes
+		return notes
 	}
 	words := "notes on shared files and overrides; press ? to read them"
 	if n == 1 {
 		words = "note on shared files and overrides; press ? to read it"
 	}
-	return append(slices.Clone(m.Notes), fmt.Sprintf("%d %s", n, words))
+	return append(notes, fmt.Sprintf("%d %s", n, words))
 }
 
 // SettingsNotes are the notes the menu's help lists in full.
@@ -323,12 +358,26 @@ func (c *controller) open(ctx context.Context, i int, forward bool) (tui.Result,
 	if err != nil {
 		return tui.Result{}, err
 	}
-	e, via := c.routeOrForward(e, forward)
+	e, via, err := c.way(e, forward)
+	if err != nil {
+		return tui.Result{}, err
+	}
 	res, err := c.s.Open(ctx, e)
 	if err != nil {
 		return tui.Result{}, err
 	}
+	res.ClusterLabel = c.clusterLabel().Words()
 	return c.opened(e, res, via), nil
+}
+
+// way is what Enter or p opens: the route or forward of routeOrForward, and in a production context, unless the forward
+// was asked for, only a public route.
+func (c *controller) way(e entry.Entry, forward bool) (entry.Entry, string, error) {
+	if !forward && e.Kind == entry.KindForward && c.s.Production() {
+		return c.productionLink(e)
+	}
+	link, via := c.routeOrForward(e, forward)
+	return link, via, nil
 }
 
 // routeOrForward is the entry as a link to its first public route that answers, and the words that say so; or the entry
@@ -354,6 +403,7 @@ func (c *controller) opened(e entry.Entry, res session.Opened, via string) tui.R
 	if printing && res.URL != "" {
 		msg = joinSentence("Open "+res.URL+" (ctrl+click).", res.Hint)
 	}
+	msg += onCluster(res.ClusterLabel)
 	if via != "" {
 		msg = joinSemi(msg, via)
 	}

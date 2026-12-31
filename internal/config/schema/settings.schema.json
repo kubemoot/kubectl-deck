@@ -29,6 +29,20 @@
         }
       }
     },
+    "contexts": {
+      "type": "object",
+      "description": "Settings of one kubeconfig context each, keyed by the context's name.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "production": {
+            "type": "boolean",
+            "description": "Whether the context is production: deck then copies and sends no credential, open and Enter use only a public route the cluster vouches for, up and open need --forward to forward, and the menu shows a PRODUCTION banner. It guards against a slip and is not access control; RBAC is."
+          }
+        }
+      }
+    },
     "banner": {
       "description": "The banner at the top of the text UI: \"default\" (the built-in art), \"off\", or the path of an art file, plain or with ANSI color codes, of at most 8 lines and 64 columns. A file that is too big or cannot be read falls back to the default. The booleans true and false are read as default and off. The banner is also hidden on a terminal under 24 rows, and with --no-banner.",
       "oneOf": [ { "type": "boolean" }, { "$ref": "#/$defs/text" } ]

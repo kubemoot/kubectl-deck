@@ -81,6 +81,10 @@ type Session struct {
 	OnWait func(note string)
 
 	mu sync.Mutex
+	// label is the cluster's policy label, read once for the context; labelMu guards it, apart from mu, since a read
+	// takes a request.
+	labelMu sync.Mutex
+	label   labelRead
 	// waiting is what the open in progress waits for.
 	waiting string
 	// switched is true once Switch changed the context.
@@ -318,6 +322,8 @@ type Opened struct {
 	URL string
 	// Hint says what deck did for the login; it never holds a credential.
 	Hint string
+	// ClusterLabel is what the cluster says it is, for the line that says what was opened; "" when it says nothing.
+	ClusterLabel string
 	// NoLogin is true when the entry has no credential, so nothing was copied and the clipboard may still hold a
 	// credential for something else.
 	NoLogin bool

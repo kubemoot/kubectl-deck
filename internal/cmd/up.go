@@ -31,6 +31,8 @@ const (
 
 const upNeedsContext = "up needs --context <name>: it is made for scripts, and a script must never act on whatever context happens to be current"
 
+const upProduction = "this context is production in the settings, so up does not forward unless --forward is given; no credential is copied either way"
+
 // upLine is one entry as up reports it.
 type upLine struct {
 	Name    string `json:"name,omitempty"`
@@ -74,7 +76,7 @@ stops the forwards it started and exits with the command's status. The lines up 
 
 Exit status: 0 after a clean stop, 1 when a forward failed to start (the others stay up until you stop up; when none
 started, up ends at once) or one could not be taken over (up ends at once), 2 for a usage error, 3 when nothing
-matched. With -- and a command, a forward that cannot be taken over does not end up: it is said on standard error, the
+matched. In a context the settings mark as production, up refuses without --forward. With -- and a command, a forward that cannot be taken over does not end up: it is said on standard error, the
 command goes on, and up exits with the command's status.`,
 		Example: `  kubectl deck up grafana --context homelab
   kubectl deck up --tag lab --context homelab -o json
@@ -102,8 +104,17 @@ command goes on, and up exits with the command's status.`,
 	addTagFlag(cmd, &tags, "also start every entry that has all the given tags (repeat the flag, or separate with commas)")
 	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text or json")
 	cmd.Flags().BoolVar(&onFirstUse, "on-first-use", false, "bind each local port at once and start each forward on the first connection to it")
+	cmd.Flags().BoolVar(&a.forward, "forward", false, "forward even in a context the settings mark as production, where up refuses without it; no credential is copied or sent")
 	cmd.SetFlagErrorFunc(usageFlagError)
 	return cmd
+}
+
+// checkUpProduction refuses to start forwards in a production context that did not ask for them with --forward.
+func (a *app) checkUpProduction(s *session.Session) error {
+	if s.Production() && !a.forward {
+		return usageError{upProduction}
+	}
+	return nil
 }
 
 // usageFlagError makes a bad flag a usage error, so it exits with status 2.
@@ -128,6 +139,9 @@ func (a *app) runUp(cmd *cobra.Command, names, tags, command []string, asJSON, o
 		return err
 	}
 	defer s.Close()
+	if err := a.checkUpProduction(s); err != nil {
+		return err
+	}
 	sayWaitOnce(cmd.ErrOrStderr(), s)
 	m, err := s.Load(ctx)
 	if err != nil {

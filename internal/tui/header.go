@@ -156,10 +156,32 @@ func (m Model) neonFits(neon banner.Art) bool {
 	return m.width >= m.besideBannerWidth(rows)+neon.Width() && m.height-m.chromeRows()-rows >= minListRows
 }
 
+// productionWord heads the line of a production context.
+const productionWord = " PRODUCTION "
+
+// addProduction puts the banner of a production context first in the header.
+func (m Model) addProduction(s *screen) {
+	if m.header.Production {
+		s.add(m.productionLine())
+	}
+}
+
+// productionLine is the red banner of a production context, with the cluster's own name when it gives one.
+func (m Model) productionLine() string {
+	line := m.th.production.Render(productionWord)
+	if label := sanitize.Clean(m.header.Label); label != "" {
+		line += " " + trim(label, max(m.width-ansi.StringWidth(productionWord)-1, 1))
+	}
+	return line
+}
+
 // chromeRows is the screen rows besides the header and the list: the rule, the notices and the status area.
 func (m Model) chromeRows() int {
 	n := 1 + 2 + len(m.notes)
 	if m.header.Notice != "" {
+		n++
+	}
+	if m.header.Production {
 		n++
 	}
 	return n
@@ -176,6 +198,7 @@ func (m Model) pageName() string {
 // addHeader draws everything that is not the list: the cluster facts on the left, the key hints in the middle and the
 // banner on the right.
 func (m Model) addHeader(s *screen) {
+	m.addProduction(s)
 	if m.compact() {
 		m.addCompactHeader(s)
 		return
@@ -311,6 +334,9 @@ func (m Model) infoLines(withVersion bool) []string {
 	}
 	if n := m.header.OtherForwards; n > 0 {
 		rows = append(rows, struct{ label, value string }{"Forwards", trim(fmt.Sprintf("%d on other contexts", n), infoWidth-infoLabel)})
+	}
+	if label := sanitize.Clean(m.header.Label); label != "" && !m.header.Production {
+		rows = append(rows, struct{ label, value string }{"Label", trim(label, infoWidth-infoLabel)})
 	}
 	rows = append(rows, struct{ label, value string }{"K8s", trim(sanitize.Clean(m.header.K8s), infoWidth-infoLabel)},
 		struct{ label, value string }{"Page", m.pageName()})
