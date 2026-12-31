@@ -1,15 +1,16 @@
 <!-- release: 0.3.0 -->
-**kubectl deck 0.3.0** fits deck to the terminal you already use, keeps forwards working through sleep and network changes, and runs your own commands with their forwards.
+**kubectl deck 0.3.0: your cluster's web UIs, in your colors, always one keystroke away.** deck now wears your k9s skin, keeps forwards alive through sleep and network changes, logs you in without touching the clipboard, and runs your scripts with their forwards.
 
 ### New
 
-- **Your k9s skin, by default.** If you use k9s, deck now uses the same skin, including a skin set per context and `K9S_SKIN`. No k9s? Pick one of the built-in skins (Dracula, Solarized Dark and Light, Nord, Gruvbox Dark) in the settings page or with `--skin`. `skin: deck` keeps deck's own colors. deck warns when a skin's text is hard to read.
-- **Forwards that survive.** A forward lost when the machine sleeps, wakes or changes network reconnects on the same local port, so open browser tabs keep working.
-- **Start on first use.** `kubectl deck up --on-first-use`, or `start: on-first-use` on an entry, holds the port and starts the forward when the first connection arrives.
-- **Run a command with its forwards.** `kubectl deck up grafana prometheus --context my-cluster -- ./my-test.sh` starts the forwards, waits until they are ready, and gives the command `DECK_<NAME>_URL` and `DECK_<NAME>_PORT`. When the command exits, deck stops the forwards and exits with the command's status. Ctrl-C and SIGTERM reach the command.
-- **Logins without the clipboard.** `login: header`, or `open --login header`, has deck add the entry's credential to each request as an `Authorization` header through a local proxy, for one browser session, with nothing on the clipboard. Where a header cannot work, deck copies the credential as before and says why.
-- **Cluster routes checked by default.** For a Service with a route on the cluster (HTTPRoute, Ingress, LoadBalancer, Istio VirtualService), `open` opens the first route that answers in place of a port-forward. `checkLinks: off` turns it off.
+- **Your k9s skin, automatically.** If you use k9s, deck matches it, per context too. No k9s? Choose Dracula, Solarized Dark or Light, Nord or Gruvbox Dark in the settings page or with `--skin`. deck warns when a skin's text is hard to read.
+- **Forwards that survive.** Close the lid, switch Wi-Fi: forwards come back on the same port, so open browser tabs keep working.
+- **Start on first use.** `up --on-first-use` holds the port and starts the forward only when something connects.
+- **Run a command with its forwards.** `kubectl deck up grafana prometheus --context my-cluster -- ./my-test.sh` starts the forwards, passes their addresses in `DECK_<NAME>_URL`, and stops them when the command exits, with its exit status. Ready for scripts and CI.
+- **Logins without the clipboard.** With `login: header`, deck adds the credential to each request through a local proxy for one browser session. Nothing is copied, so nothing lingers on the clipboard. Requests from other sites are refused.
+- **Cluster routes first.** `open` uses a Service's HTTPRoute, Ingress, LoadBalancer or Istio route when one answers, before falling back to a port-forward.
+- **Verifiable builds.** Two builds of the same release are byte-identical, so anyone can check the signed archives against the source. Renovate now watches the bundled JavaScript too.
 
 ### Faster
 
-- **A smaller binary.** deck builds only the Kubernetes clients it uses, so the binary is about 20% smaller.
+- **A smaller binary,** about 20% smaller: deck builds only the Kubernetes clients it uses.
