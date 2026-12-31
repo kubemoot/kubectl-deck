@@ -9,6 +9,7 @@
 #
 # It uses root, work, cluster, WAIT_SECONDS, fail, until_true and KUBECONFIG of e2e-kind.sh.
 
+# renovate: datasource=github-release-attachments depName=kubernetes-sigs/gateway-api
 gateway_api_version="v1.7.0"
 gateway_manifest_digest="4e2602c4cbe1afbc394d86f4ac6522e1a5263b01133bba1e40a6d1a549e753a1"
 # renovate: datasource=docker depName=traefik
