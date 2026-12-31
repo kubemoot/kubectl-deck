@@ -11,6 +11,7 @@
 #   4. every internal href and src resolves to a file in PUBLIC_DIR
 #   5. no link to kubemoot.org (deck is not part of Kubemoot) except the allowed ones
 #   6. no script is loaded from another origin
+#   7. llms.txt links every docs page, and llms-full.txt holds every docs page (llmstxt.org, for AI agents)
 # Exit: 0 all checks pass, 1 at least one check failed, 2 usage error (no such directory, no docs pages).
 set -euo pipefail
 
@@ -19,7 +20,7 @@ public="${1:?usage: check-site.sh PUBLIC_DIR}"
 docs="${DOCS_DIR:-$here/../../docs}"
 base="${SITE_BASE_PATH:-/kubectl-deck/}"
 allowed_org="${ALLOWED_ORG_HREFS:-}"
-readonly TAGLINE="Every web UI and tool for your cluster, one keystroke away."
+readonly TAGLINE="Every web UI your cluster runs, one keystroke away."
 readonly HOME_FILE="index.html"
 readonly SAME_ORIGIN="https://kubemoot.github.io/"
 # A link to the Kubemoot host or a subdomain of it, with or without a scheme (not another host that merely ends in the same letters).
@@ -188,6 +189,20 @@ check_scripts_same_origin() {
   done < <(html_files)
 }
 
+# Every docs page is in llms.txt as a link to its page, and in llms-full.txt as a "Source:" line naming it.
+check_llms() {
+  local name
+  [[ -f "$public/llms.txt" ]] || { fail "llms.txt is missing"; return; }
+  [[ -f "$public/llms-full.txt" ]] || { fail "llms-full.txt is missing"; return; }
+  local url
+  while IFS= read -r name; do
+    # A permalink encodes a space in a page name as %20.
+    url="docs/${name// /%20}/"
+    grep -qF "$url)" "$public/llms.txt" || fail "llms.txt has no link to docs/$name/"
+    grep -qxF "Source: ${SAME_ORIGIN%/}${base}${url}" "$public/llms-full.txt" || fail "llms-full.txt does not hold docs/$name/"
+  done < <(page_names)
+}
+
 check_pages
 check_keep_working
 check_tagline
@@ -195,6 +210,7 @@ check_home_structure
 check_internal_links
 check_no_kubemoot_org
 check_scripts_same_origin
+check_llms
 
 if ((bad > 0)); then
   echo "check-site: $bad problem(s)" >&2

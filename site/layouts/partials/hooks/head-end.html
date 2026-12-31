@@ -1,2 +1,45 @@
 {{- /* One canonical URL per page. */ -}}
 <link rel="canonical" href="{{ .Permalink }}">
+{{- /* Structured data for search and answer engines: the app on the home page, an article on each docs page, and the
+       questions and answers of a page that sets faq: true (each "## " heading is a question, its text the answer). */ -}}
+{{- if .IsHome }}
+{{- $app := dict
+  "@context" "https://schema.org"
+  "@type" "SoftwareApplication"
+  "name" "kubectl deck"
+  "alternateName" "kubectl-deck"
+  "description" .Site.Params.description
+  "url" .Site.BaseURL
+  "applicationCategory" "DeveloperApplication"
+  "applicationSubCategory" "Kubernetes tool"
+  "operatingSystem" "Linux, macOS, Windows"
+  "license" "https://www.apache.org/licenses/LICENSE-2.0"
+  "codeRepository" .Site.Params.github_repo
+  "downloadUrl" (printf "%s/releases" .Site.Params.github_repo)
+  "softwareHelp" (dict "@type" "CreativeWork" "url" ("docs/" | absURL))
+  "image" ("assets/deck-social.png" | absURL)
+  "offers" (dict "@type" "Offer" "price" "0" "priceCurrency" "USD")
+}}
+<script type="application/ld+json">{{ $app | jsonify | safeJS }}</script>
+{{- else if eq .Section "docs" }}
+{{- $article := dict
+  "@context" "https://schema.org"
+  "@type" "TechArticle"
+  "headline" .Title
+  "description" .Description
+  "url" .Permalink
+  "isPartOf" (dict "@type" "WebSite" "name" .Site.Title "url" .Site.BaseURL)
+  "about" (dict "@type" "SoftwareApplication" "name" "kubectl deck")
+}}
+<script type="application/ld+json">{{ $article | jsonify | safeJS }}</script>
+{{- if .Params.faq }}
+{{- $qa := slice }}
+{{- range after 1 (split .RawContent "\n## ") }}
+{{- $parts := split . "\n" }}
+{{- $question := index $parts 0 | strings.TrimSpace }}
+{{- $answer := delimit (after 1 $parts) "\n" | markdownify | plainify | strings.TrimSpace }}
+{{- $qa = $qa | append (dict "@type" "Question" "name" $question "acceptedAnswer" (dict "@type" "Answer" "text" $answer)) }}
+{{- end }}
+<script type="application/ld+json">{{ dict "@context" "https://schema.org" "@type" "FAQPage" "mainEntity" $qa | jsonify | safeJS }}</script>
+{{- end }}
+{{- end }}

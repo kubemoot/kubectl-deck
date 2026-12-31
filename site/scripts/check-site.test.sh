@@ -8,12 +8,12 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 check="$here/check-site.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-readonly TAGLINE="Every web UI and tool for your cluster, one keystroke away."
+readonly TAGLINE="Every web UI your cluster runs, one keystroke away."
 readonly BASE="/kubectl-deck/"
 failures=0
 cases=0
 # A mutation that adds a docs page whose name holds a space, built as a healthy build would have it.
-readonly SPACE_PAGE="echo '# my page' >'docs/my page.md'; mkdir -p 'public/docs/my page'; echo '<html></html>' >'public/docs/my page/index.html'; echo '<html></html>' >'public/my page.html'"
+readonly SPACE_PAGE="echo '# my page' >'docs/my page.md'; mkdir -p 'public/docs/my page'; echo '<html></html>' >'public/docs/my page/index.html'; echo '<html></html>' >'public/my page.html'; echo '- [My page](https://kubemoot.github.io/kubectl-deck/docs/my%20page/): x' >>public/llms.txt; echo 'Source: https://kubemoot.github.io/kubectl-deck/docs/my%20page/' >>public/llms-full.txt"
 
 # make_fixture DIR: DIR/docs (the sources) and DIR/public (a healthy build of them).
 make_fixture() {
@@ -39,6 +39,8 @@ HTML
   echo "<html><body><a href=${BASE}>home</a></body></html>" >"$dir/public/docs/usage/index.html"
   echo '<meta http-equiv=refresh content="0; url=/kubectl-deck/docs/install/">' >"$dir/public/install.html"
   echo '<meta http-equiv=refresh content="0; url=/kubectl-deck/docs/usage/">' >"$dir/public/usage.html"
+  printf '# kubectl deck\n\n- [Install](https://kubemoot.github.io/kubectl-deck/docs/install/): x\n- [Usage](https://kubemoot.github.io/kubectl-deck/docs/usage/): x\n' >"$dir/public/llms.txt"
+  printf '# all\n\n---\nSource: https://kubemoot.github.io/kubectl-deck/docs/install/\n\n# install\n\n---\nSource: https://kubemoot.github.io/kubectl-deck/docs/usage/\n\n# usage\n' >"$dir/public/llms-full.txt"
 }
 
 # run_case NAME EXPECT_EXIT EXPECT_TEXT MUTATION [ENV...]: builds a fixture, applies the
@@ -96,6 +98,10 @@ run_case "a page name with a space passes" 0 "check-site: ok" "$SPACE_PAGE"
 run_case "a page name with a space, not built" 1 "docs/my page.md has no page" "$SPACE_PAGE; rm -r 'public/docs/my page'"
 run_case "a page name with a space, its old URL missing" 1 "/my page.html no longer resolves" "$SPACE_PAGE; rm 'public/my page.html'"
 run_case "a percent-encoded link to a page with a space passes" 0 "check-site: ok" "$SPACE_PAGE; echo '<a href=\"/kubectl-deck/docs/my%20page/\">x</a>' >>public/index.html"
+run_case "llms.txt missing" 1 "llms.txt is missing" 'rm public/llms.txt'
+run_case "llms-full.txt missing" 1 "llms-full.txt is missing" 'rm public/llms-full.txt'
+run_case "a docs page missing from llms.txt" 1 "llms.txt has no link to docs/usage/" 'sed -i "/docs\/usage\//d" public/llms.txt'
+run_case "a docs page missing from llms-full.txt" 1 "llms-full.txt does not hold docs/usage/" 'sed -i "/docs\/usage\//d" public/llms-full.txt'
 run_case "a missing public directory" 2 "no such directory" 'rm -r public'
 
 if ((failures > 0)); then
