@@ -89,3 +89,24 @@ NEVER [discovered-route-carries-no-credential/link-keeps-the-login] the route li
 NEVER [discovered-route-carries-no-credential/cross-namespace-counted-without-grant] the route lister of the finder package does not call the grant judge in its own body, or the grant judge does not call both the grant matcher and the route rejecter in its own body, or either function is missing; calls made by other functions do not count
 NEVER [discovered-route-carries-no-credential/unaccepted-route-counted] the HTTPRoute builder of the finder package does not call the route rejecter directly in an if whose condition is the negated call of the acceptance check, alone or beside another with or, an enclosing if being allowed, or the acceptance check is missing or does not read both of the acceptance conditions, each named in its body as a string or as a constant the package declares with that string
 ASSERT [discovered-route-carries-no-credential/fields-may-be-cleared-in-any-assignment] the route link function may set the login fields and the mark in one assignment or in several, in any order
+
+DEFINE COMPONENT production-seatbelt
+DESCRIPTION In a context the person marked as production, deck copies and sends no login, and forwards only when asked
+# The seatbelt is for an authorized person who slips. One new path that reads a credential, or an up that forwards on its
+# own, undoes it without anybody noticing until the password is on the clipboard.
+DEFINE PATH production-session-package AS internal/session
+DEFINE PATH production-command-package AS internal/cmd
+DEFINE NAME login-chooser AS chooseLogin
+DEFINE NAME login-preparer AS prepareLogin
+DEFINE NAME header-fallback AS openThroughLogin
+DEFINE NAME production-check AS Production
+DEFINE NAME login-ender AS dropLogin
+DEFINE NAME up-runner AS runUp
+DEFINE NAME up-guard AS checkUpProduction
+DEFINE NAME up-starter AS upEntries
+DEFINE NAME forward-flag AS forward
+NEVER [production-context-copies-nothing] a production context gets a login copied or sent, or forwards started by up without the forward flag: the login chooser asks the production check before anything prepares a login, its production branch ends a header login and prepares none, and up asks its guard before it starts anything
+NEVER [production-context-copies-nothing/login-prepared-in-production] the login chooser of the session package is missing, has no if whose condition is a call of the production check, or calls the login preparer before that if, or a function of the session package other than the chooser and the header fallback calls the login preparer, or a function other than the login preparer calls Prepare on the result of an Auth call
+NEVER [production-context-copies-nothing/header-injected-in-production] the block of the production if of the login chooser does not call the login ender, or does not return nil, or calls the login preparer
+NEVER [production-context-copies-nothing/up-forwards-without-the-flag] the up runner of the command package does not call the up guard before it calls the up starter, or the up guard is missing or has no if whose condition joins a call of the production check with the negation of the forward flag by and, with a return of something other than nil inside it
+ASSERT [production-context-copies-nothing/a-login-withheld-may-be-said] the production block of the chooser may call other functions, such as one that says why nothing was copied
