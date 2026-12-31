@@ -44,10 +44,11 @@ func detectDarwin(env Env) (Backend, error) {
 	if err != nil {
 		pastePath = ""
 	}
-	if pastePath == "" {
-		return toolBackend{name: "pbcopy", runner: env.Runner, copyV: []string{copyPath}}, nil
+	scriptPath, err := env.LookPath("osascript")
+	if err != nil {
+		scriptPath = ""
 	}
-	return pbBackend(copyPath, pastePath, env.Runner), nil
+	return pbBackend(copyPath, pastePath, scriptPath, env.Runner), nil
 }
 
 func detectUnix(env Env) (Backend, error) {

@@ -21,6 +21,8 @@ type fakeRunner struct {
 	runs  [][]string
 	stdin []string
 	fail  error
+	// help is what a tool prints for --help; probing it is not one of the runs.
+	help string
 }
 
 func (f *fakeRunner) record(argv []string, stdin string) {
@@ -31,6 +33,9 @@ func (f *fakeRunner) record(argv []string, stdin string) {
 func (f *fakeRunner) Output(_ context.Context, argv []string, stdin string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if argv[len(argv)-1] == "--help" {
+		return []byte(f.help), f.fail
+	}
 	f.record(argv, stdin)
 	if f.fail != nil {
 		return nil, f.fail
@@ -279,6 +284,98 @@ func TestRealTimerEndsOnContextCancel(t *testing.T) {
 	}
 	if err := RealTimer(context.Background(), time.Millisecond); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMacOSCopiesWithTheConcealedMarkersWhenOsascriptIsThere(t *testing.T) {
+	e := env("darwin", nil, "pbcopy", "pbpaste", "osascript")
+	fr := e.Runner.(*fakeRunner)
+	b, err := Detect(e)
+	if err != nil || !b.Concealed() {
+		t.Fatalf("%v %v", b, err)
+	}
+	secret := "päss-" + strings.Repeat("x", 3)
+	if err := b.Copy(context.Background(), secret); err != nil {
+		t.Fatal(err)
+	}
+	argv := fr.runs[0]
+	if strings.Join(argv[:4], " ") != "/usr/bin/osascript -l JavaScript -e" || len(argv) != 5 || fr.stdin[0] != secret {
+		t.Fatalf("argv %v, stdin %q", argv, fr.stdin[0])
+	}
+	for _, want := range []string{"fileHandleWithStandardInput", "org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"} {
+		if !strings.Contains(argv[4], want) {
+			t.Errorf("the script lacks %s", want)
+		}
+	}
+	if strings.Contains(strings.Join(argv, " "), secret) {
+		t.Error("the text is in the arguments")
+	}
+	wantClearedBy(t, b, fr, "/usr/bin/pbcopy")
+}
+
+// wantClearedBy clears and expects that program, with nothing on standard input.
+func wantClearedBy(t *testing.T, b Backend, fr *fakeRunner, program string) {
+	t.Helper()
+	if err := b.Clear(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	last := len(fr.runs) - 1
+	if fr.runs[last][0] != program || fr.stdin[last] != "" {
+		t.Errorf("clear ran %v with %q", fr.runs[last], fr.stdin[last])
+	}
+}
+
+func TestMacOSWithoutOsascriptIsNotMarked(t *testing.T) {
+	b, err := Detect(env("darwin", nil, "pbcopy", "pbpaste"))
+	if err != nil || b.Concealed() {
+		t.Fatalf("%v %v", b, err)
+	}
+}
+
+func TestWaylandMarksTheCopyOnlyWhenWlCopyCan(t *testing.T) {
+	cases := map[string]struct {
+		help  string
+		fail  error
+		marks bool
+	}{
+		"a release that can":    {help: "Options:\n\t    --sensitive\tHint", marks: true},
+		"an older release":      {help: "Options:\n\t-t, --type mime/type"},
+		"help that cannot run":  {help: "--sensitive", fail: errors.New("broken")},
+		"nothing said for help": {},
+	}
+	for name, c := range cases {
+		e := env("linux", map[string]string{"WAYLAND_DISPLAY": "w"}, "wl-copy")
+		fr := e.Runner.(*fakeRunner)
+		fr.help, fr.fail = c.help, c.fail
+		b, err := Detect(e)
+		if err != nil || b.Concealed() != c.marks {
+			t.Fatalf("%s: %v %v", name, b, err)
+		}
+		fr.fail = nil
+		if err := b.Copy(context.Background(), "v"); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(strings.Join(fr.runs[0], " "), "--sensitive"); got != c.marks {
+			t.Errorf("%s: ran %v", name, fr.runs[0])
+		}
+	}
+}
+
+func TestWSLCopyIsMarkedAsTheWindowsOneIs(t *testing.T) {
+	e := env("linux", map[string]string{"WSL_DISTRO_NAME": "u"}, "powershell.exe")
+	fr := e.Runner.(*fakeRunner)
+	b, _ := Detect(e)
+	if err := b.Copy(context.Background(), "v"); err != nil || !b.Concealed() {
+		t.Fatalf("%v, concealed %v", err, b.Concealed())
+	}
+	script := fr.runs[0][len(fr.runs[0])-1]
+	for _, want := range []string{
+		"ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard",
+		"SetDataObject", "In.ReadToEnd",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script lacks %s", want)
+		}
 	}
 }
 

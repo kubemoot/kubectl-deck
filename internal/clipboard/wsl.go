@@ -7,12 +7,21 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/execx"
 )
 
-// The two scripts are fixed text with no value from the cluster or the credential in them. The credential travels on
+// The scripts are fixed text with no value from the cluster or the credential in them. The credential travels on
 // standard input, never in an argument, and both directions are UTF-8, so a non-ASCII credential survives and the
 // fingerprint of what is read back matches the fingerprint of what was written.
+// A copy carries the formats that keep it out of clipboard history, cloud sync and monitors, as the Windows backend's
+// does; each holds four zero bytes. Set-Clipboard cannot add them, so the copy goes through a DataObject.
 const (
-	powershellSetScript = "[Console]::InputEncoding=[System.Text.Encoding]::UTF8; $t=[Console]::In.ReadToEnd(); " +
-		"if ($t.Length -eq 0) { Set-Clipboard -Value $null } else { Set-Clipboard -Value $t }"
+	powershellSetScript = "$ErrorActionPreference='Stop'; " +
+		"[Console]::InputEncoding=[System.Text.Encoding]::UTF8; $t=[Console]::In.ReadToEnd(); " +
+		"if ($t.Length -eq 0) { Set-Clipboard -Value $null } else { " +
+		"Add-Type -AssemblyName System.Windows.Forms; " +
+		"$d=New-Object System.Windows.Forms.DataObject; " +
+		"$d.SetData([System.Windows.Forms.DataFormats]::UnicodeText, $t); " +
+		"foreach ($f in 'ExcludeClipboardContentFromMonitorProcessing','CanIncludeInClipboardHistory'," +
+		"'CanUploadToCloudClipboard') { $d.SetData($f, $false, (New-Object System.IO.MemoryStream(,[byte[]](0,0,0,0)))) }; " +
+		"[System.Windows.Forms.Clipboard]::SetDataObject($d, $true) }"
 	powershellGetScript = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw"
 )
 
@@ -30,7 +39,7 @@ func wslBackend(env Env) Backend {
 }
 
 func (w wslClipboard) Name() string    { return "PowerShell (WSL)" }
-func (w wslClipboard) Concealed() bool { return false }
+func (w wslClipboard) Concealed() bool { return true }
 
 func (w wslClipboard) command(script string) []string {
 	return []string{w.powershell, "-NoProfile", "-NonInteractive", "-Command", script}

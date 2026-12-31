@@ -97,8 +97,9 @@ token in its path or query is stored in your settings file and shown in notes, s
   environment. deck has no logging.
 - **Clipboard hygiene.** deck clears the clipboard after the configured time, but only if the clipboard still holds
   what deck put there, compared by SHA-256, so it never erases something you copied since. The helper process gets
-  the fingerprint on standard input, not in its argument list. On Windows the entry is marked so Clipboard history
-  and cloud sync skip it.
+  the fingerprint on standard input, not in its argument list. On Windows, WSL, macOS and Wayland the entry is
+  marked so clipboard history skips it, where the platform's tools allow it
+  ([which, and when not](platforms.md#the-clipboard)).
 - **Loopback only.** A forward binds `127.0.0.1` and `::1` and nothing else. The single function that opens a listener lives in one
   package, and a test fails the build if another package opens one, names a wildcard address, or lets the loopback
   package name any address but those two. Pages open as `http://<name>.localhost:<port>` (or `http://localhost:<port>` for an entry whose application pins its origin to it), which browsers resolve to those two addresses; deck's own checks of a page dial the loopback addresses and send the host `localhost`. A name is made of letters, digits and hyphens only, so an entry name cannot put another host, a port or a path in the address.
@@ -372,8 +373,8 @@ These are not fixed by deck. You can reduce them.
 
 | Risk | Where | What you can do |
 |------|-------|-----------------|
-| Other programs read the clipboard while the credential is on it | Linux, macOS, WSL (no concealed marker exists on these; only Windows has one) | keep the clear time short; do not run clipboard managers that keep history; use a `command` credential and a password manager's own autofill |
-| Clipboard history keeps the credential | any clipboard manager you install | exclude your browser and terminal from it, or turn it off |
+| Other programs read the clipboard while the credential is on it | all. The concealed marker is a request, and X11 and a `wl-copy` without `--sensitive` have none | keep the clear time short; do not run clipboard managers that keep history; use a `command` credential and a password manager's own autofill |
+| Clipboard history keeps the credential | a clipboard manager that ignores the concealed marker, and any where nothing is marked | exclude your browser and terminal from it, or turn it off |
 | Any local program running as you can read the clipboard | all | the same as above; deck cannot stop a program you run |
 | Another local user can connect to a forwarded port | multi-user machines | deck binds loopback, which every local user can reach. On a shared machine, do not forward a dashboard that you would not leave open |
 | With a header login, a page from another server on `<name>.localhost` makes your browser send requests to the dashboard | a browser keeps cookies, and judges "same site", by host and not by port, so the session cookie goes with them and deck would add the credential | deck refuses them. When the browser sends `Sec-Fetch-Site`, that decides: `same-origin` and `none` pass, and `same-site` and `cross-site` are refused, which covers a foreign or sandboxed page. A browser that sends no such header is judged by `Origin`: one that is not exactly this listener's address and port, `null` included, is refused, and without any `Origin` only GET and HEAD pass, never a WebSocket. Such an old browser can still be made to send a GET, so keep the browser current, and keep the dashboard's GET requests in mind as the limit |
@@ -401,7 +402,7 @@ choose, or follow a context change while it runs.
 - Install from a signed release archive, and verify `checksums.txt` with cosign before you trust a binary.
 - Set RBAC so people can read only the Secrets of dashboards they may open. Annotate only objects you mean to list.
 - Keep `$XDG_RUNTIME_DIR` private (the default on systemd systems), and your settings folder mode `0700`.
-- On Linux and macOS, switch off clipboard history for the apps you copy credentials into, and keep
-  `clipboardClear` short.
+- Where nothing is marked, or a clipboard manager ignores the marker, switch off clipboard history for the apps you
+  copy credentials into, and keep `clipboardClear` short.
 - Review the `command` entries of any settings file you receive before you use it.
 - Update when a release lists a security fix.

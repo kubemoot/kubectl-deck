@@ -3,7 +3,7 @@
 // pbcopy on macOS, the Windows clipboard API on Windows, and clip.exe from WSL. Nothing uses cgo.
 //
 // Where the platform allows it without cgo, the copy is marked so clipboard history and cloud sync
-// skip it (Windows). The others cannot be marked from a pure-Go program, which docs/security.md says.
+// skip it: Windows and WSL, macOS, and Wayland with a wl-copy that can. X11 cannot, which docs/platforms.md says.
 // After a set time a detached helper clears the clipboard, but only if it still holds what deck
 // put there.
 package clipboard
