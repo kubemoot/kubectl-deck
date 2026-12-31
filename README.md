@@ -38,9 +38,9 @@ install](docs/install.md).
 
 <!-- BEGIN sample -->
 ```text
-Context prod-east                             enter Open           h Hide               q Quit                   ╥──┐┐┐ ╥──┐┐┐ ╓──┐┐┐ ╥╥┌┌┌
-Cluster k8s.example.org:6443                  ^↵ o Favorite        d Delete                                      ║║║│││ ╟───   ║║║    ╟─┴┐┐┐
-User    admin                                 / Filter             s Settings                                    ╨──┘┘┘ ╨──┘┘┘ ╙──┘┘┘ ╨╨╨┴┴┴
+Context kind-deck-tutorial                    enter Open           h Hide               q Quit                   ╥──┐┐┐ ╥──┐┐┐ ╓──┐┐┐ ╥╥┌┌┌
+Cluster 127.0.0.1:38443                       ^↵ o Favorite        d Delete                                      ║║║│││ ╟───   ║║║    ╟─┴┐┐┐
+User    dev                                   / Filter             s Settings                                    ╨──┘┘┘ ╨──┘┘┘ ╙──┘┘┘ ╨╨╨┴┴┴
 K8s     v1.35.1                               ↑↓ j/k Select        m Mouse on                                    vX.Y.Z
 Page    Entries                               J/K ⇧↑↓ Reorder      ? Help
 ─ Entries [5]  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

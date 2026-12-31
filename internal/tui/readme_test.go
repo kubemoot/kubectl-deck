@@ -29,7 +29,7 @@ func sampleRows() []menu.Row {
 // TestTheReadmeSampleScreenIsARealRender: the screen in the README is drawn by the view, so it cannot drift.
 func TestTheReadmeSampleScreenIsARealRender(t *testing.T) {
 	c := &fakeCtl{rows: sampleRows(), changes: make(chan struct{}, 1), noNotes: true,
-		hdr: &Header{Context: "prod-east", Cluster: "https://k8s.example.org:6443", User: "admin", K8s: "v1.35.1"}}
+		hdr: &Header{Context: "kind-deck-tutorial", Cluster: "https://127.0.0.1:38443", User: "dev", K8s: "v1.35.1"}}
 	m := New(context.Background(), c).WithOptions(Options{Banner: true, Mouse: true, Version: "vX.Y.Z", Repository: "https://github.com/kubemoot/kubectl-deck"})
 	m = sized(m, 140, 26)
 	lines := strings.Split(viewText(m), "\n")
