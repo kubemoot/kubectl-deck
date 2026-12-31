@@ -12,7 +12,7 @@ import (
 var wantGroups = []string{
 	"Move around: Select, First/Last, Page up/down, Page, Filter, Move page",
 	"Open: Open, Port-forward, Favorite, Set favorite, Pod",
-	"Look: Details, Forwards, Command, Annotate, Check, Copy address",
+	"Look: Details, Forwards, Command, Annotate, Check, All services, Copy address",
 	"Change: Settings, Credential, Duplicate, Context, Mouse on/off",
 	"Arrange: Reorder, Move to group, Hide, Hidden, Delete",
 	"Help and quit: Help, Report, Cancel, Quit",

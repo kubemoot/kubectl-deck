@@ -35,6 +35,8 @@ const (
 	Report     = "!"
 	Command    = ":"
 	Annotate   = "@"
+	// AllServices is a symbol, so no entry's hotkey can hold it.
+	AllServices = "."
 )
 
 // Labels the key lines look up.
@@ -85,6 +87,7 @@ var Table = []Group{
 		{Command, "Command", "press : in the menu to type a deck command without leaving it: what you would type after kubectl deck, such as status grafana or routes headlamp; it starts filled with open and the selected entry, enter runs it and its output shows in a panel; up and down recall earlier commands, ctrl+u clears the line, ctrl+w deletes a word, esc closes it", Command, false, Command},
 		{Annotate, "Annotate", "show the annotations of the selected entry's Service, as kubectl deck annotate prints them", Annotate, false, Annotate},
 		{Refresh, "Check", "check the links again", Refresh, false, Refresh},
+		{AllServices, "All services", "show the Services of the namespace whose ports look like HTTP, in place of the menu, and go back; Enter opens one as open svc/<name> does; nothing is saved", AllServices, false, AllServices},
 		{Copy, "Copy address", "copy the selected entry's address, never its credential", Copy, false, Copy},
 	}},
 	{"Change", []Def{

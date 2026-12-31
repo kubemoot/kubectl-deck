@@ -335,7 +335,7 @@ type listLine struct {
 func (m Model) listLines() []listLine {
 	vis := m.visible()
 	if len(vis) == 0 {
-		if m.query == "" && !m.onEmptyTab() {
+		if m.offersServices() || m.query == "" && !m.onEmptyTab() {
 			return m.emptyState()
 		}
 		return []listLine{{text: m.th.dim.Render("  " + m.emptyText()), pos: -1}}
@@ -651,15 +651,7 @@ func trim(s string, n int) string {
 func (m Model) emptyState() []listLine {
 	ctx := sanitize.Clean(m.header.Context)
 	reasons := m.emptyReasons()
-	var text []string
-	switch {
-	case len(reasons) > 0:
-		text = append(text, "Nothing to show on "+ctx+".")
-	case len(m.rows) > 0:
-		text = append(text, "Nothing on this page in "+ctx+".", "", "No entry of this page shows in this context. Press tab for another page.")
-	default:
-		text = append(text, "No dashboards found on "+ctx+". Add an entry in settings (s), or install an app from the catalog list in the README.")
-	}
+	text, reasons := m.emptyHeadline(ctx, reasons)
 	for _, r := range reasons {
 		text = append(text, "- "+r)
 	}
@@ -678,6 +670,19 @@ func (m Model) emptyState() []listLine {
 		}
 	}
 	return out
+}
+
+// emptyHeadline is what the empty list says first, and the reasons still to list under it.
+func (m Model) emptyHeadline(ctx string, reasons []string) ([]string, []string) {
+	switch {
+	case m.offersServices():
+		return m.servicesOffer(reasons)
+	case len(reasons) > 0:
+		return []string{"Nothing to show on " + ctx + "."}, reasons
+	case len(m.rows) > 0:
+		return []string{"Nothing on this page in " + ctx + ".", "", "No entry of this page shows in this context. Press tab for another page."}, reasons
+	}
+	return []string{"No dashboards found on " + ctx + ". Add an entry in settings (s), or install an app from the catalog list in the README."}, reasons
 }
 
 // emptyReasons are the plain-words reasons a page shows nothing: hidden entries by name, then what discovery reported.

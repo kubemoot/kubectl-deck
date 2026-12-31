@@ -20,7 +20,7 @@ const (
 
 func (a *app) listCmd() *cobra.Command {
 	var output string
-	var all, noHeaders, allContexts, forwards bool
+	var all, noHeaders, allContexts, forwards, services bool
 	var tags []string
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -35,6 +35,10 @@ needs to know when one does not (ROUTES in the table, routes in JSON). The conte
 cannot list) go to standard error, so a pipe gets only the table. Hidden entries are left out unless
 you pass --all.
 
+--all-services lists instead the Services of the namespace (-n, else the context's) whose ports look like HTTP: a
+port named or declared http, https, web, ui, http2 or h2c, or numbered 80, 443, 8080, 8443, 3000 or 9090. open
+svc/<name> opens one. They are not saved anywhere, and discovery does not run.
+
 --forwards lists only the forwards that are up, in every terminal (read from deck's own records, with no
 call to the cluster): the entry, namespace/target, local port, who holds it (this terminal, or another deck
 with its pid) and when it started. -o wide adds the context, remote port, pid and terminal, and -o json prints
@@ -47,6 +51,7 @@ a stable array. A record whose deck ended is counted on standard error and never
   kubectl deck list --page Homelab
   kubectl deck list --tag ai --tag lab
   kubectl deck list --forwards
+  kubectl deck list --all-services -n monitoring
   kubectl deck list --forwards -o json
   kubectl deck list -o json | jq -r '.[].name'
   kubectl deck list --context staging -n monitoring`,
@@ -59,8 +64,9 @@ a stable array. A record whose deck ended is counted on standard error and never
 			if err != nil {
 				return err
 			}
-			if forwards {
-				return a.listForwardsOnly(cmd, listFlagsOtherThanForwards(all, allContexts, a.page, tags), output, !noHeaders)
+			if forwards || services {
+				other := listFlagsOtherThanForwards(all, allContexts, a.page, tags)
+				return a.listInstead(cmd, services, forwards, other, output, !noHeaders)
 			}
 			s, err := a.newSession(cmd.Context(), cmd.ErrOrStderr())
 			if err != nil {
@@ -92,6 +98,7 @@ a stable array. A record whose deck ended is counted on standard error and never
 	cmd.Flags().StringVarP(&output, "output", "o", outputText, "output format: text, wide, name or json")
 	cmd.Flags().BoolVar(&noHeaders, "no-headers", false, "do not print the column headers of the table")
 	cmd.Flags().BoolVar(&forwards, "forwards", false, "list only the forwards that are up, in every terminal (the entry, the target, the local port and who holds it)")
+	cmd.Flags().BoolVar(&services, allServicesFlag, false, "list the Services of the namespace whose ports look like HTTP, not the menu")
 	cmd.Flags().BoolVar(&all, "all", false, "include hidden entries")
 	cmd.Flags().BoolVar(&allContexts, "all-contexts", false, "include entries that show only in other contexts (see SHOW IN with -o wide)")
 	addTagFlag(cmd, &tags, "list only the entries that have every given tag (repeat the flag, or separate with commas)")
