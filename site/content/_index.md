@@ -71,8 +71,9 @@ deck runs on amd64 and arm64. The short test tier runs on all three operating sy
 {{% /blocks/feature %}}
 
 {{% blocks/feature icon="fa-shield-halved" title="Production clusters" url="docs/production/" url_text="Production use" %}}
-deck opens a cluster's sanctioned routes first and never adds access. A per-context production mode is a seatbelt:
-routes only, no credentials copied, forwards only when asked for.
+deck opens a cluster's sanctioned routes first and never adds access. Production mode, set per context, guards people
+with admin access against slips: routes only, no credentials copied, forwards only when asked for. RBAC stays the
+control.
 {{% /blocks/feature %}}
 
 {{% blocks/feature icon="fa-lock" title="Security" url="docs/security/" url_text="What deck defends" %}}

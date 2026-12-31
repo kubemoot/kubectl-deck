@@ -41,8 +41,8 @@ namespace. [Permissions](permissions.md) lists every feature's access and has Ro
 ## Is kubectl deck safe to use on production clusters?
 
 deck is exactly as powerful as your kubeconfig, and no more: RBAC and the API server decide what anyone can do. On a
-production cluster deck opens the cluster's own routes first, and a per-context production mode is a seatbelt that
-allows routes only and copies no credentials. See [production](production.md).
+production cluster deck opens the cluster's own routes first, and production mode, set per context, guards people
+with admin access against slips: it opens routes only and copies no credentials. It restricts nobody; RBAC does. See [production](production.md).
 
 ## How do port-forwards stay up when a pod restarts?
 

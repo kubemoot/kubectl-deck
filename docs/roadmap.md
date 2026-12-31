@@ -27,7 +27,7 @@ installs nothing in the cluster.
 ## Later
 
 - **`up` profiles**: a file in a repository that names the forwards its project needs.
-- **A cluster policy** that platform teams publish to make the production seatbelt the default, with a reason for each
+- **A cluster policy** that platform teams publish to make production mode the default, with a reason for each
   forward. Only if teams ask for it.
 
 ## Always

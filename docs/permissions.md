@@ -86,8 +86,8 @@ rules:
 
 People then sign in to each dashboard themselves.
 
-## The seatbelt is not the control
+## Production mode is not the control
 
-deck's [production mode](production.md) is a seatbelt for people who do hold these rights: it keeps them from opening a
-forward or copying a password by accident. It is not access control. Anyone with `create` on `pods/portforward` can run
+deck's [production mode](production.md) guards people who do hold these rights against slips: it keeps them from
+opening a forward or copying a password by accident. It is not access control. Anyone with `create` on `pods/portforward` can run
 `kubectl port-forward`, whatever deck does. To make sure nobody forwards into production, deny it in RBAC.

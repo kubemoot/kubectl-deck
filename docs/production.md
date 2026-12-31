@@ -2,7 +2,7 @@
 title: "Production clusters"
 linkTitle: "Production"
 weight: 105
-description: "What controls access to a production cluster, and the seatbelt deck adds for the people who have it."
+description: "What controls access to a production cluster, and the production mode that guards people who hold admin access against slips."
 aliases: ["/production.html"]
 ---
 
@@ -21,9 +21,12 @@ the same things with the same kubeconfig.
 For people who only need to find and open the public addresses, the
 [Role for opening routes only](permissions.md#a-role-for-opening-routes-only) grants no port-forward and no Secret.
 
-## The seatbelt
+## Production mode
 
-A person who is allowed to do anything in a production cluster can still do it by accident. Mark the context as
+Production mode is for people who hold real access to a production cluster. It restricts nobody; it stops deck from
+doing the things that go wrong quietly there, such as copying an admin password to the clipboard or starting a
+port-forward nobody meant to start. A person who is allowed to do anything in a production cluster can still do it by
+accident. Mark the context as
 production in your own settings file, or with its box on the Discovery page of `kubectl deck settings`:
 
 ```json
@@ -42,7 +45,7 @@ In that context:
 
 Command entries and links of your settings file open as usual, without a login. So do the links annotations make (the
 `href` of a Service, an Ingress or an HTTPRoute): a link carries no login in any context, and the `href` of a Service or
-an Ingress is opened as written, with no route check. The seatbelt is yours: it is not read
+an Ingress is opened as written, with no route check. Production mode is yours: it is not read
 from the cluster, a shared file cannot set it, and a settings file that cannot be read counts as production.
 
 ## The cluster's label
