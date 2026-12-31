@@ -20,14 +20,22 @@ clear time (45 seconds by default) a detached helper clears the clipboard only i
 
 | Platform | Backend | Marked as concealed |
 |----------|---------|---------------------|
-| Windows | the Win32 clipboard | yes: the formats that ask Clipboard history and cloud sync to skip the entry |
-| macOS | `pbcopy` and `pbpaste` | no |
-| Linux, Wayland | `wl-copy` and `wl-paste` (package `wl-clipboard`) | no |
+| Windows | the Win32 clipboard | yes: the formats that ask Clipboard history, cloud sync and monitors to skip the entry |
+| macOS | `osascript` to copy, `pbcopy` to clear, `pbpaste` to read | yes: `org.nspasteboard.ConcealedType` and `org.nspasteboard.TransientType`. Without `osascript`, `pbcopy` copies and nothing is marked |
+| Linux, Wayland | `wl-copy` and `wl-paste` (package `wl-clipboard`) | with a `wl-copy` that has `--sensitive`: `x-kde-passwordManagerHint`. Without it, no |
 | Linux, X11 | `xclip`, else `xsel` | no |
-| WSL | PowerShell `Set-Clipboard` to write and `Get-Clipboard` to read, both through UTF-8 on standard input and output | no |
+| WSL | PowerShell to write (a Windows Forms data object) and `Get-Clipboard` to read, both through UTF-8 on standard input and output | yes: the same formats as Windows |
 
-"Concealed" is a request that other software skip the entry. Only Windows has a standard way to ask. Elsewhere any
-program that reads the clipboard, and any clipboard manager you run, can see the credential until it is cleared.
+"Concealed" is a request that other software skip the entry. It is not a lock: any program that reads the clipboard can
+still see the credential until it is cleared, and a clipboard manager that ignores the request keeps it.
+
+- **macOS:** the markers are the ones [nspasteboard.org](http://nspasteboard.org/) describes. Maccy ignores both by
+  default.
+- **Wayland:** KDE's Klipper and cliphist leave a marked entry out of their history.
+- **X11:** nothing is marked. A marker has to be offered beside the text, under a second type, by the program that holds
+  the selection, and `xclip` and `xsel` offer the text under one type. The `-sensitive` option of `xclip` limits how often
+  the text can be pasted and marks nothing.
+
 See [security](security.md#remaining-risks).
 
 When no backend is found, deck says so and opens the browser without copying anything.
@@ -109,7 +117,7 @@ Under WSL, deck reads the Linux side only. A program on Windows can hold the por
 
 ## WSL
 
-Run kubectl and deck inside WSL. A dashboard link opens on Windows through `wslview` or PowerShell, and the settings page in the Windows default browser for `https`. The clipboard is set through PowerShell. The credential goes to `Set-Clipboard` on standard input, never in an argument, so non-ASCII characters survive and the clear helper's fingerprint matches. The forward listens on WSL's loopback, which Windows reaches through localhost forwarding; if your
+Run kubectl and deck inside WSL. A dashboard link opens on Windows through `wslview` or PowerShell, and the settings page in the Windows default browser for `https`. The clipboard is set through PowerShell. The credential goes to PowerShell on standard input, never in an argument, so non-ASCII characters survive and the clear helper's fingerprint matches. The forward listens on WSL's loopback, which Windows reaches through localhost forwarding; if your
 WSL has that turned off, the page does not load on the Windows side.
 
 ## Windows
