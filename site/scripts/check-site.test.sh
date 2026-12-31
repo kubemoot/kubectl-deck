@@ -8,7 +8,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 check="$here/check-site.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-readonly TAGLINE="Find and open your web UIs. Forget the details."
+readonly TAGLINE="Discover and open your web UIs. Never mind the details."
 readonly BASE="/kubectl-deck/"
 failures=0
 cases=0
@@ -70,7 +70,7 @@ run_case "the schema missing" 1 "/settings.schema.json no longer resolves" 'rm p
 run_case "the schema differs from docs" 1 "settings.schema.json differs from docs/" 'echo x >>public/settings.schema.json'
 run_case "the demo GIF differs from docs" 1 "assets/deck-demo.gif differs" 'echo x >>public/assets/deck-demo.gif'
 run_case "the logo missing" 1 "/assets/deck-icon-color.svg no longer resolves" 'rm public/assets/deck-icon-color.svg'
-run_case "the home page lacks the tagline" 1 "lacks the tagline" 'sed -i "s/Forget the details/Mind the details/" public/index.html'
+run_case "the home page lacks the tagline" 1 "lacks the tagline" 'sed -i "s/Never mind the details/Mind the details/" public/index.html'
 run_case "the home page lacks the cover block" 1 "lacks the cover block" 'sed -i "s/td-cover-block/plain-block/g" public/index.html'
 run_case "the documentation overview missing" 1 "docs/index.html (the documentation overview) is missing" 'rm public/docs/index.html'
 run_case "an internal link to no file (quoted)" 1 "resolves to no file" 'sed -i "s#docs/install/#docs/nope/#" public/index.html'
