@@ -29,6 +29,7 @@ func TestOnlyPortsThatLookLikeHTTPMakeARow(t *testing.T) {
 		svcWith("named", webNS, corev1.ServicePort{Name: "ui", Port: 1234}),
 		svcWith("proto", webNS, corev1.ServicePort{Port: 1234, AppProtocol: &upper}),
 		svcWith("cluster-h2c", webNS, corev1.ServicePort{Port: 1234, AppProtocol: &h2c}),
+		svcWith("named-web-wins", webNS, corev1.ServicePort{Name: "reloader-web", Port: 8080}, corev1.ServicePort{Name: "http-web", Port: 9093}),
 		svcWith("numbered", webNS, corev1.ServicePort{Port: 9090}),
 		svcWith("second", webNS, corev1.ServicePort{Name: "db", Port: 5432}, corev1.ServicePort{Name: "web", Port: 7000}),
 		svcWith("database", webNS, corev1.ServicePort{Name: "postgres", Port: 5432}),
@@ -49,7 +50,7 @@ func TestOnlyPortsThatLookLikeHTTPMakeARow(t *testing.T) {
 			t.Errorf("%+v", e)
 		}
 	}
-	want := []string{"cluster-h2c:1234", "named:ui", "numbered:9090", "proto:1234", "second:web"}
+	want := []string{"cluster-h2c:1234", "named:ui", "named-web-wins:http-web", "numbered:9090", "proto:1234", "second:web"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("%v, want %v", names, want)
 	}
