@@ -1,8 +1,10 @@
 package repocheck
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -66,14 +68,47 @@ type goreleaserArchives struct {
 		Goarch []string `json:"goarch"`
 	} `json:"builds"`
 	Archives []struct {
-		NameTemplate    string   `json:"name_template"`
-		Formats         []string `json:"formats"`
-		Files           []string `json:"files"`
+		NameTemplate    string        `json:"name_template"`
+		Formats         []string      `json:"formats"`
+		Files           []archiveFile `json:"files"`
 		FormatOverrides []struct {
 			Goos    string   `json:"goos"`
 			Formats []string `json:"formats"`
 		} `json:"format_overrides"`
 	} `json:"archives"`
+}
+
+// archiveFile is one entry of an archive's files list: a path, kept as it is in the archive, or a source with the
+// folder it lands in.
+type archiveFile struct {
+	Src         string `json:"src"`
+	Dst         string `json:"dst"`
+	StripParent bool   `json:"strip_parent"`
+}
+
+func (f *archiveFile) UnmarshalJSON(data []byte) error {
+	if err := json.Unmarshal(data, &f.Src); err == nil {
+		return nil
+	}
+	type entry archiveFile
+	return json.Unmarshal(data, (*entry)(f))
+}
+
+// name is the path the entry has inside the archive.
+func (f archiveFile) name() string {
+	src := f.Src
+	if f.StripParent {
+		src = path.Base(src)
+	}
+	return path.Join(f.Dst, src)
+}
+
+func archivedNames(files []archiveFile) []string {
+	names := make([]string, 0, len(files))
+	for _, f := range files {
+		names = append(names, f.name())
+	}
+	return names
 }
 
 // renderKrewTemplate renders the template as the bot does (internal/krewtmpl, the one copy of that rendering) with a
@@ -203,11 +238,12 @@ func TestKrewManifest_ExtractsTheBinaryAndTheLicense(t *testing.T) {
 	if cfg.Builds[0].Binary != krewBinary {
 		t.Fatalf("goreleaser binary = %q, want %q", cfg.Builds[0].Binary, krewBinary)
 	}
-	if !slices.Contains(cfg.Archives[0].Files, krewCompletion) {
-		t.Errorf("the archive files %v do not hold %s", cfg.Archives[0].Files, krewCompletion)
+	names := archivedNames(cfg.Archives[0].Files)
+	if !slices.Contains(names, krewCompletion) {
+		t.Errorf("the archive files %v do not hold %s", names, krewCompletion)
 	}
-	if !slices.Contains(cfg.Archives[0].Files, krewLicense) {
-		t.Errorf("the archive files %v do not hold %s, which krew extracts", cfg.Archives[0].Files, krewLicense)
+	if !slices.Contains(names, krewLicense) {
+		t.Errorf("the archive files %v do not hold %s, which krew extracts", names, krewLicense)
 	}
 	for _, p := range renderedPlugin(t).Spec.Platforms {
 		goos := p.Selector.MatchLabels["os"]
@@ -227,6 +263,24 @@ func TestKrewManifest_ExtractsTheBinaryAndTheLicense(t *testing.T) {
 		if fmt.Sprint(p.Files) != fmt.Sprint(want) {
 			t.Errorf("%s: files = %v, want %v", goos, p.Files, want)
 		}
+	}
+}
+
+func TestArchiveFileNamesThePathInTheArchive(t *testing.T) {
+	for config, want := range map[string]string{
+		`"LICENSE"`:  "LICENSE",
+		`"a/script"`: "a/script",
+		`{"src": "a/script", "dst": ".", "strip_parent": true}`: "script",
+		`{"src": "a/script", "dst": "bin"}`:                     "bin/a/script",
+	} {
+		var f archiveFile
+		if err := yaml.Unmarshal([]byte(config), &f); err != nil || f.name() != want {
+			t.Errorf("%s: %q, %v, want %q", config, f.name(), err, want)
+		}
+	}
+	var f archiveFile
+	if err := yaml.Unmarshal([]byte("7"), &f); err == nil {
+		t.Errorf("a number was read as the file %q", f.Src)
 	}
 }
 
