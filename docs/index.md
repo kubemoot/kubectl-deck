@@ -29,9 +29,9 @@ kubectl krew install deck
 kubectl deck
 ```
 
-Pick an entry with the arrows and Enter, and it opens in your browser, signed in through the copied token
-when deck knows the login. You annotate and configure nothing: discovery works with zero setup through the
-built-in catalog, using only the access kubectl already has. A fresh install on an existing cluster writes no files.
+Pick an entry with the arrows and Enter, and it opens in your browser. If deck knows the login, it copies the password
+for you to paste. You annotate and configure nothing: discovery works with zero setup through the
+built-in catalog, using only the access kubectl already has.
 
 You can also install from the signed release binaries or from source: see [Install](install.md).
 
