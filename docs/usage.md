@@ -482,7 +482,8 @@ The [security page](security.md#the-settings-page) holds the threat model and wh
 
 - **forward** entry: when a public route to its Service answers as a web page (an HTTPRoute, an Ingress, a LoadBalancer
   address or a VirtualService, found by [discovery](discovery.md#public-routes-to-a-service)), deck opens that address in
-  place of the forward and says so; `p` opens the forward instead. A route found on the current cluster is checked by
+  place of the forward and says so; `p` opens the forward instead. A route never carries the entry's login: you sign in on
+  the page. A route found on the current cluster is checked by
   default; with `checkLinks` `"off"` none is looked for. Otherwise deck resolves the Service to a ready pod through EndpointSlices, forwards a local port on
   loopback (`127.0.0.1` and, when the machine has it, `::1`, as `kubectl port-forward` does), keeps the same local
   port when the pod is replaced, copies the credential if there is one, and opens

@@ -167,13 +167,14 @@ a word.
 
 | Route | When it is one | Its address |
 |-------|----------------|-------------|
-| HTTPRoute (`gateway.networking.k8s.io/v1`) | a `backendRefs` entry names the Service | `https://` and the first hostname without a wildcard, then the path of the first match of the rule that names the Service when it is a prefix; the other hostnames are listed in the detail pane |
-| Ingress (`networking.k8s.io/v1`) | a path's backend service is the Service, or its default backend | the host of that rule, `https` when a `tls` block names the host and `http` otherwise, and the path when it is a prefix |
+| HTTPRoute (`gateway.networking.k8s.io/v1`) | a `backendRefs` entry names the Service, a Gateway accepted it with its references resolved, and it is in the Service's namespace or a ReferenceGrant allows it | `https://` and the first hostname without a wildcard, then the path of the first match of the rule that names the Service when it is a prefix; the other hostnames are listed in the detail pane |
+| Ingress (`networking.k8s.io/v1`) | it is in the Service's namespace and a path's backend service is the Service, or its default backend | the host of that rule, `https` when a `tls` block names the host and `http` otherwise, and the path when it is a prefix |
 | LoadBalancer Service | the Service is of type LoadBalancer | its `status.loadBalancer.ingress` IP or hostname on the Service port the entry names (else the first TCP port), `https` for 443, 8443 and a port named like `https`, the same rule as for a forward |
-| VirtualService (`networking.istio.io/v1` or `v1beta1`) | an http route's destination host is the Service: the short name, `name.namespace` or the full name | `https://` and the first host that is not a wildcard or a name inside the cluster, and the first `uri.prefix` match |
+| VirtualService (`networking.istio.io/v1` or `v1beta1`) | it is in the Service's namespace and an http route's destination host is the Service: the short name, `name.namespace` or the full name | `https://` and the first host that is not a wildcard or a name inside the cluster, and the first `uri.prefix` match |
 
 The entry's own `path` is added after the route's path. A route with no usable hostname has no address and is left out. A
-LoadBalancer with no address yet is listed with that fact.
+LoadBalancer with no address yet is listed with that fact. A route that does not count (see
+[public routes](security.md#public-routes)) is listed with why, gets no request and never opens.
 
 deck checks that each route answers before it opens it. The route comes from the cluster your kubeconfig chose, which you
 already trust with your access, so it is checked under the default `settings.checkLinks` of `"own"`, as it is with `"all"`.
@@ -187,7 +188,8 @@ background after the menu shows, a few at a time, and each row updates as its an
 rest of deck works as before.
 
 **Which one opens.** Enter in the text UI, and `kubectl deck open <name>` or `svc/<name>`, open the first route that answered
-the check in place of the port-forward and say so. A route that was not checked never opens by default. `p` in the text UI and `--forward` on `open` force the port-forward. When no route
+the check in place of the port-forward and say so. A route opened this way carries no login: nothing is copied or sent,
+and you sign in on the page. A route that was not checked never opens by default. `p` in the text UI and `--forward` on `open` force the port-forward. When no route
 works, the forward opens as it always did. An annotated HTTPRoute or Ingress is still its own link entry and opens as
 before. `open` with `--port` or `--path` opens the forward, because they name a port of the Service and a path on it.
 

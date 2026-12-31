@@ -72,8 +72,8 @@ func addRoutes(rows []menu.Row, entries []entry.Entry, book *routes.Book) {
 	}
 }
 
-// publicLink is the entry as a link to the first public route that answers, and the route; ok is false when none does. The
-// link keeps the entry's login, so the credential is prepared as for the forward.
+// publicLink is the entry as a link to the first public route that answers, and the route; ok is false when none does. A
+// route deck discovered never carries a login: the link has no credential, user or login hint, and the person signs in there.
 func publicLink(e entry.Entry, book *routes.Book) (entry.Entry, routes.Result, bool) {
 	if book == nil {
 		return e, routes.Result{}, false
@@ -88,12 +88,14 @@ func publicLink(e entry.Entry, book *routes.Book) (entry.Entry, routes.Result, b
 	}
 	link := e
 	link.Kind, link.URL = entry.KindURL, best.URL
+	link.PublicRoute, link.Credential, link.User, link.Login = true, nil, "", ""
+	link.LoginHint, link.LoginToken = "", ""
 	return link, best, true
 }
 
 // viaWords says which route an entry opened through, and how to open the forward instead.
 func viaWords(r routes.Result, key string) string {
-	return fmt.Sprintf("through the public route %s (%s); %s opens the port-forward instead", sanitize.Line(r.URL), sanitize.Line(r.Label()), key)
+	return fmt.Sprintf("through the public route %s (%s), sign in there; %s opens the port-forward instead", sanitize.Line(r.URL), sanitize.Line(r.Label()), key)
 }
 
 // lookAtRoutes finds and checks the routes of the entries in the foreground, for a command that prints once. It gives up
@@ -113,9 +115,12 @@ func routeNote(w io.Writer, f routes.Found) {
 		if r.URL == "" || r.Working {
 			continue
 		}
-		if r.Skipped {
+		switch {
+		case r.Rejected != "":
+			_, _ = fmt.Fprintf(w, "public route %s not used: %s\n", sanitize.Line(r.URL), sanitize.Line(r.Rejected))
+		case r.Skipped:
 			_, _ = fmt.Fprintf(w, "public route %s found, not checked: checkLinks does not allow a request to it\n", sanitize.Line(r.URL))
-		} else {
+		default:
 			_, _ = fmt.Fprintf(w, "public route %s did not answer as a web page (%s)\n", sanitize.Line(r.URL), sanitize.Line(r.State()))
 		}
 		for _, n := range r.Notes {

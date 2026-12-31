@@ -259,10 +259,25 @@ When the HEAD fails only because the certificate cannot be verified (a self-sign
 
 For a forwarded Service, deck lists its HTTPRoutes, Ingresses, VirtualServices and Services (`list`, read only, through the
 dynamic client) and its EndpointSlices, and the cert-manager Certificates and Gateways that hold a route's certificate (`list`
-and `get`). Your RBAC decides: a resource you cannot read, or a cluster without it, is skipped with no error. The rights, in
+and `get`), and, for a route of another namespace, the ReferenceGrants of the Service's namespace (`list`). Your RBAC decides: a resource you cannot read, or a cluster without it, is skipped with no error. The rights, in
 RBAC terms: `list` on `httproutes` and `gateways` (gateway.networking.k8s.io), `ingresses` (networking.k8s.io),
-`virtualservices` (networking.istio.io), `certificates` (cert-manager.io), `endpointslices` (discovery.k8s.io) and `services`.
+`referencegrants` (gateway.networking.k8s.io), `virtualservices` (networking.istio.io), `certificates` (cert-manager.io), `endpointslices` (discovery.k8s.io) and `services`.
 deck lists across all namespaces when it may, and the Service's own namespace when it may not.
+
+A route is a way into a Service only when the cluster vouches for it, because anyone who may create a route in their own
+namespace can name a Service of another team as its backend, with a host they control:
+
+- an HTTPRoute needs a parent in `status.parents` that reports it `Accepted` and `ResolvedRefs`;
+- an HTTPRoute of another namespace needs a ReferenceGrant in the Service's namespace that allows HTTPRoutes of the route's
+  namespace to reach that Service (kind `Service`, with no name or with its name). When your account cannot list
+  ReferenceGrants, or the cluster has none to list, such a route does not count;
+- an Ingress counts only for a Service of its own namespace, and an Istio VirtualService only in the Service's own namespace.
+
+A route that does not count is never opened and gets no request. `routes` and `list -o wide` still show it, with why.
+
+A route deck found never carries the entry's login: nothing is copied to the clipboard and no header is sent. deck says
+that the page opens through the route and to sign in there. `--forward`, or `p` in the menu, opens the port-forward, which
+copies or sends the login as usual. An address you set in your own settings file is yours, and keeps its login.
 
 The addresses come from objects someone else wrote, so deck looks at them the way it looks at a forwarded port, and more
 narrowly. It sends one HEAD request (one GET when the server refuses HEAD, on a second connection), never a body, no
@@ -359,7 +374,6 @@ These are not fixed by deck. You can reduce them.
 | An attacker who can edit your settings file | all | keep it mode `0600`; keep it out of shared folders; review it after `settings edit` |
 | A cluster admin who sets an annotation | all | deck shows exactly what it will forward and open, and refuses forms it does not allow; read a name you do not recognize before you open it |
 | An annotation href entry opens any web site | all | an entry made from an annotation can point at any `http` or `https` address a cluster admin chose, not only your cluster. Check the entry's name and its link before you open it: the menu's detail line shows the full address, and a path that would change the host is refused. A credential annotation reaches only a Secret in the object's own namespace |
-| A route made to look like the way into a Service | anyone who may create an HTTPRoute or a VirtualService can name a Service as its backend, in another namespace too, with a host they control. deck checks it by default, and a route that answers as a web page opens in place of the forward, with the entry's login on the clipboard. deck names the route and its object when it opens one; `--forward`, or `p` in the menu, opens the forward, and `"checkLinks": "off"` looks at no route |
 | A minted ServiceAccount token cannot be revoked before it expires | `token` credentials | deck caps the lifetime at 24 hours (default 1 hour); use the shortest that works |
 | RBAC lets you read a Secret you did not mean to expose to your clipboard | all | tighten RBAC; deck reads only what you point it at |
 

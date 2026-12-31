@@ -54,6 +54,9 @@ func headerRefused(e entry.Entry, out Opened) string {
 // chooseLogin prepares the login the way this open can deliver it. An entry that asks for a header and cannot have one
 // here has its credential copied, with the reason; any other way ends a header login an earlier open started.
 func (s *Session) chooseLogin(ctx context.Context, c Connection, e entry.Entry, out *Opened) *auth.Header {
+	if e.PublicRoute { // a route deck found carries no login, so nothing is read, copied or sent
+		return nil
+	}
 	if e.LookOnly { // the entry carries no credential, so nothing is read, and an open login stays
 		s.prepareLogin(ctx, c, e, out)
 		return nil

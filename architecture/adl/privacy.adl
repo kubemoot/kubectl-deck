@@ -67,3 +67,25 @@ NEVER [browser-honors-user-choice/launcher-skips-the-browser-variable] OpenFile 
 NEVER [browser-honors-user-choice/launcher-skips-the-default-browser] OpenFile does not look up the default browser command at all, the lookup being one of the default browser lookups, so a call under another name does not count, whether or not it reaches the WSL association, or looks it up after it starts the opener; a lookup that comes after the WSL association belongs to association-before-the-handler
 NEVER [browser-honors-user-choice/association-before-the-handler] OpenFile reaches the WSL file association before it looks up the default browser command, which includes a lookup that comes after the association; with no lookup at all there is nothing for the association to come before, so launcher-skips-the-default-browser alone judges it
 ASSERT [browser-honors-user-choice/variable-reader-may-have-any-name] the function that reads the BROWSER variable may have any name: the check finds it as the function that holds the variable name and follows the calls to it
+
+DEFINE COMPONENT route-trust
+DESCRIPTION A route opens a page only when the cluster vouches for it, and never takes the entry's login with it
+# Anyone who may create an HTTPRoute can name a Service of another team as its backend with a host of their own. Opening it
+# with the admin password on the clipboard would hand them the password.
+DEFINE PATH route-opener-package AS internal/cmd
+DEFINE PATH route-finder-package AS internal/routes
+DEFINE NAME route-link-function AS publicLink
+DEFINE NAME route-login-fields AS Credential User Login LoginHint LoginToken
+DEFINE NAME route-link-mark AS PublicRoute
+DEFINE NAME route-lister AS Find
+DEFINE NAME grant-judge AS judgeGrant
+DEFINE NAME grant-matcher AS allows
+DEFINE NAME route-rejecter AS reject
+DEFINE NAME httproute-builder AS httpRouteFor
+DEFINE NAME acceptance-check AS acceptedByAGateway
+DEFINE NAME acceptance-conditions AS Accepted ResolvedRefs
+NEVER [discovered-route-carries-no-credential] a route deck discovered carries the entry's login, or counts as a way in when the cluster did not vouch for it: the link made for a route has no login, and a route of another namespace without a grant or one no Gateway accepted is rejected
+NEVER [discovered-route-carries-no-credential/link-keeps-the-login] the route link function of the opener package does not set, in its own body, every one of the route login fields of the link it makes to the empty value, nil for the Credential and an empty string for the others, or does not set the route link mark of the link to true; a field that is left out, or set to anything else, fails this case, and a missing route link function fails it too
+NEVER [discovered-route-carries-no-credential/cross-namespace-counted-without-grant] the route lister of the finder package does not call the grant judge in its own body, or the grant judge does not call both the grant matcher and the route rejecter in its own body, or either function is missing; calls made by other functions do not count
+NEVER [discovered-route-carries-no-credential/unaccepted-route-counted] the HTTPRoute builder of the finder package does not call the route rejecter directly in an if whose condition is the negated call of the acceptance check, alone or beside another with or, an enclosing if being allowed, or the acceptance check is missing or does not read both of the acceptance conditions, each named in its body as a string or as a constant the package declares with that string
+ASSERT [discovered-route-carries-no-credential/fields-may-be-cleared-in-any-assignment] the route link function may set the login fields and the mark in one assignment or in several, in any order

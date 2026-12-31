@@ -32,11 +32,13 @@ import (
 
 // listKinds are the list kinds of the resources the routes package reads, which the fake client must know to list them.
 var listKinds = map[schema.GroupVersionResource]string{
-	{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}:     "HTTPRouteList",
-	{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}:              "IngressList",
-	{Group: "networking.istio.io", Version: "v1", Resource: "virtualservices"}:      "VirtualServiceList",
-	{Group: "networking.istio.io", Version: "v1beta1", Resource: "virtualservices"}: "VirtualServiceList",
-	{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}:             "CertificateList",
+	{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}:           "HTTPRouteList",
+	{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}:                    "IngressList",
+	{Group: "networking.istio.io", Version: "v1", Resource: "virtualservices"}:            "VirtualServiceList",
+	{Group: "networking.istio.io", Version: "v1beta1", Resource: "virtualservices"}:       "VirtualServiceList",
+	{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}:                   "CertificateList",
+	{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "referencegrants"}:      "ReferenceGrantList",
+	{Group: "gateway.networking.k8s.io", Version: "v1beta1", Resource: "referencegrants"}: "ReferenceGrantList",
 }
 
 const (
@@ -52,6 +54,9 @@ func httpRouteObject(namespace, service, host string) *unstructured.Unstructured
 			"hostnames": []any{host},
 			"rules":     []any{map[string]any{"backendRefs": []any{map[string]any{"name": service}}}},
 		},
+		"status": map[string]any{"parents": []any{map[string]any{"conditions": []any{
+			map[string]any{"type": "Accepted", "status": "True"}, map[string]any{"type": "ResolvedRefs", "status": "True"},
+		}}}},
 	}}
 }
 
