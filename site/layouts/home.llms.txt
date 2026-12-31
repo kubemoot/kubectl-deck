@@ -1,0 +1,20 @@
+# kubectl deck
+
+> {{ .Site.Params.description }} It uses only the access the user's kubeconfig gives kubectl, installs nothing in the cluster, and never writes the kubeconfig.
+
+Key facts for agents:
+
+- Install: `kubectl krew install deck`; run `kubectl deck` for the menu.
+- Scripts and CI: `kubectl deck list -o json`, `kubectl deck status <entry>`, and `kubectl deck up <entries> --context <name> -- <command>`, which starts the forwards, waits until the apps answer, passes each address in `DECK_<NAME>_URL` and exits with the command's status.
+- deck is exactly as powerful as the kubeconfig: RBAC decides what it can do. It reads a Secret only for an entry that names one, in that entry's own namespace.
+- The full documentation in one file: {{ "llms-full.txt" | absURL }}
+
+## Docs
+{{ range (where .Site.RegularPages "Section" "docs").ByWeight }}
+- [{{ .Title }}]({{ .Permalink }}): {{ .Description }}
+{{- end }}
+
+## Optional
+
+- [Source code](https://github.com/kubemoot/kubectl-deck)
+- [Releases](https://github.com/kubemoot/kubectl-deck/releases)

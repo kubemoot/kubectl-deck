@@ -1,0 +1,10 @@
+# kubectl deck: the full documentation
+
+> {{ .Site.Params.description }}
+{{ range (where .Site.RegularPages "Section" "docs").ByWeight }}
+
+---
+Source: {{ .Permalink }}
+
+{{ .RawContent }}
+{{- end }}

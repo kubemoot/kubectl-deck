@@ -60,7 +60,26 @@ defaultContentLanguage = "en"
     source = "../docs/settings.schema.json"
     target = "static/settings.schema.json"
 
+# llms.txt (llmstxt.org): a short Markdown map of the docs for AI agents, and llms-full.txt with every docs page in
+# one file. Both are generated from docs/ at build time, never written by hand; check-site.sh checks every page is in them.
+[outputFormats]
+  [outputFormats.llms]
+    mediaType = "text/plain"
+    baseName = "llms"
+    isPlainText = true
+    notAlternative = true
+  [outputFormats.llmsfull]
+    mediaType = "text/plain"
+    baseName = "llms-full"
+    isPlainText = true
+    notAlternative = true
+
+[outputs]
+  home = ["HTML", "llms", "llmsfull"]
+
 [params]
+  # The social preview image (Open Graph and Twitter cards) for every page that names none of its own.
+  images = ["assets/deck-social.png"]
   description = "kubectl deck is a kubectl plugin with a terminal UI that lists the web UIs a cluster runs and opens them in your browser."
   copyright = "The kubectl deck authors, [Apache License 2.0](https://github.com/kubemoot/kubectl-deck/blob/main/LICENSE)"
   github_repo = "https://github.com/kubemoot/kubectl-deck"
@@ -76,7 +95,7 @@ defaultContentLanguage = "en"
   [params.links]
     [[params.links.user]]
       name = "Discussions"
-      url = "https://github.com/orgs/kubemoot/discussions"
+      url = "https://github.com/kubemoot/kubectl-deck/discussions"
       icon = "fa fa-comments"
       desc = "Ask and answer in the open"
     [[params.links.user]]
