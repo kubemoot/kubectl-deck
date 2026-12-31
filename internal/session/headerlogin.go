@@ -115,7 +115,9 @@ func (s *Session) loginFor(c Connection, e entry.Entry, link string, header *aut
 	if landing == "" {
 		landing = "/"
 	}
-	p, replaced, err := s.placeLogin(forwardKey(c.Pin.Identity, e), e, u.Scheme, port, header)
+	kubeContext := c.Pin.Context
+	login := seatbeltLogin{production: func() bool { return s.productionIn(kubeContext) }, login: header}
+	p, replaced, err := s.placeLogin(forwardKey(c.Pin.Identity, e), e, u.Scheme, port, login)
 	if replaced != nil {
 		replaced.Close() // outside the lock: a request in flight asks for the forward's state under it
 	}
@@ -123,7 +125,7 @@ func (s *Session) loginFor(c Connection, e entry.Entry, link string, header *aut
 }
 
 // placeLogin keeps the entry's listener in front of the port, or starts one and hands back the one it replaced.
-func (s *Session) placeLogin(key lock.Key, e entry.Entry, scheme string, port int, header *auth.Header) (p, replaced *loginproxy.Proxy, err error) {
+func (s *Session) placeLogin(key lock.Key, e entry.Entry, scheme string, port int, header loginproxy.Login) (p, replaced *loginproxy.Proxy, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.running[key.Name()]
