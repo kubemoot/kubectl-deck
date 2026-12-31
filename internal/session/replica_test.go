@@ -119,8 +119,8 @@ func TestUsePodMovesThisTerminalsForwardOnTheSameLocalPortAndLock(t *testing.T) 
 	if len(specs) != 2 || specs[1].Pod != podNew || specs[1].LocalPort != replicaPort || specs[1].Target != specs[0].Target {
 		t.Fatalf("%+v", specs)
 	}
-	if !first.stopped || second.stopped {
-		t.Fatalf("the old forward stops, the new one runs: %v %v", first.stopped, second.stopped)
+	if !first.stopped.Load() || second.stopped.Load() {
+		t.Fatalf("the old forward stops, the new one runs: %v %v", first.stopped.Load(), second.stopped.Load())
 	}
 	checkMoved(t, r, e)
 }

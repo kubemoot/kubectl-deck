@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/auth"
@@ -29,13 +30,13 @@ const identity = "https://k.example#uid"
 type fakeHandle struct {
 	updates chan forward.Status
 	status  forward.Status
-	stopped bool
+	stopped atomic.Bool // Stop runs on the session's goroutines, so the tests read it atomically
 	done    chan struct{}
 }
 
 func (h *fakeHandle) Status() forward.Status         { return h.status }
 func (h *fakeHandle) Updates() <-chan forward.Status { return h.updates }
-func (h *fakeHandle) Stop()                          { h.stopped = true }
+func (h *fakeHandle) Stop()                          { h.stopped.Store(true) }
 func (h *fakeHandle) Done() <-chan struct{}          { return h.done }
 
 type fakeForwarder struct {
@@ -146,7 +147,7 @@ func TestCloseStopsForwardsAndReleasesTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.s.Close()
-	if !r.fw.handle.stopped {
+	if !r.fw.handle.stopped.Load() {
 		t.Fatal("the forward was not stopped")
 	}
 	if state, _ := r.s.Locks.Inspect(context.Background(), forwardKey(identity, fwdEntry())); state != lock.Free {
@@ -214,7 +215,7 @@ func TestLostForwardFailsTheOpenWithTheReasonAndReleasesTheLock(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "was not found") {
 		t.Fatalf("got %v", err)
 	}
-	if !r.fw.handle.stopped || len(r.br.opened) != 0 {
+	if !r.fw.handle.stopped.Load() || len(r.br.opened) != 0 {
 		t.Fatal("a lost forward must be stopped and no browser opened")
 	}
 	if state, _ := r.s.Locks.Inspect(context.Background(), forwardKey(identity, fwdEntry())); state != lock.Free {

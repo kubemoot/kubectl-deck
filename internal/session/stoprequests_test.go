@@ -49,7 +49,7 @@ func TestARequestForARecordOfThisDeckStopsThatForwardAndSaysSo(t *testing.T) {
 	eventually(t, "the forward was not stopped", func() bool { return r.s.RunningForwards() == 0 })
 	eventually(t, "the record or request stayed", func() bool { return !r.s.Locks.Recorded(record.Stem) && len(r.s.Locks.Requests()) == 0 })
 	notes := r.s.TakeStopNotes()
-	if !r.fw.handle.stopped || len(notes) != 1 || notes[0].Stem != record.Stem || notes[0].Words() != "grafana stopped by another terminal" {
+	if !r.fw.handle.stopped.Load() || len(notes) != 1 || notes[0].Stem != record.Stem || notes[0].Words() != "grafana stopped by another terminal" {
 		t.Fatalf("%+v", notes)
 	}
 	if len(r.s.TakeStopNotes()) != 0 {
@@ -102,7 +102,7 @@ func TestAskingStopsOneOfTwoForwardsOfADeck(t *testing.T) {
 	}
 	asker := stopper.Stopper{Locks: r.s.Locks, Wait: 10 * time.Second, Poll: time.Millisecond}
 	got := asker.Ask(context.Background(), []lock.Record{record})
-	if got[0].Outcome != stopper.Stopped || r.s.RunningForwards() != 1 || second.stopped {
+	if got[0].Outcome != stopper.Stopped || r.s.RunningForwards() != 1 || second.stopped.Load() {
 		t.Fatalf("%+v %d", got, r.s.RunningForwards())
 	}
 }
