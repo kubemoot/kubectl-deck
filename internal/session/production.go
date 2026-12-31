@@ -2,10 +2,12 @@ package session
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/kubemoot/kubectl-deck/internal/cluster"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/loginproxy"
 	"github.com/kubemoot/kubectl-deck/internal/policy"
 )
 
@@ -15,13 +17,30 @@ const labelTimeout = 3 * time.Second
 // productionWords is what an open says when the context is production and the entry has a login.
 const productionWords = "production context: no login is copied or sent"
 
-// Production says whether the settings mark the context deck is in as production. A settings file that cannot be read
-// counts as production, so a broken file never turns the seatbelt off.
-func (s *Session) Production() bool {
+// Production says whether the settings mark the context deck is in as production.
+func (s *Session) Production() bool { return s.productionIn(s.Current().Context) }
+
+// productionIn says whether the settings mark the context as production. A settings file that cannot be read counts as
+// production, so a broken file never turns the seatbelt off.
+func (s *Session) productionIn(kubeContext string) bool {
 	store := s.Store
 	store.Warn, store.Shared = nil, nil // no shared file can set it, and the warning was given when the menu loaded
 	f, err := store.Load()
-	return err != nil || f.Production(s.Current().Context)
+	return err != nil || f.Production(kubeContext)
+}
+
+// seatbeltLogin is the header login of a running listener. It asks at every request whether the context of its forward is
+// production by now, and then adds nothing.
+type seatbeltLogin struct {
+	production func() bool
+	login      loginproxy.Login
+}
+
+// Apply adds the login, unless the context is production.
+func (l seatbeltLogin) Apply(h http.Header) {
+	if !l.production() {
+		l.login.Apply(h)
+	}
 }
 
 // withholdLogin says why the login of an entry that has one was not copied or sent.

@@ -3,15 +3,22 @@ package session
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/auth"
 	"github.com/kubemoot/kubectl-deck/internal/clipboard"
+	"github.com/kubemoot/kubectl-deck/internal/config"
 	"github.com/kubemoot/kubectl-deck/internal/credential"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
@@ -333,5 +340,72 @@ func TestAHeaderLoginReplacedByOneForAnotherPortIsClosed(t *testing.T) {
 	}
 	if listening(hostPort(t, address)) {
 		t.Fatal("the replaced listener is left open")
+	}
+}
+
+// throughListener redeems the one-time address and returns a get of the page behind the running listener.
+func throughListener(t *testing.T, address string) func() {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dial := func(ctx context.Context, _, addr string) (net.Conn, error) {
+		_, port, _ := net.SplitHostPort(addr)
+		return (&net.Dialer{}).DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", port))
+	}
+	client := &http.Client{Jar: jar, Transport: &http.Transport{DialContext: dial, DisableKeepAlives: true}}
+	get := func(u string) {
+		resp, err := client.Get(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+	get(address)
+	page, _, _ := strings.Cut(address, "/.deck/")
+	return func() { get(page + "/page") }
+}
+
+func TestARunningListenerStopsSendingTheLoginOnceTheContextIsProduction(t *testing.T) {
+	var last atomic.Value
+	app := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		last.Store(r.Header.Get("Authorization"))
+	}))
+	t.Cleanup(app.Close)
+	_, portText, _ := net.SplitHostPort(app.Listener.Addr().String())
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, br, _ := headerRig(t)
+	<-r.fw.handle.updates // headerRig queued port 3000; the forward is at the test application
+	r.up(port)
+	if _, err := r.s.Open(context.Background(), headerEntry()); err != nil {
+		t.Fatal(err)
+	}
+	get := throughListener(t, br.address(t))
+	get()
+	if last.Load() == "" {
+		t.Fatal("outside production the login is sent")
+	}
+	markProduction(t, r)
+	get()
+	if got := last.Load(); got != "" {
+		t.Fatalf("sent %q after the switch", got)
+	}
+}
+
+// markProduction writes settings that mark the rig's context as production.
+func markProduction(t *testing.T, r *rig) {
+	t.Helper()
+	f := config.File{}
+	f.SetProduction(r.s.Current().Context, true)
+	data, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.s.Store.Path, data, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
