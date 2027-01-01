@@ -134,25 +134,20 @@ func routeNote(w io.Writer, f routes.Found) {
 // a --path (they name a port of the Service and a path on it), a link check that is off and an entry that is no forward to a
 // Service leave the plan as it is. When routes exist and none answers, the line says where they are and why not.
 func (a *app) preferRoute(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, plan openPlan) openPlan {
-	if !a.takesRoutes(m, plan.e) {
+	var book *routes.Book
+	way := a.wayOf(m, plan.e, false, a.findRoutes(ctx, s, m, plan.e, &book))
+	if !way.taken {
+		if book != nil {
+			found, _ := book.Lookup(plan.e.Name)
+			routeNote(errOut, found)
+		}
 		return plan
 	}
-	book := a.bookOf(s)
-	if book == nil {
-		return plan
-	}
-	a.lookAtRoutes(ctx, m, book, []entry.Entry{plan.e})
-	link, best, ok := publicLink(plan.e, book)
-	if !ok {
-		found, _ := book.Lookup(plan.e.Name)
-		routeNote(errOut, found)
-		return plan
-	}
-	_, _ = fmt.Fprintf(errOut, "opening %s\n", viaWords(best, forwardOption))
-	return openPlan{e: link}
+	_, _ = fmt.Fprintf(errOut, "opening %s\n", viaWords(way.best, forwardOption))
+	return openPlan{e: way.link}
 }
 
-// takesRoutes says whether a public route may take the place of the entry's forward; doctor asks the same.
+// takesRoutes says whether a public route may take the place of the entry's forward.
 func (a *app) takesRoutes(m *session.Menu, e entry.Entry) bool {
 	_, ok := routeQuery(e)
 	return ok && !a.forwardAsked(e) && routesEnabled(m.File)
