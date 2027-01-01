@@ -10,6 +10,7 @@ import (
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/lock"
 )
 
@@ -24,10 +25,10 @@ func (e *deniedError) Error() string { return "cannot forward: " + e.reason }
 
 // Words of the access review, and of the note a person reads when the page is served through the proxy.
 const (
-	verbGet      = "get"
+	verbGet      = kubeerr.VerbGet
 	subProxy     = "proxy"
-	resServices  = "services"
-	resPods      = "pods"
+	resServices  = kubeerr.Services
+	resPods      = kubeerr.Pods
 	fallbackNote = "the port-forward was refused (your account may not create pods/portforward), so the page is served through the Kubernetes API service proxy, which your account may use (%s %s/proxy)"
 )
 
@@ -74,6 +75,12 @@ func (s *Session) proxyFallback(c Connection, e entry.Entry) forward.Fallback {
 	}
 }
 
+// ProxyAllowed is proxyAllowed on the current connection, for doctor: the same question open asks. resource is
+// "services" or "pods", the one asked about, also when refused.
+func (s *Session) ProxyAllowed(ctx context.Context, e entry.Entry) (resource string, allowed bool) {
+	return s.proxyAllowed(ctx, s.conn(), e)
+}
+
 // proxyAllowed asks the API server, with a SelfSubjectAccessReview, whether this account may get the proxy of the
 // entry's object: services/proxy of the Service, or pods/proxy of the pod a workload or a pod target goes through. It
 // returns the resource asked, in words. Anything that goes wrong asking is "not allowed": the port-forward's own
@@ -90,7 +97,7 @@ func (s *Session) proxyAllowed(ctx context.Context, c Connection, e entry.Entry)
 	}}
 	got, err := c.Pin.Client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, review, metav1.CreateOptions{})
 	if err != nil || !got.Status.Allowed {
-		return "", false
+		return resource, false
 	}
 	return resource, true
 }

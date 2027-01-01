@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -15,7 +16,10 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 )
 
-const doctorVerb = "doctor"
+const (
+	doctorVerb     = "doctor"
+	grafanaService = "svc/grafana"
+)
 
 // reviews makes the access reviews of the cluster answer allow for the resources named, and refuse the rest.
 func reviews(client *fake.Clientset, allowed ...string) *fake.Clientset {
@@ -44,7 +48,7 @@ func doctorReport(t *testing.T, h *harness, args ...string) (diagnose.Report, er
 }
 
 func TestDoctorSaysAHealthyServiceShouldLoad(t *testing.T) {
-	for _, target := range []string{"svc/grafana", "Grafana", "grafana"} {
+	for _, target := range []string{grafanaService, "Grafana", "grafana"} {
 		h := statusHarness(t, reviews(statusCluster(true), "pods"))
 		if err := h.run(t, doctorVerb, target, "-n", "mon"); err != nil {
 			t.Fatalf("%s: %v %q", target, err, h.out)
@@ -57,7 +61,7 @@ func TestDoctorSaysAHealthyServiceShouldLoad(t *testing.T) {
 
 func TestDoctorStopsAtThePodsThatAreNotReady(t *testing.T) {
 	h := statusHarness(t, reviews(statusCluster(false), "pods"))
-	r, err := doctorReport(t, h, "svc/grafana", "-n", "mon")
+	r, err := doctorReport(t, h, grafanaService, "-n", "mon")
 	if !errors.Is(err, errDoesNotLoad) || exitStatus(err) != 1 {
 		t.Fatalf("%v", err)
 	}
@@ -68,7 +72,7 @@ func TestDoctorStopsAtThePodsThatAreNotReady(t *testing.T) {
 
 func TestDoctorNamesTheRightTheAccountLacks(t *testing.T) {
 	h := statusHarness(t, reviews(statusCluster(true)))
-	r, err := doctorReport(t, h, "svc/grafana", "-n", "mon")
+	r, err := doctorReport(t, h, grafanaService, "-n", "mon")
 	if !errors.Is(err, errDoesNotLoad) || r.Cause == nil || r.Cause.Check != diagnose.CheckPermissions {
 		t.Fatalf("%v %+v", err, r)
 	}
@@ -76,17 +80,27 @@ func TestDoctorNamesTheRightTheAccountLacks(t *testing.T) {
 }
 
 func TestDoctorReportsARefusedReadAsTheCause(t *testing.T) {
-	h := statusHarness(t, forbid(statusCluster(true), listVerb, "pods"))
-	r, err := doctorReport(t, h, "svc/grafana", "-n", "mon")
+	h := statusHarness(t, forbid(statusCluster(true), "get", "services"))
+	r, err := doctorReport(t, h, grafanaService, "-n", "mon")
 	if !errors.Is(err, errDoesNotLoad) || r.Cause == nil || r.Cause.Check != diagnose.CheckPermissions {
 		t.Fatalf("%v %+v", err, r)
 	}
-	saysRefused(t, r.Cause.Summary, "list pods in namespace mon")
+	saysRefused(t, r.Cause.Summary, "get services in namespace mon")
+}
+
+// A Service is forwarded by its EndpointSlices, so pods that may not be read do not stop the open.
+func TestDoctorNotesPodsTheForwardDoesNotNeed(t *testing.T) {
+	h := statusHarness(t, reviews(forbid(statusCluster(true), listVerb, "pods"), "pods"))
+	r, err := doctorReport(t, h, grafanaService, "-n", "mon")
+	if err != nil || !r.Loads || len(r.Notes) == 0 {
+		t.Fatalf("%v %+v", err, r)
+	}
+	saysRefused(t, strings.Join(r.Notes, " "), "list pods in namespace mon")
 }
 
 func TestStatusSaysTheRightOnceWhenThePodsAreRefused(t *testing.T) {
 	h := statusHarness(t, forbid(statusCluster(true), listVerb, "pods"))
-	err := h.run(t, "status", "svc/grafana", "-n", "mon")
+	err := h.run(t, "status", grafanaService, "-n", "mon")
 	if err == nil || strings.HasPrefix(err.Error(), "reading ") || strings.Count(err.Error(), "may not") != 1 {
 		t.Fatalf("%v", err)
 	}
@@ -139,9 +153,49 @@ func TestDoctorFollowsAPublicRouteAndJudgesItsCertificate(t *testing.T) {
 	h := statusHarness(t, reviews(statusCluster(true), "pods"))
 	checkAll(t, h)
 	h.app.routeBook, h.app.publicInspect = routeBookOf, answered(t)
-	r, err := doctorReport(t, h, "svc/grafana", "-n", "mon")
+	r, err := doctorReport(t, h, grafanaService, "-n", "mon")
 	if !errors.Is(err, errDoesNotLoad) || r.Way != diagnose.WayRoute || r.Cause == nil || r.Cause.Check != diagnose.CheckCertificate {
 		t.Fatalf("the test server's certificate is not trusted: %v %+v", err, r)
+	}
+}
+
+func TestDoctorTakesTheWayOpenTakes(t *testing.T) {
+	viaForward, viaProxy := sample()[0], sample()[0]
+	viaForward.Via, viaProxy.Via = entry.ViaForward, entry.ViaProxy
+	for name, c := range map[string]struct {
+		entry      entry.Entry
+		production bool
+		way        string
+	}{
+		"an entry takes its route":          {sample()[0], false, diagnose.WayRoute},
+		"via forward still takes the route": {viaForward, false, diagnose.WayRoute},
+		"via proxy does not":                {viaProxy, false, diagnose.WayProxy},
+		"production refuses the proxy":      {viaProxy, true, diagnose.WayRoute},
+	} {
+		h := routeHarness(t, reviews(statusCluster(true), "pods", "services"), c.entry)
+		checkAll(t, h)
+		h.app.routeBook, h.app.publicInspect = routeBookOf, answered(t)
+		if c.production {
+			markProduction(t, h)
+		}
+		r, _ := doctorReport(t, h, c.entry.Name)
+		if r.Way != c.way {
+			t.Errorf("%s: %+v %+v", name, r, r.Cause)
+		}
+		if c.production && (r.Loads || r.Cause == nil || r.Cause.Check != diagnose.CheckRoute) {
+			t.Errorf("%s: open refuses it: %+v %+v", name, r, r.Cause)
+		}
+	}
+}
+
+func TestDoctorJudgesARouteEntryAsTheLinkOpenOpens(t *testing.T) {
+	for _, backend := range []string{"grafana", ""} {
+		h := routeHarness(t, statusCluster(true), routeEntry(backend))
+		h.app.publicInspect = answered(t)
+		r, _ := doctorReport(t, h, "Graphs")
+		if r.Way != diagnose.WayLink || r.Address != "https://graphs.example" {
+			t.Errorf("backend %q: %+v %+v", backend, r, r.Cause)
+		}
 	}
 }
 
@@ -150,5 +204,13 @@ func TestDiagnosisLines(t *testing.T) {
 	want := []string{"G does not load", "pods: none", "fix: start", "note: n"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("%q", got)
+	}
+}
+
+// markProduction marks the harness's context as production, with every link checked.
+func markProduction(t *testing.T, h *harness) {
+	t.Helper()
+	if err := os.WriteFile(h.cfg, []byte(`{"settings":{"checkLinks":"all"},"contexts":{"prod\u001b[2J":{"production":true}}}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

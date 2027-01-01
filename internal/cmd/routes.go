@@ -134,8 +134,7 @@ func routeNote(w io.Writer, f routes.Found) {
 // a --path (they name a port of the Service and a path on it), a link check that is off and an entry that is no forward to a
 // Service leave the plan as it is. When routes exist and none answers, the line says where they are and why not.
 func (a *app) preferRoute(ctx context.Context, errOut io.Writer, s *session.Session, m *session.Menu, plan openPlan) openPlan {
-	_, ok := routeQuery(plan.e)
-	if !ok || a.forwardAsked(plan.e) || !routesEnabled(m.File) {
+	if !a.takesRoutes(m, plan.e) {
 		return plan
 	}
 	book := a.bookOf(s)
@@ -151,6 +150,12 @@ func (a *app) preferRoute(ctx context.Context, errOut io.Writer, s *session.Sess
 	}
 	_, _ = fmt.Fprintf(errOut, "opening %s\n", viaWords(best, forwardOption))
 	return openPlan{e: link}
+}
+
+// takesRoutes says whether a public route may take the place of the entry's forward; doctor asks the same.
+func (a *app) takesRoutes(m *session.Menu, e entry.Entry) bool {
+	_, ok := routeQuery(e)
+	return ok && !a.forwardAsked(e) && routesEnabled(m.File)
 }
 
 // forwardAsked says whether what was asked needs deck's own forward, so no public route takes its place: --forward, a
