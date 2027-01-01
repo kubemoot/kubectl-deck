@@ -485,6 +485,7 @@ type forwardEnd struct {
 	portTaken bool
 	denied    bool
 	cause     string
+	err       error
 }
 
 func endOf(err error) forwardEnd {
@@ -495,6 +496,7 @@ func endOf(err error) forwardEnd {
 		portTaken: errors.Is(err, ErrPortInUse),
 		denied:    kubeerr.IsForbidden(err),
 		cause:     ": " + describe(err),
+		err:       err,
 	}
 }
 
@@ -514,7 +516,12 @@ func (r *run) report(fctx context.Context, gen int, end forwardEnd) bool {
 	}
 	r.denied = end.denied
 	r.dropped = r.dropped || (r.status.State == Up && !end.denied)
-	r.setLocked(Reconnecting, "the connection to pod "+r.current+" ended"+end.cause)
+	reason := "the connection to pod " + r.current + " ended" + end.cause
+	asked := kubeerr.Refusal{Verb: kubeerr.VerbCreate, Resource: kubeerr.PortForwards, Namespace: r.spec.Namespace}
+	if words, ok := kubeerr.Refused(end.err, asked, "forward to pod "+r.current); ok {
+		reason = words
+	}
+	r.setLocked(Reconnecting, reason)
 	return true
 }
 

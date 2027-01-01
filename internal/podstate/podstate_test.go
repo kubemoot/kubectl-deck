@@ -18,6 +18,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 )
 
 const (
@@ -195,7 +197,7 @@ func TestWithoutTheRightToListEventsThePaneSaysSoInOnePlainLine(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 	lines := st.Lines()
-	if lines[len(lines)-1] != "probe events need list events" {
+	if last := lines[len(lines)-1]; !strings.Contains(last, "may not list events in namespace") || !strings.Contains(last, kubeerr.PermissionsPage) {
 		t.Fatalf("%q", lines)
 	}
 }

@@ -78,6 +78,8 @@ type State struct {
 	Event     *Event
 	// EventsDenied is true when the account may not list events; EventsFailed when listing failed for another reason.
 	EventsDenied, EventsFailed bool
+	// EventsRefusal words the refusal of the events list, when there is one.
+	EventsRefusal string
 }
 
 // Read gathers the state of the pods behind the source. The pod set comes from forward, so the pods are the ones a forward

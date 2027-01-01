@@ -30,7 +30,8 @@ func (st *State) fillEvents(ctx context.Context, c kube.Client, namespace string
 			FieldSelector: "reason=" + reasonUnhealthy + ",involvedObject.kind=Pod,involvedObject.name=" + r.Name, Limit: maxEvents,
 		})
 		if err != nil {
-			st.EventsDenied = kubeerr.IsForbidden(err)
+			asked := kubeerr.Refusal{Verb: kubeerr.VerbList, Resource: kubeerr.Events, Namespace: namespace}
+			st.EventsRefusal, st.EventsDenied = kubeerr.Refused(err, asked, "show the probe failures")
 			st.EventsFailed = !st.EventsDenied
 			return
 		}

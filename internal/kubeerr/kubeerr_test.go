@@ -60,7 +60,7 @@ func TestAdviceExistsForEveryNamedCauseAndNotForOther(t *testing.T) {
 
 func TestAForbiddenCallGetsRBACAdviceNotRenewCredentials(t *testing.T) {
 	adv := Advice(Forbidden)
-	if !strings.Contains(adv, "get and list rights") || strings.Contains(adv, "renew") {
+	if !strings.Contains(adv, PermissionsPage) || strings.Contains(adv, "renew") {
 		t.Fatalf("%q", adv)
 	}
 }

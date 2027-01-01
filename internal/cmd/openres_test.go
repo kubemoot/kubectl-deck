@@ -549,7 +549,7 @@ func TestPlainNameFallbackReportsAForbiddenGetInWords(t *testing.T) {
 		return s, err
 	}
 	err := h.run(t, openVerb, svcFoo)
-	if err == nil || !strings.Contains(err.Error(), "cannot get services in namespace apps") || !strings.Contains(err.Error(), "Forbidden") {
+	if err == nil || !strings.Contains(err.Error(), "may not get services in namespace apps") || !strings.Contains(err.Error(), "Forbidden") {
 		t.Fatalf("%v", err)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 )
 
 const (
@@ -330,7 +331,7 @@ func TestBuildSaysNotFoundAndForbiddenInWords(t *testing.T) {
 			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: resource}, "gone", errors.New("no"))
 		})
 		_, _, err = build(context.Background(), denied, request(kind, "gone"))
-		if err == nil || !strings.Contains(err.Error(), "cannot get "+resource+" in namespace foo") || !strings.Contains(err.Error(), "Forbidden") {
+		if err == nil || !strings.Contains(err.Error(), "may not get "+resource+" in namespace foo") || !strings.Contains(err.Error(), "Forbidden") {
 			t.Errorf("%s: %v", kind, err)
 		}
 	}
@@ -342,7 +343,7 @@ func TestBuildNamesTheListVerbWhenListingPodsIsForbidden(t *testing.T) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "", errors.New("no"))
 	})
 	_, _, err := build(context.Background(), cs, request(Deployment, appName))
-	if err == nil || !strings.Contains(err.Error(), "cannot list pods in namespace foo") || !strings.Contains(err.Error(), "ask for get and list rights") {
+	if err == nil || !strings.Contains(err.Error(), "may not list pods in namespace foo") || !strings.Contains(err.Error(), kubeerr.PermissionsPage) {
 		t.Fatal(err)
 	}
 }
@@ -471,7 +472,7 @@ func TestEveryWorkloadKindNamesItsResourceInAForbiddenMessage(t *testing.T) {
 		cs.PrependReactor("get", resource, func(k8stesting.Action) (bool, runtime.Object, error) {
 			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: resource}, "w", errors.New("no"))
 		})
-		if _, err := Build(context.Background(), cs, request(kind, "w")); err == nil || !strings.Contains(err.Error(), "cannot get "+resource+" in namespace foo") {
+		if _, err := Build(context.Background(), cs, request(kind, "w")); err == nil || !strings.Contains(err.Error(), "may not get "+resource+" in namespace foo") {
 			t.Errorf("%s: %v", kind, err)
 		}
 	}

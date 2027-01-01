@@ -27,7 +27,7 @@ func TestAPortForwardTheClusterRefusesIsMarkedDeniedAndKeepsItsMessage(t *testin
 	}
 	t.Cleanup(h.Stop)
 	st := waitFor(t, h, "denied", func(s Status) bool { return s.Denied })
-	if st.State != Reconnecting || !strings.Contains(st.Reason, `cannot create resource "pods/portforward"`) {
+	if st.State != Reconnecting || !strings.Contains(st.Reason, "may not create pods/portforward in namespace mon") {
 		t.Fatalf("the reason stays the forward's own: %+v", st)
 	}
 }
@@ -57,7 +57,7 @@ func TestAServiceTheAccountMayNotReadIsLostAndDenied(t *testing.T) {
 	})
 	h := start(t, cs, newFakeBackend(), svcSpec())
 	st := waitFor(t, h, "lost", func(s Status) bool { return s.State == Lost })
-	if !st.Denied || !strings.Contains(st.Reason, "not allowed") {
+	if !st.Denied || !strings.Contains(st.Reason, "may not list endpointslices in namespace mon") {
 		t.Fatalf("%+v", st)
 	}
 }

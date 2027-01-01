@@ -18,6 +18,7 @@ import (
 	clienttesting "k8s.io/client-go/testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/weburl"
 )
 
@@ -474,7 +475,7 @@ func TestAForbiddenListGetsRBACAdviceAndEveryNamedCauseIsToldOnce(t *testing.T) 
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "x"}, "", errors.New("no"))
 	})
 	res := d.Discover(context.Background(), nil)
-	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "get and list rights") || strings.Contains(res.Notes[0], "renew") || !strings.Contains(res.Notes[0], "more calls") {
+	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], kubeerr.PermissionsPage) || strings.Contains(res.Notes[0], "renew") || !strings.Contains(res.Notes[0], "more calls") {
 		t.Fatalf("one note for every refused list, with RBAC advice: %q", res.Notes)
 	}
 	w = newWorld()

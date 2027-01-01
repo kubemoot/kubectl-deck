@@ -34,6 +34,10 @@ func (c *controller) Probes(ctx context.Context, i int, want menu.Row) (tui.PodR
 	}
 	st, err := podstate.Read(ctx, c.s.Current().Client, session.PodSource(e), time.Now())
 	if err != nil {
+		asked := kubeerr.Refusal{Verb: kubeerr.VerbList, Resource: kubeerr.Pods, Namespace: e.Namespace}
+		if words, ok := kubeerr.Refused(err, asked, "read why the pods are not ready"); ok {
+			return tui.PodReport{}, errors.New(words)
+		}
 		_, words := kubeerr.Explain(err)
 		return tui.PodReport{}, errors.New(words)
 	}

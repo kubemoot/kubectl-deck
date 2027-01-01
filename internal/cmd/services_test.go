@@ -79,7 +79,7 @@ func TestListAllServicesSaysARefusalPlainly(t *testing.T) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "services"}, "", errors.New("no"))
 	})
 	h.withServices(client)
-	if err := h.run(t, listVerb, allFlag); err == nil || !strings.Contains(err.Error(), "cannot list services in namespace team") {
+	if err := h.run(t, listVerb, allFlag); err == nil || !strings.Contains(err.Error(), "may not list services in namespace team") {
 		t.Fatalf("%v", err)
 	}
 }

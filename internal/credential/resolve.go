@@ -13,6 +13,7 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/execx"
 	"github.com/kubemoot/kubectl-deck/internal/kube"
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 )
 
 // MinTokenTTL is the shortest lifetime the API server grants a ServiceAccount token.
@@ -62,6 +63,10 @@ func (r Resolver) fromSecret(ctx context.Context, ns string, c entry.Credential)
 	}
 	sec, err := r.Client.CoreV1().Secrets(ns).Get(ctx, c.Name, metav1.GetOptions{})
 	if err != nil {
+		asked := kubeerr.Refusal{Verb: kubeerr.VerbGet, Resource: kubeerr.Secrets, Namespace: ns, Name: c.Name}
+		if words, ok := kubeerr.Refused(err, asked, "read the login in Secret "+ns+"/"+c.Name); ok {
+			return Secret{}, errors.New(words)
+		}
 		return Secret{}, fmt.Errorf("reading Secret %s/%s: %w", ns, c.Name, err)
 	}
 	v, ok := sec.Data[c.Key]
@@ -83,6 +88,10 @@ func (r Resolver) fromToken(ctx context.Context, ns string, c entry.Credential) 
 	req := &authv1.TokenRequest{Spec: authv1.TokenRequestSpec{ExpirationSeconds: &secs}}
 	got, err := r.Client.CoreV1().ServiceAccounts(ns).CreateToken(ctx, c.ServiceAccount, req, metav1.CreateOptions{})
 	if err != nil {
+		asked := kubeerr.Refusal{Verb: kubeerr.VerbCreate, Resource: kubeerr.Tokens, Namespace: ns, Name: c.ServiceAccount}
+		if words, ok := kubeerr.Refused(err, asked, "create a token for ServiceAccount "+ns+"/"+c.ServiceAccount); ok {
+			return Secret{}, errors.New(words)
+		}
 		return Secret{}, fmt.Errorf("creating a token for ServiceAccount %s/%s: %w", ns, c.ServiceAccount, err)
 	}
 	if got.Status.Token == "" {

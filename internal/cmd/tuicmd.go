@@ -890,6 +890,10 @@ func switchFailure(name, from string, err error) error {
 	if named && kind == kubeerr.Unreachable {
 		return errors.New(cannotReach(name, se) + "; still on " + sanitize.Line(from))
 	}
+	asked := kubeerr.Refusal{Verb: kubeerr.VerbList, Resource: kubeerr.Services}
+	if refusal, ok := kubeerr.Refused(err, asked, "switch to "+sanitize.Line(name)); ok {
+		return errors.New("Could not switch: " + refusal + ". Still on " + sanitize.Line(from) + ".")
+	}
 	text := "Could not switch to " + sanitize.Line(name) + ": " + sanitize.Line(words) + "."
 	if advice := kubeerr.Advice(kind); advice != "" {
 		text += " " + advice

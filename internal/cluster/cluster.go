@@ -223,9 +223,18 @@ func identify(ctx context.Context, client kube.Client, server string) (identity,
 	defer cancel()
 	ns, err := client.CoreV1().Namespaces().Get(ctx, systemNamespace, metav1.GetOptions{})
 	if err != nil || ns.UID == "" {
-		return server, "the kube-system namespace could not be read, so the cluster is identified by its API server address alone", err
+		return server, identityNote(err), err
 	}
 	return server + "#" + string(ns.UID), "", nil
+}
+
+// identityNote says why the cluster is identified by its address alone.
+func identityNote(err error) string {
+	asked := kubeerr.Refusal{Verb: kubeerr.VerbGet, Resource: kubeerr.Namespaces, Name: systemNamespace}
+	if words, ok := kubeerr.Refused(err, asked, "tell this cluster by its "+systemNamespace+" UID, and identifies it by its API server address alone"); ok {
+		return words
+	}
+	return "the " + systemNamespace + " namespace could not be read, so the cluster is identified by its API server address alone"
 }
 
 // Identified is the pin with the cluster's identity read, for a pin made while the server was down: the same identity a

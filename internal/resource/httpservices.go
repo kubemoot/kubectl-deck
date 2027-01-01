@@ -76,6 +76,10 @@ func httpPort(svc corev1.Service) (Port, bool) {
 func HTTPServices(ctx context.Context, client kube.Client, namespace, identity string) ([]entry.Entry, error) {
 	list, err := client.CoreV1().Services(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
+		asked := kubeerr.Refusal{Verb: kubeerr.VerbList, Resource: kubeerr.Services, Namespace: sanitize.Line(namespace)}
+		if words, ok := kubeerr.Refused(err, asked, "list the HTTP Services of the namespace"); ok {
+			return nil, errors.New(sanitize.Line(words))
+		}
 		kind, words := kubeerr.Explain(err)
 		msg := fmt.Sprintf("cannot list services in namespace %s: %s", sanitize.Line(namespace), sanitize.Line(words))
 		if advice := kubeerr.Advice(kind); advice != "" {

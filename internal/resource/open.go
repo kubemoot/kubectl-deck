@@ -237,6 +237,10 @@ func failure(err error, verb, resource string, req Request) error {
 	if apierrors.IsNotFound(err) {
 		return NotFoundError{Kind: req.Ref.Kind, Name: req.Ref.Name, Namespace: req.Namespace}
 	}
+	asked := kubeerr.Refusal{Verb: verb, Resource: resource, Namespace: sanitize.Line(req.Namespace)}
+	if words, ok := kubeerr.Refused(err, asked, "open "+describe(req)); ok {
+		return errors.New(sanitize.Line(words))
+	}
 	kind, words := kubeerr.Explain(err)
 	msg := fmt.Sprintf("cannot %s %s in namespace %s: %s", verb, resource, sanitize.Line(req.Namespace), sanitize.Line(words))
 	if advice := kubeerr.Advice(kind); advice != "" {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -290,10 +291,19 @@ func explainRead(err error, t *statusTarget) error {
 	if err == nil {
 		return nil
 	}
-	if kind, words := kubeerr.Explain(err); kind == kubeerr.Forbidden {
-		return fmt.Errorf("cannot read %s: %s. %s", t.words(), words, kubeerr.Advice(kind))
+	asked := kubeerr.Refusal{Verb: kubeerr.VerbGet, Resource: resourceOf(t.ref.Kind), Namespace: sanitize.Line(t.source.Namespace)}
+	if words, ok := kubeerr.Refused(err, asked, "say whether "+t.words()+" is ready"); ok {
+		return errors.New(sanitize.Line(words))
 	}
 	return fmt.Errorf("reading %s: %w", t.words(), err)
+}
+
+// resourceOf is the resource an object of the kind is read from.
+func resourceOf(kind entry.ResourceKind) string {
+	if kind == "" {
+		return kubeerr.Pods
+	}
+	return strings.ToLower(string(kind)) + "s"
 }
 
 // readStatus reads the state once, or with --wait until a pod is ready. seen is false when nothing could be read; the
