@@ -89,6 +89,7 @@ a stable array. A record whose deck ended is counted on standard error and never
 			printHeader(cmd.ErrOrStderr(), s, m)
 			menuRows := menu.Rows(entries, s.Status)
 			overlayElsewhere(menuRows, entries, s.HeldElsewhere(cmd.Context()))
+			overlayHeldPorts(menuRows, entries, s.Holder)
 			overlayMoved(menuRows, entries, s.MovedElsewhere(entries))
 			a.listRoutes(cmd.Context(), s, m, entries, menuRows, output)
 			rows := listRows(menuRows, pageNames(m, s.Current().Context), all)
