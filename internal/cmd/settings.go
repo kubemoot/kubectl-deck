@@ -27,10 +27,12 @@ import (
 // settingsHost is the one settings server of this process, started when it is first asked for and stopped when deck
 // exits.
 type settingsHost struct {
-	s   *session.Session
-	m   *session.Menu
-	mu  sync.Mutex
-	srv *settings.Server
+	// getenv reads the environment for the page.
+	getenv func(string) string
+	s      *session.Session
+	m      *session.Menu
+	mu     sync.Mutex
+	srv    *settings.Server
 	// menuMu guards m, which a switch of context replaces.
 	menuMu sync.Mutex
 	events chan tui.Event
@@ -49,7 +51,7 @@ type settingsHost struct {
 const eventBuffer = 16
 
 func newSettingsHost(s *session.Session, m *session.Menu) *settingsHost {
-	return &settingsHost{s: s, m: m, skin: skinPicker{getenv: os.Getenv, goos: runtime.GOOS, settingsPath: s.Store.Path}, events: make(chan tui.Event, eventBuffer), launchers: s.Locks}
+	return &settingsHost{getenv: os.Getenv, s: s, m: m, skin: skinPicker{getenv: os.Getenv, goos: runtime.GOOS, settingsPath: s.Store.Path}, events: make(chan tui.Event, eventBuffer), launchers: s.Locks}
 }
 
 // discovered is what the cluster and the catalog gave, so the page can offer an override of each.
@@ -90,7 +92,7 @@ func (h *settingsHost) server(ctx context.Context) (*settings.Server, error) {
 	}
 	srv := settings.New(settings.Options{Store: h.s.Store, DiscoveredFn: h.discoveredNow, Contexts: h.s.Current().Contexts, Pinned: h.s.Current().Context,
 		Current: func() string { return h.s.Current().Context }, Refused: h.refused,
-		SkinInUse: h.skinInUse, Skins: h.skinList})
+		SkinInUse: h.skinInUse, Skins: h.skinList, Getenv: h.getenv})
 	if err := srv.Start(ctx); err != nil {
 		return nil, err
 	}
@@ -382,6 +384,7 @@ environment variable, added in the browser is saved only after you answer y to a
 			}
 			host := newSettingsHost(s, m)
 			host.links = a.linksOn()
+			host.getenv = a.getenv
 			host.note = cmd.ErrOrStderr()
 			defer host.close()
 			host.skin = a.skinPicker(s.Store.Path)

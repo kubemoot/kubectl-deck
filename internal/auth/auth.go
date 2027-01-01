@@ -46,12 +46,35 @@ type Clipboard struct {
 	// Copied is told the fingerprint of each credential put on the clipboard, so deck can clear it when the person
 	// switches to another cluster. Nil when nobody needs to know.
 	Copied func(board clipboard.Backend, sha256 string)
+	// Off says whether the person turned the copying of logins off. Nil means it is on. It is asked at every login, so a
+	// change on the settings page counts at once.
+	Off func() bool
+}
+
+// NotCopied is how a login that deck does not copy because of the clipboard opt-out is told.
+const NotCopied = "not copied (clipboard off)"
+
+func (c Clipboard) off() bool { return c.Off != nil && c.Off() }
+
+// notCopied is the result of a login deck does not copy: where it is read from, so the person can fetch it.
+func notCopied(e entry.Entry) Result {
+	hint := NotCopied
+	if from := e.Credential.From(); from != "" {
+		hint += "; " + from
+		if e.User != "" {
+			hint += " for " + e.User
+		}
+	}
+	return Result{Hint: hint}
 }
 
 var _ Authenticator = Clipboard{}
 
 // Prepare reads the credential with the person's own access and copies it.
 func (c Clipboard) Prepare(ctx context.Context, e entry.Entry) (Result, error) {
+	if c.off() {
+		return notCopied(e), nil
+	}
 	secret, err := c.Resolver.Resolve(ctx, *e.Credential, e.Namespace)
 	if err != nil {
 		return Result{}, err
@@ -61,6 +84,9 @@ func (c Clipboard) Prepare(ctx context.Context, e entry.Entry) (Result, error) {
 
 // put copies a credential already read.
 func (c Clipboard) put(ctx context.Context, e entry.Entry, secret credential.Secret) (Result, error) {
+	if c.off() { // every copy of a login goes through here
+		return notCopied(e), nil
+	}
 	board, err := c.Backend()
 	if err != nil {
 		return Result{}, err

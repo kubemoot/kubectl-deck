@@ -311,12 +311,18 @@ func (s *Server) settingsChange(form url.Values) (op, error) {
 		if err := applyCheckLinks(form, f); err != nil {
 			return err
 		}
-		if form.Has("catalog") {
-			on := checked(form, "catalog")
-			f.Settings.Catalog = &on
-		}
+		applyCheck(form, "catalog", &f.Settings.Catalog)
+		applyCheck(form, "clipboard", &f.Settings.Clipboard)
 		return nil
 	}, nil
+}
+
+// applyCheck sets a setting from its checkbox, when the form posted it.
+func applyCheck(form url.Values, name string, to **bool) {
+	if form.Has(name) {
+		on := checked(form, name)
+		*to = &on
+	}
 }
 
 // applyLook sets the banner, its color and the mouse from the fields the form posted.

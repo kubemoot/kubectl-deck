@@ -79,6 +79,8 @@ type Options struct {
 	Refused func(why string)
 	// SkinInUse names the skin a "skin" setting gives now, one line each; nil says nothing.
 	SkinInUse func(setting string) []string
+	// Getenv reads the environment, to say when KUBECTL_DECK_NO_CLIPBOARD decides over the file; nil says nothing.
+	Getenv func(string) string
 	// Skins, when set, lists the skins a name chooses, for the choice and its swatches.
 	Skins func() []SkinChoice
 	// Clock is the time source for the idle shutdown; nil is the system clock.

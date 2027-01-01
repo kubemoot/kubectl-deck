@@ -60,3 +60,15 @@ func TestAnEntryWithNoLoginModeKeepsItsLoginLine(t *testing.T) {
 		t.Errorf("%q, %q", login, sentBy)
 	}
 }
+
+func TestTheClipboardOptOutSaysOnTheLoginLineThatNoLoginIsCopied(t *testing.T) {
+	m, _ := headerView(t, Header{Context: "p", ClipboardOff: true}, 140, 40)
+	copied := menu.Row{Login: fromSecret, LoginMode: menu.LoginClipboard}
+	if login, sentBy := m.loginFields(copied); login != fromSecret+"; "+loginNotCopied || sentBy != "" {
+		t.Errorf("%q, %q", login, sentBy)
+	}
+	header := menu.Row{Login: fromSecret, LoginMode: menu.LoginHeader}
+	if login, sentBy := m.loginFields(header); login != fromSecret || sentBy != loginModeWords(menu.LoginHeader) {
+		t.Errorf("a header login keeps working: %q, %q", login, sentBy)
+	}
+}

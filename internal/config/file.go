@@ -33,6 +33,8 @@ type Settings struct {
 	Catalog *bool `json:"catalog,omitempty"`
 	// CheckLinks says which links the menu probes: "own" (the default), "all" or "off".
 	CheckLinks string `json:"checkLinks,omitempty"`
+	// Clipboard says whether a login may be copied to the clipboard; unset means yes.
+	Clipboard *bool `json:"clipboard,omitempty"`
 }
 
 // Values of the checkLinks setting.
@@ -54,6 +56,36 @@ func (f *File) CheckLinks() string {
 	return CheckLinksOwn
 }
 
+// EnvNoClipboard is the environment variable that turns the copying of logins off.
+const EnvNoClipboard = "KUBECTL_DECK_NO_CLIPBOARD"
+
+// textFalse is the word for false in a variable or a file.
+const textFalse = "false"
+
+// NoClipboardSet reads EnvNoClipboard. set is whether it decides: then off says which way. "0" and "false" allow the copy,
+// any other value turns it off.
+func NoClipboardSet(getenv func(string) string) (off, set bool) {
+	if getenv == nil {
+		return false, false
+	}
+	switch getenv(EnvNoClipboard) {
+	case "":
+		return false, false
+	case "0", textFalse:
+		return false, true
+	}
+	return true, true
+}
+
+// ClipboardOff says whether deck must copy no login: EnvNoClipboard decides when it is set, else settings.clipboard. It is
+// an opt-out, not a lock.
+func (f *File) ClipboardOff(getenv func(string) string) bool {
+	if off, set := NoClipboardSet(getenv); set {
+		return off
+	}
+	return f != nil && f.Settings.Clipboard != nil && !*f.Settings.Clipboard
+}
+
 // Banner values: "default" is the built-in art, "off" hides the banner, anything else is the path of an art file.
 const (
 	BannerDefault = "default"
@@ -70,7 +102,7 @@ const wrapName = "%w: %s"
 // UnmarshalJSON reads a string, or a boolean.
 func (b *Banner) UnmarshalJSON(data []byte) error {
 	switch string(data) {
-	case "false":
+	case textFalse:
 		*b = BannerOff
 	case "true":
 		*b = BannerDefault
@@ -101,7 +133,7 @@ func (m *Mouse) UnmarshalJSON(data []byte) error {
 	switch string(data) {
 	case "true":
 		*m = Mouse{}
-	case "false":
+	case textFalse:
 		*m = Mouse{Off: true}
 	case `"hover"`:
 		*m = Mouse{Hover: true}
@@ -115,7 +147,7 @@ func (m *Mouse) UnmarshalJSON(data []byte) error {
 func (m Mouse) MarshalJSON() ([]byte, error) {
 	switch {
 	case m.Off:
-		return []byte("false"), nil
+		return []byte(textFalse), nil
 	case m.Hover:
 		return []byte(`"hover"`), nil
 	}

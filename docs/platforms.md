@@ -36,6 +36,10 @@ still see the credential until it is cleared, and a clipboard manager that ignor
   the selection, and `xclip` and `xsel` offer the text under one type. The `-sensitive` option of `xclip` limits how often
   the text can be pasted and marks nothing.
 
+If you would rather have no password on the clipboard, for example on X11 or a shared machine,
+[turn the copying of logins off](usage.md#turning-the-clipboard-off) with `KUBECTL_DECK_NO_CLIPBOARD=1` or
+`settings.clipboard: false`. It is an opt-out, not a lock.
+
 See [security](security.md#remaining-risks).
 
 When no backend is found, deck says so and opens the browser without copying anything.

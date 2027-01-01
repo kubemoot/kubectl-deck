@@ -44,6 +44,12 @@ deck is exactly as powerful as your kubeconfig, and no more: RBAC and the API se
 production cluster deck opens the cluster's own routes first, and production mode, set per context, guards people
 with admin access against slips: it opens routes only and copies no credentials. It restricts nobody; RBAC does. See [production](production.md).
 
+## Can I stop deck from copying passwords to the clipboard?
+
+Yes. Set `KUBECTL_DECK_NO_CLIPBOARD=1`, or `"settings": {"clipboard": false}` in the settings file. deck then copies no
+login and says where each one is read from. It is an opt-out for yourself, not a lock. See
+[turning the clipboard off](usage.md#turning-the-clipboard-off).
+
 ## How do port-forwards stay up when a pod restarts?
 
 deck watches the pods behind each forward and moves the forward to a ready pod when one is replaced. It also reconnects

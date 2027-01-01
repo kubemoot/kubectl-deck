@@ -32,7 +32,8 @@ qualified names are listed. Give -n <namespace>, or the qualified name, to choos
 
 --no-browser means do not open a browser: deck prints the address instead. The login is still copied to the clipboard and
 cleared after the clear time (45 seconds by default). An override with "credential": {"source": "none"} in the settings
-file makes an entry copy nothing.
+file makes an entry copy nothing, and KUBECTL_DECK_NO_CLIPBOARD=1 or "settings": {"clipboard": false} makes deck copy no
+login at all.
 
 A kind/name argument opens any Service, Deployment, ReplicaSet, StatefulSet, DaemonSet or Pod, listed or not, the way
 kubectl port-forward names one: svc/name, deploy/name, rs/name, sts/name, ds/name or pod/name (also service, deployment,

@@ -106,6 +106,32 @@ type Credential struct {
 	Variable       string   `json:"variable,omitempty"`
 }
 
+// From says where the credential is read, in words for a person: a place, never the value. It is "" for no credential.
+func (c *Credential) From() string {
+	if c == nil {
+		return ""
+	}
+	switch c.Source {
+	case CredSecret:
+		return "password from " + joinPlace(c.Namespace, c.Name)
+	case CredToken:
+		return "token from the service account " + joinPlace(c.Namespace, c.ServiceAccount)
+	case CredCommand:
+		return "password from a command you configured"
+	case CredEnv:
+		return "password from the environment variable " + c.Variable
+	default:
+		return ""
+	}
+}
+
+func joinPlace(ns, name string) string {
+	if ns == "" {
+		return name
+	}
+	return ns + "/" + name
+}
+
 // Entry is one row of the menu.
 type Entry struct {
 	Name        string  `json:"name"`
