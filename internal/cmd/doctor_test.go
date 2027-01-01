@@ -98,6 +98,25 @@ func TestDoctorNotesPodsTheForwardDoesNotNeed(t *testing.T) {
 	saysRefused(t, strings.Join(r.Notes, " "), "list pods in namespace mon")
 }
 
+func TestDoctorStopsWhenTheForwardMayNotListEndpointSlices(t *testing.T) {
+	h := statusHarness(t, reviews(forbid(statusCluster(true), listVerb, "endpointslices"), "pods"))
+	r, err := doctorReport(t, h, grafanaService, "-n", "mon")
+	if !errors.Is(err, errDoesNotLoad) || r.Cause == nil || r.Cause.Check != diagnose.CheckPermissions {
+		t.Fatalf("%v %+v", err, r)
+	}
+	saysRefused(t, r.Cause.Summary, "list endpointslices in namespace mon")
+}
+
+func TestARouteEntryOpensWhateverMayBeReadOfItsBackend(t *testing.T) {
+	h := routeHarness(t, forbid(statusCluster(true), "get", "services"), routeEntry("grafana"))
+	h.app.publicInspect = answered(t)
+	r, _ := doctorReport(t, h, "Graphs")
+	if r.Cause != nil && r.Cause.Check == diagnose.CheckPermissions {
+		t.Fatalf("%+v %+v", r, r.Cause)
+	}
+	saysRefused(t, strings.Join(r.Notes, " "), "get services in namespace mon")
+}
+
 func TestStatusSaysTheRightOnceWhenThePodsAreRefused(t *testing.T) {
 	h := statusHarness(t, forbid(statusCluster(true), listVerb, "pods"))
 	err := h.run(t, "status", grafanaService, "-n", "mon")

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -20,6 +21,9 @@ import (
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 )
+
+// anyPort lets a pod be chosen for an object that names no port: the access review asks about the pod alone.
+const anyPort entry.PortRef = "1"
 
 // errDoesNotLoad ends a doctor that found why a page does not load; the output already said it.
 var errDoesNotLoad = errors.New("the page does not load")
@@ -172,6 +176,10 @@ func (a *app) routeEntryFacts(ctx context.Context, s *session.Session, m *sessio
 		}
 	}
 	facts.Routes, facts.Taken = own, nil
+	if facts.Refused != "" {
+		// open opens the link whatever the account may read of its backend
+		facts.Notes, facts.Refused = append(facts.Notes, facts.Refused), ""
+	}
 	return facts, err
 }
 
@@ -195,7 +203,7 @@ func (a *app) targetFacts(ctx context.Context, s *session.Session, m *session.Me
 		return facts, err
 	case !done:
 		facts.Pods = &st
-	case facts.Refused != "" && t.ref.Kind == entry.ResService:
+	case t.ref.Kind == entry.ResService && refusedPodList(facts):
 		// a Service is forwarded by its EndpointSlices, so a refusal to read its pods does not stop the open
 		facts.PodsUnread, facts.Refused = facts.Refused, ""
 	default:
@@ -207,6 +215,12 @@ func (a *app) targetFacts(ctx context.Context, s *session.Session, m *session.Me
 		accessFacts(ctx, s, e, &facts)
 	}
 	return facts, nil
+}
+
+// refusedPodList says the read was stopped by the list of pods, which a Service's forward does without.
+func refusedPodList(facts diagnose.Facts) bool {
+	right := kubeerr.Refusal{Verb: kubeerr.VerbList, Resource: kubeerr.Pods, Namespace: facts.Namespace}.Right()
+	return strings.Contains(facts.Refused, "may not "+right+" ")
 }
 
 // asEntry is the entry of the target, else the forward open would make of it.
@@ -294,7 +308,14 @@ func accessFacts(ctx context.Context, s *session.Session, e entry.Entry, facts *
 	if err == nil && !got.Status.Allowed {
 		facts.ForwardRefused = kubeerr.Refusal{Verb: kubeerr.VerbCreate, Resource: kubeerr.PortForwards, Namespace: ns}.Words("forward to the pods")
 	}
-	if resource, allowed := s.ProxyAllowed(ctx, e); !allowed && resource != "" {
+	if e.RemotePort == "" {
+		e.RemotePort = anyPort
+	}
+	if resource, allowed := s.ProxyAllowed(ctx, e); !allowed {
+		// no pod to ask about counts as not allowed, as open counts it
+		if resource == "" {
+			resource = kubeerr.Pods
+		}
 		facts.ProxyRefused = kubeerr.Refusal{Verb: kubeerr.VerbGet, Resource: resource + "/proxy", Namespace: ns}.Words("serve the page through the service proxy")
 	}
 }
