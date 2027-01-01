@@ -42,7 +42,11 @@ case "${args}" in
   "version -o json") echo '{"serverVersion":{"gitVersion":"v9.9.9"}}' ;;
   "deck version") echo "kubectl-deck 7.8.9" ;;
   "deck list -o json" | "deck --kubeconfig "*" list -o json")
-    if [[ "${mode}" == no-catalog ]]; then echo '[]'; else echo "${list}"; fi ;;
+    case "${mode}" in
+      no-catalog) echo '[]' ;;
+      no-hello) echo '[{"name":"Grafana","source":"catalog"}]' ;;
+      *) echo "${list}" ;;
+    esac ;;
   "deck open grafana --no-browser")
     echo "Open http://grafana.localhost:1/ (ctrl+click)."
     if [[ "${mode}" != no-copy ]]; then echo secret | wl-copy; fi
@@ -50,6 +54,7 @@ case "${args}" in
     while [[ -d "${state}" && ! -f "${state}/stopped" ]]; do sleep 0.05; done ;;
   "deck --kubeconfig "*" open grafana --forward --no-browser")
     if [[ "${mode}" == viewer-copies ]]; then echo secret | wl-copy; fi
+    if [[ "${mode}" == viewer-forwards ]]; then exit 0; fi
     echo "kubectl-deck: cannot forward: your account may not create pods/portforward in namespace monitoring (Forbidden)" >&2
     exit 1 ;;
   "deck stop --all --yes")
@@ -60,7 +65,8 @@ case "${args}" in
   *"get pod -l"*) if [[ -f "${state}/deleted" ]]; then echo g-2; else echo g-1; fi ;;
   *"delete pod"*) if [[ "${mode}" != same-pod ]]; then : >"${state}/deleted"; fi ;;
   "create token"*) echo fixture-token ;;
-  apply* | create* | *"rollout status"*) ;;
+  apply*) grep -q 'kind: ClusterRole' "${args##* }" || { echo "no Role to apply" >&2; exit 1; } ;;
+  create* | *"rollout status"*) ;;
   *) echo "unexpected: ${args}" >&2; exit 2 ;;
 esac
 FAKE
@@ -97,7 +103,7 @@ check "the report names the version" 1 "$(grep -c 'deck: kubectl-deck 7.8.9' "${
 check "the report holds no secret" 0 "$(grep -c -e "${password}" -e fixture-token "${report}" || true)"
 check "the login went to curl on standard input" "user = \"admin:${password}\"" "$(cat "${state}/curl-login")"
 
-for case in "no-catalog 1" "no-copy 3" "same-pod 4" "stop-fails 5" "viewer-copies 6"; do
+for case in "no-catalog 1" "no-copy 3" "same-pod 4" "stop-fails 5" "viewer-copies 6" "no-hello 2" "viewer-forwards 6"; do
   read -r mode number <<<"${case}"
   run_mode "${mode}"
   check "${mode} exits 1" 1 "${rc}"
