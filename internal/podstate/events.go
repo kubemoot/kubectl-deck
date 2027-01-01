@@ -35,7 +35,12 @@ func (st *State) fillEvents(ctx context.Context, c kube.Client, namespace string
 			st.EventsFailed = !st.EventsDenied
 			return
 		}
-		if ev := newest(list.Items, map[string]bool{r.Name: true}); ev != nil && (best == nil || eventTime(ev).After(eventTime(best))) {
+		ev := newest(list.Items, map[string]bool{r.Name: true})
+		switch {
+		case ev == nil:
+		case eventTime(ev).Before(readySince(r.Pod)):
+			st.FailedBeforeReady = true
+		case best == nil || eventTime(ev).After(eventTime(best)):
 			best = ev
 		}
 	}
@@ -54,6 +59,20 @@ func newest(events []corev1.Event, pods map[string]bool) *corev1.Event {
 		}
 	}
 	return best
+}
+
+// readySince is when the pod last became ready, or zero when it is not ready or the status does not say. A probe failure
+// older than that is left from before the pod was ready, as during startup.
+func readySince(p *corev1.Pod) time.Time {
+	if p == nil {
+		return time.Time{}
+	}
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
+			return c.LastTransitionTime.Time
+		}
+	}
+	return time.Time{}
 }
 
 // eventTime is when the event last happened: its series, its last timestamp, its own time, or its creation.
