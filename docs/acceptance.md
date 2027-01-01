@@ -2,6 +2,7 @@
 title: "Release acceptance"
 linkTitle: "Release acceptance"
 weight: 101
+aliases: ["/acceptance.html"]
 description: "What is checked on every published release, where the report is and how to run the checks yourself."
 ---
 
