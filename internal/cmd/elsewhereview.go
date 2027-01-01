@@ -3,6 +3,7 @@ package cmd
 import (
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/forward"
+	"github.com/kubemoot/kubectl-deck/internal/lock"
 	"github.com/kubemoot/kubectl-deck/internal/menu"
 	"github.com/kubemoot/kubectl-deck/internal/session"
 )
@@ -17,6 +18,18 @@ func overlayElsewhere(rows []menu.Row, entries []entry.Entry, held func(entry.En
 			rows[i].Status = menu.StatusElsewhere
 		} else {
 			rows[i].Status = state
+		}
+	}
+}
+
+// overlayHeldPorts puts the local port on the rows of forwards another terminal holds.
+func overlayHeldPorts(rows []menu.Row, entries []entry.Entry, holder func(entry.Entry) (lock.Info, bool)) {
+	for i, e := range entries {
+		if i >= len(rows) || rows[i].Status == "" || rows[i].LocalPort != 0 {
+			continue
+		}
+		if info, ok := holder(e); ok {
+			rows[i].LocalPort = info.LocalPort
 		}
 	}
 }
