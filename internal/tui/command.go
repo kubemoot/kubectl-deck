@@ -29,7 +29,7 @@ const (
 )
 
 // PromptCommands are the subcommands the prompt runs.
-var PromptCommands = []string{"open", "routes", "status", "annotate", "stop"}
+var PromptCommands = []string{"open", "routes", "status", "annotate", "stop", "doctor"}
 
 // Words the panels share.
 const (
@@ -143,11 +143,25 @@ func (m Model) openPrompt() (tea.Model, tea.Cmd) {
 
 // openLine is the line that opens the entry, ready for flags; a name that starts with a dash goes after --, so it is
 // not read as one.
-func openLine(name string) string {
+func openLine(name string) string { return commandLine("open", name) + " " }
+
+// commandLine is the line that runs the command on the entry.
+func commandLine(command, name string) string {
 	if strings.HasPrefix(name, "-") {
-		return "open -- " + quoteArg(name) + " "
+		return command + " -- " + quoteArg(name)
 	}
-	return "open " + quoteArg(name) + " "
+	return command + " " + quoteArg(name)
+}
+
+// doctorSelected says why the page of the selected entry does not load.
+func (m Model) doctorSelected() (tea.Model, tea.Cmd) {
+	r, ok := m.ctl.(CommandRunner)
+	i := m.current()
+	if !ok || i < 0 {
+		m.message = noPromptText
+		return m, nil
+	}
+	return m.runLine(r, commandLine("doctor", m.rows[i].Name))
 }
 
 // quoteArg writes a name as one argument of the prompt.

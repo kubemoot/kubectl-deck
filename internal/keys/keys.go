@@ -37,6 +37,8 @@ const (
 	Annotate   = "@"
 	// AllServices is a symbol, so no entry's hotkey can hold it.
 	AllServices = "."
+	// Doctor is a symbol too, so a hotkey a settings file already has keeps working.
+	Doctor = "="
 )
 
 // Labels the key lines look up.
@@ -85,6 +87,7 @@ var Table = []Group{
 		{Details, "Details", "the selected entry's details in a panel: readiness, pods, probes, restarts, endpoints and routes; it scrolls, and space, esc or q closes it", Details, false, ""},
 		{Forwards, "Forwards", "list every forward that is up in any terminal, in a panel over the menu; s stops only that forward (for one another terminal holds it asks first), esc closes it", Forwards, false, Forwards},
 		{Command, "Command", "press : in the menu to type a deck command without leaving it: what you would type after kubectl deck, such as status grafana or routes headlamp; it starts filled with open and the selected entry, enter runs it and its output shows in a panel; up and down recall earlier commands, ctrl+u clears the line, ctrl+w deletes a word, esc closes it", Command, false, Command},
+		{Doctor, "Doctor", "say why the selected entry's page does not load, and how to fix it, as kubectl deck doctor prints it", Doctor, false, Doctor},
 		{Annotate, "Annotate", "show the annotations of the selected entry's Service, as kubectl deck annotate prints them", Annotate, false, Annotate},
 		{Refresh, "Check", "check the links again", Refresh, false, Refresh},
 		{AllServices, "All services", "show the Services of the namespace whose ports look like HTTP, in place of the menu, and go back; Enter opens one as open svc/<name> does; nothing is saved", AllServices, false, AllServices},

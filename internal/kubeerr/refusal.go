@@ -121,7 +121,7 @@ func (r Refusal) RoleLink() string {
 // starts with a lower-case letter and ends without a full stop, so it reads after a colon. couldNot continues "so deck
 // cannot", as "read the pods of Service grafana".
 func (r Refusal) Words(couldNot string) string {
-	return sanitize.Line("your account may not " + r.Right() + " (Forbidden), so deck cannot " + couldNot + ". The Role for that right: " + r.RoleLink())
+	return sanitize.Line("your account may not " + r.Right() + " " + forbiddenWord + ", so deck cannot " + couldNot + ". The Role for that right: " + r.RoleLink())
 }
 
 // Refused is Words for the refusal of the error; ok is false when the error is not one.
@@ -131,4 +131,12 @@ func Refused(err error, fallback Refusal, couldNot string) (string, bool) {
 		return "", false
 	}
 	return r.Words(couldNot), true
+}
+
+// forbiddenWord marks a refusal in the words of Refusal.Words.
+const forbiddenWord = "(Forbidden)"
+
+// SaysForbidden says the error is a refusal, as the API server gives it or as deck words it.
+func SaysForbidden(err error) bool {
+	return err != nil && (IsForbidden(err) || strings.Contains(err.Error(), forbiddenWord))
 }

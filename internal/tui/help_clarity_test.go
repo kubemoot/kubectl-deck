@@ -65,7 +65,7 @@ func TestTheCommandPromptSaysWhatToType(t *testing.T) {
 			m, _ = press(m, keyClearLine)
 		}
 		out := viewText(m)
-		if got := flat(strings.ReplaceAll(out, "│", " ")); !strings.Contains(got, promptWhat+"open, routes, status, annotate, stop") {
+		if got := flat(strings.ReplaceAll(out, "│", " ")); !strings.Contains(got, promptWhat+"open, routes, status, annotate, stop, doctor") {
 			t.Errorf("%s:\n%s", text, out)
 		}
 		if n := len(strings.Split(strings.TrimRight(out, "\n"), "\n")); n > 24 {

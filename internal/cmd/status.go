@@ -75,6 +75,30 @@ Exit status: 0 when a pod is ready, 1 when none is, 2 for a usage error, 3 when 
 	return cmd
 }
 
+// takesOneName makes the command take one entry or object name, completed from the entries, and makes a wrong argument or
+// flag a usage error.
+func (a *app) takesOneName(cmd *cobra.Command) {
+	cmd.Args = usageArgs(cobra.ExactArgs(1))
+	cmd.ValidArgsFunction = func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return a.completeNames(cmd), cobra.ShellCompDirectiveNoFileComp
+	}
+	cmd.SetFlagErrorFunc(usageFlagError)
+}
+
+// printsAboutOneName makes a command that prints about one name: it adds --output, whose formats are the first one or
+// json, and runs run with the name and the format.
+func (a *app) printsAboutOneName(cmd *cobra.Command, first string, run func(*cobra.Command, string, string) error) {
+	var output string
+	cmd.Flags().StringVarP(&output, "output", "o", first, fmt.Sprintf("output format: %s or %s", first, outputJSON))
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if output != first && output != outputJSON {
+			return usageError{fmt.Sprintf("--output must be %s or %s", first, outputJSON)}
+		}
+		return run(cmd, args[0], output)
+	}
+	a.takesOneName(cmd)
+}
+
 // usageArgs makes a wrong number of arguments a usage error.
 func usageArgs(check cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {

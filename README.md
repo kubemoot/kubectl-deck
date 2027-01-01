@@ -148,6 +148,7 @@ The menu starts as one list. Tabs are optional: add your own in the settings to 
 | `kubectl deck` | open the menu |
 | `kubectl deck list` | list what deck found (`-o wide` for routes and states) |
 | `kubectl deck open grafana` | open an entry, or any Service as `svc/<name> -n <namespace>` |
+| `kubectl deck doctor grafana` | say why a page does not load, with a fix |
 | `kubectl deck up grafana --context <name> -- ./test.sh` | run a command with its forwards, then stop them |
 | `kubectl deck stop --all` | stop the forwards |
 | `kubectl deck settings` | edit your settings in the browser |

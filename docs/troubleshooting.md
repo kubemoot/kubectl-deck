@@ -31,6 +31,10 @@ Your kubeconfig has no current context. Pass `--context`, or run `kubectl config
 
 ## The page does not load
 
+Run `kubectl deck doctor <entry>` first, or press `=` on the entry in the menu. It checks the pods, the route, the
+certificate, the login and your rights in order and says the first cause it finds, with a fix (see
+[doctor](commands.md#kubectl-deck-doctor-entry--kindname)). What follows helps when it finds nothing.
+
 - Check the forward state in the menu. `reconnecting` means no ready pod is behind the Service yet; deck waits and
   reforwards on the same port when one appears.
 - `no pod matches its selector` means nothing is there to wait for: scale the workload up, or check the Service's selector.

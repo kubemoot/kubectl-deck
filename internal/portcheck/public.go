@@ -23,8 +23,10 @@ import (
 const PublicTimeout = 4 * time.Second
 
 const (
-	notPublic   = "not an address deck looks at"
-	connectFail = "could not connect: "
+	notPublic = "not an address deck looks at"
+	// NotPublicLine is the Line of an address deck sends no request to.
+	NotPublicLine = notPublic
+	connectFail   = "could not connect: "
 )
 
 // Cert is what the TLS handshake of a public address showed about its certificate. It holds no key and no secret.

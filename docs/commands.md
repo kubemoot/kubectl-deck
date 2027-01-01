@@ -534,6 +534,37 @@ may be missed. A name that is neither an entry nor `svc/<name>` is an error, as 
 entry that comes from an HTTPRoute or an Ingress lists the routes of the first Service that object sends traffic to in
 its own namespace; when it names none, `routes` says so. See [exit codes](#exit-codes).
 
+## `kubectl deck doctor <entry | kind/name>`
+
+Says why the web page of an entry, a Service or a workload does not load. It only reads the cluster.
+
+```bash
+kubectl deck doctor grafana
+kubectl deck doctor svc/vllm -n models
+kubectl deck doctor Grafana -o json
+```
+
+The checks run in this order and stop at the first real cause, each with a one-line fix:
+
+| Check | Cause |
+|-------|-------|
+| `service` | the Service or workload of the entry is not there, or the entry is disabled |
+| `pods`, `endpoints` | no pod is ready, or the Service has no ready endpoint |
+| `route` | only a route opens the page (a production context, or a link a route publishes) and none works |
+| `certificate` | the certificate of the route or link has ended, does not name the host, or is not trusted here |
+| `login` | a login wall answers in front. This does not fail the check: you sign in on the page |
+| `permissions` | your account may not read the pods, or may not forward and may not use the service proxy; the message names the verb, the resource and the [Role](permissions.md) |
+
+A certificate that ends within two weeks, a route that does not work when a port-forward does, and a kind of route your
+account may not list are notes. A request goes to a route or a link only when [`checkLinks`](settings.md) allows it.
+
+| Flag | Meaning |
+|------|---------|
+| `-o`, `--output` | `text` (default) or `json`: `entry`, `namespace`, `target`, `loads`, `way`, `address`, `cause` (`check`, `summary`, `fix`) and `notes` |
+
+Exit status: 0 when the page should load, 1 when it does not, 2 for a usage error (a command entry has no page), 3 when
+the entry or object is not found.
+
 ## Exit codes
 
 `up -- <command>` exits with the command's status once the command has run; the codes below apply until then.

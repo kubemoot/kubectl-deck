@@ -1,6 +1,7 @@
 command	deck
 command	deck annotate
 command	deck clipboard-clear
+command	deck doctor
 command	deck list
 command	deck open
 command	deck policy
@@ -27,6 +28,7 @@ flag	deck	--skin
 flag	deck annotate	--output	-o
 flag	deck clipboard-clear	--after	
 flag	deck clipboard-clear	--sha256	
+flag	deck doctor	--output	-o
 flag	deck list	--all	
 flag	deck list	--all-contexts	
 flag	deck list	--all-services	
