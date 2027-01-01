@@ -1,21 +1,21 @@
-<!-- release: 0.4.0 -->
-**kubectl deck 0.4.0: from a kind cluster on your laptop to production, and into CI.** deck now opens only the routes your cluster vouches for, adds a production mode, waits until your apps answer, hands CI its addresses, and comes with a tutorial, a FAQ and a GitHub Action. Upgrade now: this release fixes a security bug in 0.3.0.
-
-### Fixed
-
-- **Security: route spoofing.** In 0.3.0, someone allowed to create an HTTPRoute or Ingress could point a host of their own at another team's Service, and deck would open that route with the Service's login copied. deck now opens a route only when a Gateway accepted it for its current generation, a backend in another namespace has a ReferenceGrant, and an Ingress stays in its own namespace. A link never takes a login with it; logins ride only on deck's own forwards, and a route that fails the checks hides nothing. See the security advisory.
-- A forward's refusal that a later attempt overtook is no longer shown.
-- A Service with no selector no longer wakes a dormant forward.
-- Builds from the Makefile stamp their commit.
+<!-- release: 0.5.0 -->
+**kubectl deck 0.5.0: it tells you why a page will not load, and it proves itself on every release.** `kubectl deck doctor` finds the first real reason a web UI does not open, every permission refusal names the exact right that is missing, the clipboard can be turned off entirely, and each published release is now installed and checked on a real cluster the way you would install it.
 
 ### New
 
-- **Production mode, for people who hold admin access.** Mark a context `production: true`, and deck stops doing the things that go wrong quietly on a production cluster: it copies and sends no login, and it starts no port-forward unless you add `--forward`. It opens only the routes the cluster itself publishes, and shows a PRODUCTION banner so you always know where you are. It restricts nobody: what anyone can do is still decided by RBAC, and deck is exactly as powerful as your kubeconfig, and no more. A cluster can label itself with a `kube-public/kubectl-deck-policy` ConfigMap, and `kubectl deck policy` shows the label.
-- **`up` waits until your apps answer,** not only until the forward is up, for web apps. `--health-path` picks the path and `--wait-timeout` sets the safety net. Databases and other ports are ready when their forward is.
-- **`up -o env`** prints `DECK_<NAME>_URL` lines for CI to read.
-- **A GitHub Action** that installs a verified deck (Sigstore signature checked) and holds forwards for later steps.
-- **An empty menu shows the namespace's HTTP Services.** Press `.`, or run `kubectl deck list --all-services`.
-- **More login walls recognized:** Okta, Entra ID, Google, Auth0, Authentik and Pomerium, and a 401 or 403 challenge counts as a login wall.
-- **deck says why it forwards** when no public route works.
-- **Concealed copies.** On macOS, WSL and Wayland, a copied login is marked so clipboard history tools skip it.
-- **New docs:** a five-minute kind tutorial, a FAQ, a comparison with kubectl, k9s and other tools, a permissions page with Roles to copy, and a production guide. The docs site publishes `llms.txt` for AI agents.
+- **`kubectl deck doctor <entry>`, and the `=` key in the menu.** Checks in order and stops at the first real cause: the Service or its pods are missing or not ready, no ready endpoints, the cluster rejected the route, the page does not answer, the certificate ended or does not match, a login wall, or a right your account lacks. Each cause comes with a one-line fix. `-o json` and exit codes for scripts. doctor decides between the route and the forward exactly as `open` and the menu do.
+- **A clipboard opt-out.** Set `KUBECTL_DECK_NO_CLIPBOARD=1`, or `settings.clipboard: false`, and deck never copies a login: it shows where the login is read from instead. Useful on shared machines and X11 desktops, where a copied login cannot be hidden from clipboard managers. A login sent as a header still works. It is an opt-out, not a lock.
+- **Release acceptance checks.** After each release, a workflow installs it as a user would, builds the tutorial on kind and checks six things: the catalog finds Grafana, an annotated app appears in its group, opening Grafana signs in, the same address survives a pod replacement, quitting cleans up, and a routes-only account can list but not forward or copy. The result is added to the release notes. Run the same checks yourself with `scripts/acceptance.sh`; see the Acceptance page.
+
+### Fixed
+
+- **Every permission refusal names the verb, the resource and the Role** in the docs that grants it, for example "may not create pods/portforward in monitoring", so nobody grants more than deck needs.
+- In a production context the details pane says on the login line that no login is sent.
+- `list` shows the local port of a forward another terminal holds.
+- A readiness probe failure from before the pod became ready is no longer shown on a healthy app.
+- The note about a namespace your account may not read names it once, and the permissions page explains the kube-system note.
+- The tutorial uses the maintained Grafana chart.
+
+### Changed
+
+- **Installing from source** is now `go install github.com/kubemoot/kubectl-deck/cmd/kubectl-deck@latest`: the command moved to `cmd/kubectl-deck`. krew, the release archives and the GitHub Action install as before.
