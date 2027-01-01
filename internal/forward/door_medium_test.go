@@ -211,7 +211,7 @@ func TestMediumARefusalWithNoFallbackStands(t *testing.T) {
 		t.Fatalf("answer = %q", got)
 	}
 	st := waitFor(t, h, "denied", func(s Status) bool { return s.Denied })
-	if !strings.Contains(st.Reason, "forbidden") || len(asked) != 1 {
+	if !strings.Contains(st.Reason, "may not create pods/portforward") || len(asked) != 1 {
 		t.Fatalf("status = %+v, asked %d times", st, len(asked))
 	}
 }
@@ -223,7 +223,7 @@ func TestMediumAFallbackThatFailsSaysBothReasons(t *testing.T) {
 		t.Fatalf("answer = %q", got)
 	}
 	st := waitFor(t, h, "lost", func(s Status) bool { return s.State == Lost })
-	for _, want := range []string{"forbidden", "not an http port"} {
+	for _, want := range []string{"may not create pods/portforward", "not an http port"} {
 		if !strings.Contains(st.Reason, want) {
 			t.Errorf("reason %q lacks %q", st.Reason, want)
 		}
