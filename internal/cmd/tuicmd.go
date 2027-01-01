@@ -68,7 +68,7 @@ func (a *app) runMenu(cmd *cobra.Command, _ []string) error {
 // runTUI runs the Bubble Tea program on the terminal.
 func runTUI(ctx context.Context, s *session.Session, m *session.Menu, ui uiConfig) error {
 	ctl := &controller{s: s, m: m, getenv: ui.Getenv, host: newSettingsHost(s, m), reporter: ui.Reporter, clipboard: ui.Clipboard, contextFlag: ui.ContextFlag, bookFor: ui.Routes, public: ui.Public, newStopper: ui.Stopper, newAsker: ui.Asker, run: ui.Run}
-	ctl.host.skin = ui.Skin
+	ctl.host.skin, ctl.host.getenv = ui.Skin, ui.Getenv
 	defer ctl.host.close()
 	defer ctl.stopRoutes()
 	ctl.fetchServerVersion(ctx)
@@ -259,7 +259,7 @@ func (c *controller) Header() tui.Header {
 	k8s, label := c.k8s, c.label.Words()
 	c.mu.Unlock()
 	h := tui.Header{Context: pin.Context, Cluster: pin.ClusterLabel(), User: pin.User, K8s: k8s, OtherForwards: c.s.OtherForwards(),
-		Production: c.s.Production(), Label: label}
+		Production: c.s.Production(), Label: label, ClipboardOff: c.cur().File.ClipboardOff(c.getenv)}
 	switch {
 	case c.s.Switched():
 		h.ContextFrom = "switched in deck"

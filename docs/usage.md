@@ -298,7 +298,7 @@ The settings page (`kubectl deck settings`) has a "Skip to content" link, landma
 
 deck opens a link with the program in `$BROWSER` first. The variable is read the way xdg-utils reads it: a list separated by colons, each item a program and its arguments, with `%s` replaced by the address (the address is added at the end when there is no `%s`). A program deck cannot find is skipped, and when none works deck uses the platform's own opener: `xdg-open`, `open`, `rundll32`, or on WSL the Windows browser. The same list opens the settings page.
 
-With `--no-browser`, the menu, `kubectl deck open` and `kubectl deck settings` start no browser. They print the address as a link you can ctrl+click (an OSC 8 hyperlink; plain text when the terminal is not a terminal, or with `NO_COLOR` or `TERM=dumb`), and the menu shows it in its status line. deck never copies the address. The option means "do not open a browser", not "do not copy": when the entry has a credential, the login is still copied to the clipboard and cleared after `clipboardClear` (45 seconds by default). To copy nothing for an entry, give it, in an override in your [settings file](settings.md#overrides), `"credential": {"source": "none"}`; no flag turns the copy off. A clipboard that keeps a history may keep the credential too: switch the history off for the apps you copy credentials into (see [security](security.md)).
+With `--no-browser`, the menu, `kubectl deck open` and `kubectl deck settings` start no browser. They print the address as a link you can ctrl+click (an OSC 8 hyperlink; plain text when the terminal is not a terminal, or with `NO_COLOR` or `TERM=dumb`), and the menu shows it in its status line. deck never copies the address. The option means "do not open a browser", not "do not copy": when the entry has a credential, the login is still copied to the clipboard and cleared after `clipboardClear` (45 seconds by default). To copy nothing for an entry, give it, in an override in your [settings file](settings.md#overrides), `"credential": {"source": "none"}`; to copy nothing at all, see [turning the clipboard off](#turning-the-clipboard-off). A clipboard that keeps a history may keep the credential too: switch the history off for the apps you copy credentials into (see [security](security.md)).
 
 ### Skins
 
@@ -531,6 +531,23 @@ forwards are tracked by lock files in `$XDG_RUNTIME_DIR/kubectl-deck/` (on syste
 the temporary directory).
 
 If the credential cannot be read or the clipboard is not available, deck says so and still opens the browser.
+
+### Turning the clipboard off
+
+On a shared machine, over X11 where nothing marks a copy as private, or where you never want a password on the
+clipboard, turn the copying of logins off:
+
+- set `"settings": {"clipboard": false}` in your [settings file](settings.md#top-level), or clear "Copy logins to the
+  clipboard" under Discovery on the settings page, or
+- set the variable `KUBECTL_DECK_NO_CLIPBOARD=1`. Any value except `0` and `false` turns the copy off. While it is set
+  it wins over the file, so `0` or `false` turns copying on whatever the file says.
+
+deck then copies no login, from the menu, `open` or anywhere else, and does not read the credential. The status line, the
+output of `open` and the details pane say where the login is read from ("not copied (clipboard off)"), so you can fetch
+it yourself. A [header login](#logging-in-without-the-clipboard) works as before, and copies nothing either way. The
+address copy key (`y`) and the text of a report are not logins and are still copied.
+
+This is an opt-out for yourself, not a lock: it restricts nobody, and your access is what RBAC gives you.
 
 ### Logging in without the clipboard
 

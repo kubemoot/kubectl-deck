@@ -54,6 +54,7 @@ shows up at once. Text fields refuse control characters.
 |-------|---------|
 | `$schema` | the schema address |
 | `settings.clipboardClear` | how long a credential stays on the clipboard before deck clears it if it is still there; a duration such as `45s` (default `45s`); `0s` keeps it |
+| `settings.clipboard` | `false` copies no login to the clipboard (default `true`); the variable `KUBECTL_DECK_NO_CLIPBOARD` wins over it when set. It is an opt-out, not a lock: see [turning the clipboard off](usage.md#turning-the-clipboard-off) |
 | `settings.checkLinks` | which links the menu probes to color their dot: `own` (default) probes your own entries, loopback addresses and the [public routes](discovery.md#public-routes-to-a-service) deck finds on the current cluster for a forwarded Service (one request to each route's host); `all` also probes links from annotations and the catalog; `off` probes none, and looks for no route. See [Security](security.md#the-link-check) |
 | `settings.catalog` | `false` turns off the [built-in catalog](discovery.md#1-the-built-in-catalog) of well-known dashboards (default `true`) |
 | `contexts.<name>.production` | `true` marks the kubeconfig context of that name as production: deck copies and sends no login there, opens only a vouched-for public route unless you ask for the port-forward, and shows a `PRODUCTION` banner (default `false`). See [Production clusters](production.md) |

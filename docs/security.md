@@ -100,6 +100,11 @@ token in its path or query is stored in your settings file and shown in notes, s
   the fingerprint on standard input, not in its argument list. On Windows, WSL, macOS and Wayland the entry is
   marked so clipboard history skips it, where the platform's tools allow it
   ([which, and when not](platforms.md#the-clipboard)).
+- **Clipboard opt-out.** With `settings.clipboard: false` or the variable `KUBECTL_DECK_NO_CLIPBOARD`
+  ([usage](usage.md#turning-the-clipboard-off)), deck copies no login anywhere. It does not read the credential either,
+  unless an entry sends it as a header. It is an opt-out that a person sets for themselves, not a lock: it restricts
+  nobody, and access is what RBAC gives. The address copy key (`y`) and the text of a report are not logins and are still
+  copied.
 - **Loopback only.** A forward binds `127.0.0.1` and `::1` and nothing else. The single function that opens a listener lives in one
   package, and a test fails the build if another package opens one, names a wildcard address, or lets the loopback
   package name any address but those two. Pages open as `http://<name>.localhost:<port>` (or `http://localhost:<port>` for an entry whose application pins its origin to it), which browsers resolve to those two addresses; deck's own checks of a page dial the loopback addresses and send the host `localhost`. A name is made of letters, digits and hyphens only, so an entry name cannot put another host, a port or a path in the address.

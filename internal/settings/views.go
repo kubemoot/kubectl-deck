@@ -307,6 +307,9 @@ type view struct {
 	Skin             skinView
 	Mouse, Catalog   bool
 	CheckLinks       string
+	// Clipboard is the clipboard setting of the file; ClipboardVariable says what the environment variable decides over it.
+	Clipboard         bool
+	ClipboardVariable string
 	// Production is one box for each context of the kubeconfig, checked when the settings mark it as production.
 	Production []option
 	ErrorList  []errLink
@@ -329,7 +332,7 @@ type view struct {
 }
 
 func (s *Server) buildView(sess *session, f *config.File, sel selection) view {
-	v := view{CSRF: sess.csrf, Path: s.opts.Store.Path, Mouse: f.MouseEnabled(), Catalog: f.CatalogEnabled(), CheckLinks: f.CheckLinks(), BannerColor: f.BannerColor, BannerLink: f.BannerLink,
+	v := view{Clipboard: f.Settings.Clipboard == nil || *f.Settings.Clipboard, ClipboardVariable: s.clipboardVariable(), CSRF: sess.csrf, Path: s.opts.Store.Path, Mouse: f.MouseEnabled(), Catalog: f.CatalogEnabled(), CheckLinks: f.CheckLinks(), BannerColor: f.BannerColor, BannerLink: f.BannerLink,
 		Cat: sel.cat, IsNew: sel.isNew}
 	for _, c := range categories {
 		v.Nav = append(v.Nav, navItem{Label: c.Label, Href: "/" + c.Key, Current: c.Key == sel.cat})
@@ -344,8 +347,15 @@ func (s *Server) buildView(sess *session, f *config.File, sel selection) view {
 		vf := s.newViewForm()
 		v.View = &vf
 	}
+	s.fillCategory(&v, f, sel)
+	v.giveFormsTheToken()
+	return v
+}
+
+// fillCategory puts into the view what the selected category shows.
+func (s *Server) fillCategory(v *view, f *config.File, sel selection) {
 	switch {
-	case s.listView(&v, f, sel):
+	case s.listView(v, f, sel):
 	case sel.cat == catAppearance:
 		v.Title = "Appearance"
 		v.CancelHref = "/" + catAppearance
@@ -363,8 +373,6 @@ func (s *Server) buildView(sess *session, f *config.File, sel selection) view {
 		v.Title, v.CancelHref = "Discovery", "/"+catDiscovery
 		v.Production = s.productionChoices(f)
 	}
-	v.giveFormsTheToken()
-	return v
 }
 
 // saveText says which of the two ways a page saves: the row buttons and stand-alone toggles apply at once, a form
@@ -379,6 +387,18 @@ func saveText(cat string) string {
 		return "Save to apply: nothing changes until you press Save changes. Discard changes puts back the text the file has now."
 	}
 	return "The form saves when you press Save changes. The buttons on each row in the list (move, favorite, hide, duplicate, delete) apply at once."
+}
+
+// clipboardVariable says what the environment variable decides, or "" when it is not set.
+func (s *Server) clipboardVariable() string {
+	off, set := config.NoClipboardSet(s.opts.Getenv)
+	switch {
+	case !set:
+		return ""
+	case off:
+		return "off"
+	}
+	return "on"
 }
 
 // pick finds the selected item among names: the one the selection names, else the first, else none (-1).

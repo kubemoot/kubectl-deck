@@ -141,6 +141,11 @@
 <p class="note">A link from a cluster is an address someone else chose; checking it sends that address one request from this machine. Applies at once.</p>
 <noscript><button type="submit">Save</button></noscript>
 </fieldset>
+<fieldset class="group"><legend>Logins</legend>
+<input type="hidden" name="clipboard" value="off"><label class="check"><input type="checkbox" id="clipboard" name="clipboard" value="on"{{if .Clipboard}} checked{{end}}> Copy logins to the clipboard</label>
+<p class="note">With this off, deck copies no login and says where each one is read from. A header login still works. It is an opt-out, not a lock. Applies at once.</p>
+{{with .ClipboardVariable}}<p class="note">KUBECTL_DECK_NO_CLIPBOARD is set, so copying is {{.}} whatever this box says.</p>{{end}}
+</fieldset>
 {{with .Production}}<fieldset class="group"><legend>Production</legend>
 {{range $i, $c := .}}<input type="hidden" name="productionContext" value="{{$c.Value}}"><label class="check"><input type="checkbox" id="production-{{$i}}" name="production" value="{{$c.Value}}"{{if $c.Selected}} checked{{end}}> {{$c.Label}} is production</label>
 {{end}}<p class="note">In a production context deck copies and sends no login, and opens only a public route the cluster vouches for unless you ask for the port-forward. It guards against a slip; RBAC is what controls access. Applies at once.</p>

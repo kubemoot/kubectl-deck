@@ -280,8 +280,20 @@ func (a *app) authFor(pin *cluster.Pinned, store config.Store) func(entry.Entry)
 	cb := auth.Clipboard{
 		Resolver: credential.Resolver{Client: pin.Client, Runner: execx.OS{}, Getenv: a.getenv},
 		Backend:  backend, ClearAfter: keep, Spawn: spawnClear, Copied: a.copied.note,
+		Off: func() bool { return a.clipboardOff(store) },
 	}
 	return func(e entry.Entry) auth.Authenticator { return auth.For(e, cb) }
+}
+
+// clipboardOff says whether no login may be copied now: by the environment variable, else by the settings file. A file
+// that cannot be read counts as off, so a broken file never turns the opt-out off.
+func (a *app) clipboardOff(store config.Store) bool {
+	if off, set := config.NoClipboardSet(a.getenv); set {
+		return off
+	}
+	store.Warn, store.Shared = nil, nil // no shared file can set it, and the warning was given when the menu loaded
+	f, err := store.Load()
+	return err != nil || f.ClipboardOff(a.getenv)
 }
 
 // spawnClear starts the detached helper: this binary's hidden clipboard-clear command. The fingerprint

@@ -316,37 +316,12 @@ func loginLabel(e entry.Entry, short bool) string {
 	if e.User != "" {
 		parts = append(parts, e.User)
 	}
-	if from := credentialFrom(e.Credential); from != "" {
+	if from := e.Credential.From(); from != "" {
 		parts = append(parts, from)
 	} else if e.LoginHint != "" {
 		parts = append(parts, hintText(e.LoginHint, short)) // no credential is set: say how the app signs in
 	}
 	return strings.Join(parts, ", ")
-}
-
-func credentialFrom(c *entry.Credential) string {
-	if c == nil {
-		return ""
-	}
-	switch c.Source {
-	case entry.CredSecret:
-		return "password from " + joinPlace(c.Namespace, c.Name)
-	case entry.CredToken:
-		return "token from the service account " + joinPlace(c.Namespace, c.ServiceAccount)
-	case entry.CredCommand:
-		return "password from a command you configured"
-	case entry.CredEnv:
-		return "password from the environment variable " + c.Variable
-	default:
-		return ""
-	}
-}
-
-func joinPlace(ns, name string) string {
-	if ns == "" {
-		return name
-	}
-	return ns + "/" + name
 }
 
 // hintText is the hint as written, or for a table column its kind and the start of its command: "token: kubectl create

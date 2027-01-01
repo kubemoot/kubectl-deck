@@ -19,6 +19,10 @@
           "pattern": "^[0-9]+(ms|s|m|h)$",
           "description": "How long a credential stays on the clipboard before deck clears it, if the clipboard still holds it. A Go duration such as 45s. Default 45s. 0s keeps it."
         },
+        "clipboard": {
+          "type": "boolean",
+          "description": "Whether deck may copy a login to the clipboard. Default true. false copies no login; deck says where each one is read from instead. The environment variable KUBECTL_DECK_NO_CLIPBOARD wins over this when it is set. A header login is not affected. It is an opt-out, not a lock."
+        },
         "checkLinks": {
           "enum": ["own", "all", "off"],
           "description": "Which links the menu probes to colour their dot. own (the default) probes the entries in this file, loopback addresses and the public routes found on the current cluster; all also probes links from annotations and the catalog, which sends a request to an address someone else chose; off probes none."

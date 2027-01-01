@@ -518,21 +518,28 @@ func (m Model) loginFields(r menu.Row) (login, sentBy string) {
 	if words == "" {
 		return r.Login, ""
 	}
-	if why := m.withheld(); why != "" {
+	if why := m.withheld(r.LoginMode); why != "" {
 		return joinNonEmpty(r.Login, why), ""
 	}
 	return r.Login, words
 }
 
-// withheld says why deck does not hand the login over, or "" when it does.
-func (m Model) withheld() string {
-	if m.header.Production {
+// withheld says why deck does not hand the login over, or "" when it does. The clipboard opt-out leaves a header login
+// alone.
+func (m Model) withheld(mode string) string {
+	switch {
+	case m.header.Production:
 		return loginNotSent
+	case m.header.ClipboardOff && mode == menu.LoginClipboard:
+		return loginNotCopied
 	}
 	return ""
 }
 
-const loginNotSent = "not sent (production context)"
+const (
+	loginNotSent   = "not sent (production context)"
+	loginNotCopied = "not copied (clipboard off)"
+)
 
 // sharedFields say which shared file set what, one to a line.
 func sharedFields(r menu.Row) []field {

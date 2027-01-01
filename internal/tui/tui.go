@@ -40,6 +40,8 @@ type Header struct {
 	Production bool
 	// Label is what the cluster says it is, or "".
 	Label string
+	// ClipboardOff says the person turned the copying of logins off.
+	ClipboardOff bool
 }
 
 // ContextChoice is a kubeconfig context the person can switch to.
