@@ -286,7 +286,7 @@ func (a *app) routeFacts(ctx context.Context, s *session.Session, m *session.Men
 		facts.ProductionWhy = whyPortChoice
 		return
 	}
-	way := a.wayOf(m, e, facts.Production, func() *routes.Book { return book })
+	way := wayOf(routesEnabled(m.File), e, a.ask(facts.Production), func() *routes.Book { return book })
 	facts.ProductionWhy = way.why
 	if way.taken {
 		clean := way.best.Clean()
