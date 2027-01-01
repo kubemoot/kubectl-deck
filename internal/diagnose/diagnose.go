@@ -67,6 +67,8 @@ type Facts struct {
 	PodsUnread string
 	// ForwardRefused and ProxyRefused are the refusals of the forward and of the proxy, "" when allowed or not known.
 	ForwardRefused, ProxyRefused string
+	// ProxyServes says the service proxy can serve the page, so a read only the port-forward needs does not stop it.
+	ProxyServes bool
 	// Link is the look at the address of a plain link; nil when no request was sent.
 	Link    *portcheck.Public
 	LinkURL string
@@ -101,7 +103,7 @@ func Diagnose(f Facts) Report {
 	r := Report{Entry: f.Entry, Namespace: f.Namespace, Target: f.Target, Notes: append([]string(nil), f.Notes...)}
 	way := chooseWay(f)
 	r.Way, r.Address = way.name, way.address
-	for _, check := range []func(Facts, path) *Cause{missing, pods, endpoints, route, page, certificate} {
+	for _, check := range []func(Facts, path) *Cause{missing, unlessAnswered(pods), unlessAnswered(endpoints), route, page, certificate} {
 		if c := check(f, way); c != nil {
 			r.Cause = c
 			return r.cleaned()
@@ -146,7 +148,7 @@ func chooseWay(f Facts) path {
 		return path{name: WayRoute, address: f.Taken.URL, route: f.Taken}
 	case f.Production && f.ProductionWhy != "":
 		return path{name: WayRoute}
-	case f.ViaProxy:
+	case f.ViaProxy || proxied(f):
 		return path{name: WayProxy}
 	}
 	return path{name: WayForward}
@@ -155,13 +157,34 @@ func chooseWay(f Facts) path {
 // forwards says the way is one that reads the object: deck's own forward or the service proxy.
 func (p path) forwards() bool { return p.name == WayForward || p.name == WayProxy }
 
+// proxied says a read the port-forward was refused does not stop the page: the service proxy serves it.
+func proxied(f Facts) bool {
+	return f.Refused != "" && f.ProxyServes && (f.ViaProxy || !f.NoFallback)
+}
+
+// answered says the route or link open goes by answered as a web page, whatever the cluster says of the pods behind it:
+// they may be outside the cluster.
+func (p path) answered() bool {
+	return p.route != nil && p.route.Working || p.link != nil && p.link.Page
+}
+
+// unlessAnswered is the check, which has no cause when the page was seen to answer.
+func unlessAnswered(check func(Facts, path) *Cause) func(Facts, path) *Cause {
+	return func(f Facts, way path) *Cause {
+		if way.answered() {
+			return nil
+		}
+		return check(f, way)
+	}
+}
+
 // missing is the cause when the object is not there, or the forward may not read it. A route or a link opens without that
 // read.
 func missing(f Facts, way path) *Cause {
 	switch {
 	case f.Missing != "":
 		return &Cause{CheckService, f.Missing, "create it, or correct the entry or the annotation that names it"}
-	case f.Refused != "" && way.forwards():
+	case f.Refused != "" && way.forwards() && !proxied(f):
 		return &Cause{CheckPermissions, f.Refused, fixPermissions}
 	}
 	return nil
@@ -264,13 +287,7 @@ func certificate(f Facts, way path) *Cause {
 // otherNotes are facts that do not stop the page: a certificate that ends soon, and routes that do not work when the
 // way to the page is another.
 func otherNotes(f Facts, way path) []string {
-	var out []string
-	if f.Refused != "" && !way.forwards() {
-		out = append(out, f.Refused)
-	}
-	if f.PodsUnread != "" {
-		out = append(out, f.PodsUnread)
-	}
+	out := append(readNotes(f, way), unheeded(f, way)...)
 	if way.route != nil && way.route.Skipped {
 		out = append(out, "no request was sent to "+way.address+": checkLinks does not allow one")
 	}
@@ -278,6 +295,35 @@ func otherNotes(f Facts, way path) []string {
 		out = append(out, "the certificate ends on "+cert.NotAfter.UTC().Format(time.DateOnly))
 	}
 	return append(out, unusedBroken(f.Routes, way)...)
+}
+
+// readNotes words the reads that were refused and do not stop the page.
+func readNotes(f Facts, way path) []string {
+	var out []string
+	if f.Refused != "" && (!way.forwards() || proxied(f)) {
+		out = append(out, f.Refused)
+	}
+	if proxied(f) && !f.ViaProxy {
+		out = append(out, "the port-forward cannot be started, so deck serves the page through the service proxy")
+	}
+	if f.PodsUnread != "" {
+		out = append(out, f.PodsUnread)
+	}
+	return out
+}
+
+// unheeded words what the cluster says of the pods behind a page that answers.
+func unheeded(f Facts, way path) []string {
+	if !way.answered() {
+		return nil
+	}
+	var out []string
+	for _, check := range []func(Facts, path) *Cause{pods, endpoints} {
+		if c := check(f, way); c != nil {
+			out = append(out, c.Summary)
+		}
+	}
+	return out
 }
 
 // unusedBroken words the routes that do not work when the page is reached another way.

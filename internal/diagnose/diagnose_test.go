@@ -140,3 +140,33 @@ func TestARefusedReadStopsOnlyAWayThatNeedsIt(t *testing.T) {
 		t.Fatalf("a forward needs it: %+v", got)
 	}
 }
+
+func TestTheProxyStandsInForAReadOnlyTheForwardNeeds(t *testing.T) {
+	for name, c := range map[string]struct {
+		viaProxy, noFallback, serves, loads bool
+	}{
+		"via proxy":             {viaProxy: true, noFallback: true, serves: true, loads: true},
+		"fallback":              {serves: true, loads: true},
+		"via forward":           {noFallback: true, serves: true},
+		"the proxy cannot":      {},
+		"via proxy that cannot": {viaProxy: true, noFallback: true},
+	} {
+		got := Diagnose(facts(func(f *Facts) {
+			f.Refused, f.Pods = refusal, nil
+			f.ViaProxy, f.NoFallback, f.ProxyServes = c.viaProxy, c.noFallback, c.serves
+		}))
+		if got.Loads != c.loads || c.loads && (got.Way != WayProxy || !slices.Contains(got.Notes, refusal)) {
+			t.Errorf("%s: %+v %+v", name, got, got.Cause)
+		}
+	}
+}
+
+func TestARouteThatAnswersIsNotStoppedByWhatIsSaidOfThePods(t *testing.T) {
+	got := Diagnose(facts(func(f *Facts) {
+		f.Pods = &podstate.State{Service: true, NoPods: true, Endpoints: forward.Endpoints{}}
+		take(f, working(nil, "", false))
+	}))
+	if !got.Loads || got.Way != WayRoute || len(got.Notes) == 0 {
+		t.Fatalf("%+v %+v", got, got.Cause)
+	}
+}

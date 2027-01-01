@@ -13,8 +13,10 @@ import (
 
 	"github.com/kubemoot/kubectl-deck/internal/diagnose"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/forward"
 	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
+	"github.com/kubemoot/kubectl-deck/internal/pagecheck"
 	"github.com/kubemoot/kubectl-deck/internal/podstate"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/resource"
@@ -25,6 +27,9 @@ import (
 
 // anyPort lets a pod be chosen for an object that names no port: the access review asks about the pod alone.
 const anyPort entry.PortRef = "1"
+
+// replicaSets is the resource the pods of a Deployment are told apart by.
+const replicaSets = "replicasets"
 
 // errDoesNotLoad ends a doctor that found why a page does not load; the output already said it.
 var errDoesNotLoad = errors.New("the page does not load")
@@ -151,6 +156,10 @@ func (a *app) linkFacts(ctx context.Context, m *session.Menu, e entry.Entry, fac
 		facts.Notes = append(facts.Notes, "no request was sent to the link: checkLinks does not allow one")
 		return facts
 	}
+	if pagecheck.Loopback(e.URL) {
+		facts.Link = loopbackLook(pagecheck.Reach(ctx, e.URL))
+		return facts
+	}
 	look := c.public.InspectPublic(ctx, e.URL)
 	facts.Link = &look
 	if look.Line == portcheck.NotPublicLine {
@@ -158,6 +167,17 @@ func (a *app) linkFacts(ctx context.Context, m *session.Menu, e entry.Entry, fac
 		facts.Notes = append(facts.Notes, "no request was sent to the link: it is not a public web address")
 	}
 	return facts
+}
+
+// loopbackLook is what the menu's link check found at a link on this machine: any answer counts, whatever its status.
+func loopbackLook(code int) *portcheck.Public {
+	look := &portcheck.Public{}
+	if code == 0 {
+		look.Line = "nothing answered"
+		return look
+	}
+	look.Open, look.Page = true, true
+	return look
 }
 
 // routeEntryFacts judges a link a route publishes, which open opens as it is: a look at its address, the pods of the
@@ -239,6 +259,11 @@ func readPods(ctx context.Context, c kube.Client, t statusTarget, e entry.Entry,
 	st, err := podstate.Read(read, c, t.source, time.Now())
 	err = explainRead(err, &t)
 	var refused kubeerr.RefusedError
+	if errors.As(err, &refused) && refused.Refusal.Resource == replicaSets {
+		// the forward of a Deployment reads its pods by selector alone
+		st, err = readBySelector(read, c, t.source)
+		err = explainRead(err, &t)
+	}
 	switch {
 	case err == nil:
 		facts.Pods = &st
@@ -250,6 +275,20 @@ func readPods(ctx context.Context, c kube.Client, t statusTarget, e entry.Entry,
 		return err
 	}
 	return nil
+}
+
+// readBySelector is the state of the pods the selector of the workload matches, which is how the forward finds them.
+func readBySelector(ctx context.Context, c kube.Client, src podstate.Source) (podstate.State, error) {
+	// a target that is a selector already names no object to read
+	if ref, err := entry.ParseRef(src.Target); err == nil {
+		w, err := forward.ReadWorkload(ctx, c, src.Namespace, ref)
+		if err != nil {
+			return podstate.State{}, err
+		}
+		src.Target = w.Selector
+	}
+	src.Of = ""
+	return podstate.Read(ctx, c, src, time.Now())
 }
 
 // openEntry is the entry open opens for the target: its own, else the one built from the object, with the port open
@@ -332,8 +371,10 @@ func accessFacts(ctx context.Context, s *session.Session, e entry.Entry, facts *
 		e.RemotePort = anyPort
 	}
 	resource, allowed, err := s.ProxyAccess(ctx, e)
+	// A refusal to find the pod of a pod proxy is one; a review with no answer leaves the open to tell.
+	facts.ProxyServes = allowed || facts.ViaProxy && err != nil && !kubeerr.SaysForbidden(err)
 	// With via proxy open asks no review, so no answer is not a refusal. As a fallback open takes no answer as a no.
-	if !allowed && (err == nil || !facts.ViaProxy) {
+	if !facts.ProxyServes {
 		if resource == "" {
 			resource = kubeerr.Pods
 		}
