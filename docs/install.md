@@ -17,15 +17,17 @@ access to a cluster, and nothing else installed on the cluster side.
 |-----|---------|
 | krew | `kubectl krew install deck` |
 | Release binaries | archives for Linux, macOS and Windows on amd64 and arm64, from the releases page, with a keyless Sigstore signature on `checksums.txt` and build provenance |
-| From source | `go install github.com/kubemoot/kubectl-deck@latest` |
+| From source | `go install github.com/kubemoot/kubectl-deck/cmd/kubectl-deck@latest` |
 
 ### From source
 
 ```sh
-go install github.com/kubemoot/kubectl-deck@latest
+go install github.com/kubemoot/kubectl-deck/cmd/kubectl-deck@latest
 # the binary is named kubectl-deck; make sure $(go env GOPATH)/bin is on your PATH
 kubectl deck version
 ```
+
+Releases up to 0.4.0 installed from the repository root.
 
 ### From a release archive
 
