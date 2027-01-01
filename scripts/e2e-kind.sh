@@ -67,7 +67,7 @@ until_true() {
 }
 
 echo "== building kubectl-deck"
-go build -o "${work}/bin/kubectl-deck" "${root}"
+go build -o "${work}/bin/kubectl-deck" "${root}/cmd/kubectl-deck"
 # A stand-in for the browser: records the address deck opens. Each platform's opener is named, so the test never
 # starts a real browser: xdg-open on Linux, wslview on WSL, open on macOS.
 cat >"${work}/bin/xdg-open" <<'STUB'

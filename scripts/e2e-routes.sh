@@ -251,7 +251,7 @@ kubectl -n dash rollout status deployment/walled --timeout="${WAIT_SECONDS}s"
 node_ip="$(docker inspect -f '{{.NetworkSettings.Networks.kind.IPAddress}}' "${cluster}-control-plane")"
 [ -n "${node_ip}" ] || fail "the kind node has no address on the kind network"
 mkdir -p "${work}/routes"
-CGO_ENABLED=0 go build -o "${work}/routes/kubectl-deck" "${root}"
+CGO_ENABLED=0 go build -o "${work}/routes/kubectl-deck" "${root}/cmd/kubectl-deck"
 kind get kubeconfig --internal --name "${cluster}" >"${work}/routes/kubeconfig"
 chmod 0600 "${work}/routes/kubeconfig"
 

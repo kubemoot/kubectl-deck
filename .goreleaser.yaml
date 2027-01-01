@@ -8,7 +8,7 @@ before:
 
 builds:
   - id: kubectl-deck
-    main: .
+    main: ./cmd/kubectl-deck
     binary: kubectl-deck
     env:
       - CGO_ENABLED=0
