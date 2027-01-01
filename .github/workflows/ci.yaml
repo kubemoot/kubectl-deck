@@ -101,6 +101,10 @@ jobs:
       - name: Test the krew install test script
         run: scripts/krew-install-test.test.sh
 
+      # The release acceptance script, with fakes in place of kubectl deck and curl (no cluster).
+      - name: Test the acceptance script
+        run: scripts/acceptance.test.sh
+
       # The linter binary is built once per Makefile pin (GOLANGCI_LINT_VERSION) and kept.
       - name: Cache the linter
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

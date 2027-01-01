@@ -63,6 +63,7 @@ More in [Usage](usage.md) and the [Settings reference](settings.md).
 - [The direnv pattern](direnv.md)
 - [Troubleshooting](troubleshooting.md)
 - [Security](security.md)
+- [Release acceptance](acceptance.md): what is checked on every published release
 - [Roadmap](roadmap.md)
 
 For AI assistants: [llms.txt](https://kubemoot.github.io/kubectl-deck/llms.txt) maps these docs, and [llms-full.txt](https://kubemoot.github.io/kubectl-deck/llms-full.txt) holds them all in one file.
