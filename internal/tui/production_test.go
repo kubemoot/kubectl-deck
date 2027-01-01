@@ -40,13 +40,23 @@ func TestALabelAloneIsAHeaderFactNotABanner(t *testing.T) {
 	}
 }
 
-func TestAProductionContextDoesNotSayTheLoginIsSent(t *testing.T) {
+const fromSecret = "admin, password from monitoring/grafana"
+
+func TestAProductionContextSaysOnTheLoginLineThatNoLoginIsSent(t *testing.T) {
 	m, _ := headerView(t, Header{Context: "p", Production: true}, 140, 40)
-	if got := m.sentByWords(menu.LoginClipboard); !strings.Contains(got, "not sent") {
-		t.Errorf("%q", got)
+	row := menu.Row{Login: fromSecret, LoginMode: menu.LoginClipboard}
+	if login, sentBy := m.loginFields(row); login != fromSecret+"; "+loginNotSent || sentBy != "" {
+		t.Errorf("%q, %q", login, sentBy)
 	}
 	plain, _ := headerView(t, Header{Context: "p"}, 140, 40)
-	if got := plain.sentByWords(menu.LoginClipboard); got != loginModeWords(menu.LoginClipboard) {
-		t.Errorf("%q", got)
+	if login, sentBy := plain.loginFields(row); login != fromSecret || sentBy != loginModeWords(menu.LoginClipboard) {
+		t.Errorf("%q, %q", login, sentBy)
+	}
+}
+
+func TestAnEntryWithNoLoginModeKeepsItsLoginLine(t *testing.T) {
+	m, _ := headerView(t, Header{Context: "p", Production: true}, 140, 40)
+	if login, sentBy := m.loginFields(menu.Row{Login: "token: kubectl create token x"}); login != "token: kubectl create token x" || sentBy != "" {
+		t.Errorf("%q, %q", login, sentBy)
 	}
 }

@@ -497,9 +497,10 @@ func (m Model) detailFields(r menu.Row) []field {
 		{"busy", r.PortNote, ""},
 	}
 	fields = append(fields, opensFields(r)...)
+	login, sentBy := m.loginFields(r)
 	fields = append(fields,
-		field{"login", r.Login, ""},
-		field{"sent by", m.sentByWords(r.LoginMode), ""},
+		field{"login", login, ""},
+		field{"sent by", sentBy, ""},
 		field{"tags", strings.Join(r.Tags, ", "), ""},
 		field{"from", r.SourceDetail(), ""},
 		field{"state", m.stateLine(r), ""},
@@ -510,13 +511,28 @@ func (m Model) detailFields(r menu.Row) []field {
 	return append(fields, routeFields(r)...)
 }
 
-// sentByWords says how the login reaches the application; in a production context it does not.
-func (m Model) sentByWords(mode string) string {
-	if m.header.Production && loginModeWords(mode) != "" {
-		return "not sent: production context"
+// loginFields are the login line and the "sent by" line of an entry. A login that deck withholds is said on the login line,
+// after where it is read from, and has no "sent by" line.
+func (m Model) loginFields(r menu.Row) (login, sentBy string) {
+	words := loginModeWords(r.LoginMode)
+	if words == "" {
+		return r.Login, ""
 	}
-	return loginModeWords(mode)
+	if why := m.withheld(); why != "" {
+		return joinNonEmpty(r.Login, why), ""
+	}
+	return r.Login, words
 }
+
+// withheld says why deck does not hand the login over, or "" when it does.
+func (m Model) withheld() string {
+	if m.header.Production {
+		return loginNotSent
+	}
+	return ""
+}
+
+const loginNotSent = "not sent (production context)"
 
 // sharedFields say which shared file set what, one to a line.
 func sharedFields(r menu.Row) []field {
