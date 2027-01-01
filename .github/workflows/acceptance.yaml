@@ -78,6 +78,7 @@ jobs:
           path: report
 
       - name: Add the report to the release notes and the run summary
+        shell: bash # with pipefail, so a failed read of the notes never replaces them
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -90,7 +91,7 @@ jobs:
           fi
           cat "${report}" >>"${GITHUB_STEP_SUMMARY}"
           # A run again replaces the report of the run before.
-          gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json body --jq .body |
-            sed '/^## Acceptance report/,$d' >notes.md
+          gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json body --jq .body >body.md
+          sed '/^## Acceptance report/,$d' body.md >notes.md
           { echo; cat "${report}"; } >>notes.md
           gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --notes-file notes.md
