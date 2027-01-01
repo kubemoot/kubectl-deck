@@ -52,7 +52,7 @@ func TestAForbiddenListSaysWhichKindWasNotRead(t *testing.T) {
 		return nil
 	})
 	got := unreadText(f)
-	if !strings.HasPrefix(got, "HTTPRoute: your account is not allowed") || strings.Contains(got, "Ingress") {
+	if !strings.HasPrefix(got, "HTTPRoute: your account may not list httproutes") || strings.Contains(got, "Ingress") {
 		t.Fatalf("%q", got)
 	}
 }

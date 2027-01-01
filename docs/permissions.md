@@ -84,7 +84,86 @@ rules:
     verbs: [list, watch]
 ```
 
-People then sign in to each dashboard themselves.
+For a Deployment, StatefulSet or DaemonSet named on the command line, add `get` and `list` on `deployments`,
+`statefulsets`, `daemonsets` and `replicasets` (apps). People then sign in to each dashboard themselves.
+
+## Reading a login
+
+deck reads a login only from the Secret or ServiceAccount an entry names, in the entry's own namespace. Grant the one
+object, by name:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubectl-deck-login
+  namespace: monitoring
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [grafana]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [headlamp]
+    verbs: [create]
+```
+
+## Why a pod is not ready
+
+The details pane, `status` and `doctor` read the pods and, optionally, their events:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubectl-deck-reasons
+  namespace: monitoring
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list]
+```
+
+## Opening through the API server proxy
+
+For `--via proxy`, and for the fallback when a port-forward is refused:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubectl-deck-proxy
+  namespace: monitoring
+rules:
+  - apiGroups: [""]
+    resources: [services/proxy, pods/proxy]
+    verbs: [get, create]
+```
+
+## The kube-system note
+
+deck identifies a cluster by the address of its API server and the UID of the `kube-system` namespace, so that a
+forward or a stable port of one cluster is not taken for another's. Reading it takes `get` on the `namespaces` resource
+named `kube-system`, which only a ClusterRole can grant:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubectl-deck-cluster-identity
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    resourceNames: [kube-system]
+    verbs: [get]
+```
+
+Under the routes-only Role the read is refused, and deck says
+once that it identifies the cluster by its API server address alone. That note is expected, and everything else works.
 
 ## Production mode is not the control
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
 	"github.com/kubemoot/kubectl-deck/internal/kube"
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 )
 
 // Replica is one pod behind a Service or a workload, with what a person needs to choose between them. Port is the
@@ -80,7 +81,7 @@ func Replicas(ctx context.Context, c kube.Client, namespace, target, of string, 
 func (r resolver) bySelector(ctx context.Context, namespace, selector string, remote entry.PortRef) ([]Replica, error) {
 	pods, err := r.client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
-		return nil, classify(err, "the pods matching "+selector)
+		return nil, classify(err, "the pods matching "+selector, mayList(kubeerr.Pods, namespace))
 	}
 	out := make([]Replica, 0, len(pods.Items))
 	for i := range pods.Items {
@@ -101,7 +102,7 @@ func (r resolver) ofWorkload(ctx context.Context, namespace string, ref entry.Re
 	}
 	pods, err := r.client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: w.Selector})
 	if err != nil {
-		return nil, classify(err, "the pods matching "+w.Selector)
+		return nil, classify(err, "the pods matching "+w.Selector, mayList(kubeerr.Pods, namespace))
 	}
 	owners := map[types.UID]bool{w.UID: true}
 	if ref.Kind == entry.ResDeployment {
@@ -125,7 +126,7 @@ func (r resolver) ofWorkload(ctx context.Context, namespace string, ref entry.Re
 func (r resolver) replicaSetsOf(ctx context.Context, namespace string, deployment types.UID, selector string) (map[types.UID]bool, error) {
 	sets, err := r.client.AppsV1().ReplicaSets(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
-		return nil, classify(err, "the ReplicaSets of the Deployment (list replicasets)")
+		return nil, classify(err, "the ReplicaSets of the Deployment", mayList("replicasets", namespace))
 	}
 	out := map[types.UID]bool{}
 	for i := range sets.Items {
@@ -164,11 +165,11 @@ type serviceRead struct {
 func (r resolver) readService(ctx context.Context, namespace, name string, remote entry.PortRef) (serviceRead, error) {
 	svc, err := r.client.CoreV1().Services(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return serviceRead{}, classify(err, "Service "+name)
+		return serviceRead{}, classify(err, "Service "+name, mayGet(kubeerr.Services, namespace))
 	}
 	slices, err := r.client.DiscoveryV1().EndpointSlices(namespace).List(ctx, metav1.ListOptions{LabelSelector: serviceNameLabel + "=" + name})
 	if err != nil {
-		return serviceRead{}, classify(err, "the EndpointSlices of Service "+name)
+		return serviceRead{}, classify(err, "the EndpointSlices of Service "+name, mayList("endpointslices", namespace))
 	}
 	sr := serviceRead{svc: svc, slices: slices.Items}
 	if port, ok := servicePort(svc, remote); ok {
@@ -191,7 +192,7 @@ func (r resolver) serviceState(ctx context.Context, namespace, name string, remo
 	}
 	pods, err := r.client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: selectorOf(sr.svc)})
 	if err != nil {
-		return Endpoints{}, nil, classify(err, "the pods of Service "+name)
+		return Endpoints{}, nil, classify(err, "the pods of Service "+name, mayList(kubeerr.Pods, namespace))
 	}
 	var out []Replica
 	for i := range pods.Items {

@@ -14,13 +14,16 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 )
 
 // Why a route is not used.
 const (
 	WhyNotAccepted   = "not accepted"
 	WhyNoGrant       = "no ReferenceGrant"
-	WhyGrantsRefused = "no right to list ReferenceGrants"
+	WhyGrantsRefused = "your account may not list referencegrants in the namespace of the backend (Forbidden), so deck cannot trust a route " +
+		"from another namespace. The Role for that right: " + kubeerr.PermissionsPage + "#a-role-for-opening-routes-only"
 )
 
 const (

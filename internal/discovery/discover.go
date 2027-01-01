@@ -186,6 +186,11 @@ func (r *Result) noteFailures() {
 		if f.n > 1 {
 			at += fmt.Sprintf(" and %d more calls", f.n-1)
 		}
+		asked := kubeerr.Refusal{Verb: kubeerr.VerbList, Resource: kubeerr.Services}
+		if refusal, ok := kubeerr.Refused(f.first, asked, "finish discovery, which is incomplete (at "+at+")"); ok {
+			r.Notes = append(r.Notes, refusal)
+			continue
+		}
 		r.Notes = append(r.Notes, words+", so discovery is incomplete (at "+at+"). "+kubeerr.Advice(kind))
 	}
 }

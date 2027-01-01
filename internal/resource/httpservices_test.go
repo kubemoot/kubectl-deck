@@ -16,6 +16,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 )
 
 const webNS = "web"
@@ -64,7 +65,7 @@ func TestARefusalToListServicesIsSaidPlainly(t *testing.T) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "services"}, "", errors.New("no"))
 	})
 	_, err := HTTPServices(context.Background(), client, webNS, "")
-	if err == nil || !strings.Contains(err.Error(), "cannot list services in namespace web") || !strings.Contains(err.Error(), "RBAC") {
+	if err == nil || !strings.Contains(err.Error(), "may not list services in namespace web") || !strings.Contains(err.Error(), kubeerr.PermissionsPage) {
 		t.Fatalf("%v", err)
 	}
 }

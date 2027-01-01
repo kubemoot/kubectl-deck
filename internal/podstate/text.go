@@ -93,7 +93,7 @@ func readyWord(p Pod) string {
 func (s State) eventLine() string {
 	switch {
 	case s.EventsDenied:
-		return "probe events need list events"
+		return "probe events: " + s.EventsRefusal
 	case s.EventsFailed:
 		return "probe events could not be read"
 	case s.Event == nil:

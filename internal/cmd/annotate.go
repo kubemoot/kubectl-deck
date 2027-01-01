@@ -110,6 +110,10 @@ func serviceAnnotations(ctx context.Context, s *session.Session, ns, name string
 		return nil, resource.NotFoundError{Kind: resource.Service, Name: name, Namespace: ns}
 	}
 	if err != nil {
+		asked := kubeerr.Refusal{Verb: kubeerr.VerbGet, Resource: kubeerr.Services, Namespace: sanitize.Line(ns)}
+		if words, ok := kubeerr.Refused(err, asked, "show the annotations of Service "+sanitize.Line(name)); ok {
+			return nil, errors.New(sanitize.Line(words))
+		}
 		_, words := kubeerr.Explain(err)
 		return nil, fmt.Errorf("cannot get services in namespace %s: %s", sanitize.Line(ns), sanitize.Line(words))
 	}

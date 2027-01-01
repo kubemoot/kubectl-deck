@@ -88,6 +88,10 @@ func (f *Finder) noteService(q Query, err error) {
 func absent(err error) bool { return apierrors.IsNotFound(err) || meta.IsNoMatchError(err) }
 
 func words(err error) string {
+	asked := kubeerr.Refusal{Verb: kubeerr.VerbList, Resource: kubeerr.Services}
+	if w, ok := kubeerr.Refused(err, asked, "look for a route there"); ok {
+		return w
+	}
 	_, w := kubeerr.Explain(err)
 	return sanitize.Line(w)
 }

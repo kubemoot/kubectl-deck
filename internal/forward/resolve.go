@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -82,7 +83,7 @@ func (r resolver) workloadOf(ctx context.Context, namespace string, ref entry.Re
 	if IsNoSelector(err) {
 		return Workload{}, errUnforwardable{reason: fmt.Sprintf("%s %s: %s", ref.Kind, ref.Name, err)}
 	}
-	return Workload{}, classify(err, string(ref.Kind)+" "+ref.Name)
+	return Workload{}, classify(err, string(ref.Kind)+" "+ref.Name, mayGet(strings.ToLower(string(ref.Kind))+"s", namespace))
 }
 
 // Workload is what a workload says about its pods: the label selector that finds them, and the containers of its pod
@@ -188,7 +189,7 @@ func IsNoSelector(err error) bool {
 func (r resolver) service(ctx context.Context, spec Spec, name, prefer string) (pick, error) {
 	svc, err := r.client.CoreV1().Services(spec.Namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return pick{}, classify(err, "Service "+name)
+		return pick{}, classify(err, "Service "+name, mayGet(kubeerr.Services, spec.Namespace))
 	}
 	port, ok := servicePort(svc, spec.RemotePort)
 	if !ok {
@@ -198,7 +199,7 @@ func (r resolver) service(ctx context.Context, spec Spec, name, prefer string) (
 		LabelSelector: serviceNameLabel + "=" + name,
 	})
 	if err != nil {
-		return pick{}, classify(err, "the EndpointSlices of Service "+name)
+		return pick{}, classify(err, "the EndpointSlices of Service "+name, mayList("endpointslices", spec.Namespace))
 	}
 	return choose(readyEndpoints(slices.Items, port.Name, spec.Namespace), prefer)
 }
@@ -296,7 +297,7 @@ func (r resolver) pinned(ctx context.Context, spec Spec) (pk pick, notReady bool
 func (r resolver) pod(ctx context.Context, spec Spec, name string) (pick, error) {
 	pod, err := r.client.CoreV1().Pods(spec.Namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return pick{}, classify(err, "Pod "+name)
+		return pick{}, classify(err, "Pod "+name, mayGet(kubeerr.Pods, spec.Namespace))
 	}
 	if !podReady(pod) {
 		return pick{}, errNoReadyPod
@@ -311,7 +312,7 @@ func (r resolver) pod(ctx context.Context, spec Spec, name string) (pick, error)
 func (r resolver) selector(ctx context.Context, spec Spec, selector, prefer string) (pick, error) {
 	pods, err := r.client.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
-		return pick{}, classify(err, "the pods matching "+selector)
+		return pick{}, classify(err, "the pods matching "+selector, mayList(kubeerr.Pods, spec.Namespace))
 	}
 	var ready []pick
 	for i := range pods.Items {
@@ -369,14 +370,23 @@ func containerPort(p *corev1.Pod, ref entry.PortRef) (int, bool) {
 
 // classify turns an API error into the state it means: a missing or forbidden object cannot be
 // forwarded to until something changes; anything else is retried as a reconnect.
-func classify(err error, what string) error {
+func classify(err error, what string, asked kubeerr.Refusal) error {
 	if apierrors.IsNotFound(err) {
 		return errUnforwardable{reason: what + " was not found"}
 	}
-	if kind, words := kubeerr.Explain(err); kind == kubeerr.Forbidden {
-		return errUnforwardable{reason: "cannot read " + what + ": " + words + ". " + kubeerr.Advice(kind), denied: true}
+	if words, ok := kubeerr.Refused(err, asked, "read "+what); ok {
+		return errUnforwardable{reason: words, denied: true}
 	}
 	return fmt.Errorf("reading %s: %w", what, err)
+}
+
+// mayGet and mayList are the rights a read asks for, to word its refusal.
+func mayGet(resource, namespace string) kubeerr.Refusal {
+	return kubeerr.Refusal{Verb: kubeerr.VerbGet, Resource: resource, Namespace: namespace}
+}
+
+func mayList(resource, namespace string) kubeerr.Refusal {
+	return kubeerr.Refusal{Verb: kubeerr.VerbList, Resource: resource, Namespace: namespace}
 }
 
 // PodReady says whether a pod is Running, not being deleted, and Ready: a pod deck can forward to.

@@ -128,7 +128,7 @@ func Advice(k Kind) string {
 	case Credentials:
 		return "kubectl fails the same way; renew that context's credentials."
 	case Forbidden:
-		return "Your credentials work, but your account lacks the rights: ask for get and list rights on it (RBAC)."
+		return "Your credentials work, but your account lacks a right (RBAC): the Roles are at " + PermissionsPage
 	case Unreachable:
 		return "Check that the cluster is running and that you can reach it."
 	case Certificate:
