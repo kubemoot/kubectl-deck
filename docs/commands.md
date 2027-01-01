@@ -558,7 +558,9 @@ The checks run in this order and stop at the first real cause, each with a one-l
 
 A certificate that ends within two weeks, a route that does not work when a port-forward does, and a kind of route your
 account may not list are notes. A read your account may not make is a note too when a route or a link opens the page
-without it. A request goes to a route or a link only when [`checkLinks`](settings.md) allows it.
+without it, or when the service proxy serves it instead of the port-forward. When a route or link answers as a web
+page, what the cluster says of the pods behind it is a note. A link to this machine is asked once, and any answer counts.
+A request goes to a route or a link only when [`checkLinks`](settings.md) allows it.
 
 | Flag | Meaning |
 |------|---------|
