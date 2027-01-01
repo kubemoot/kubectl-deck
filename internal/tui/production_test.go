@@ -42,7 +42,7 @@ func TestALabelAloneIsAHeaderFactNotABanner(t *testing.T) {
 
 const fromSecret = "admin, password from monitoring/grafana"
 
-func TestAProductionContextSaysOnTheLoginLineThatNoLoginIsSent(t *testing.T) {
+func TestAProductionContextDoesNotSayTheLoginIsSent(t *testing.T) {
 	m, _ := headerView(t, Header{Context: "p", Production: true}, 140, 40)
 	row := menu.Row{Login: fromSecret, LoginMode: menu.LoginClipboard}
 	if login, sentBy := m.loginFields(row); login != fromSecret+"; "+loginNotSent || sentBy != "" {
