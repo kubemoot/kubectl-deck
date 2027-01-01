@@ -319,6 +319,9 @@ func explainRead(err error, t *statusTarget) error {
 	if words, ok := kubeerr.Refused(err, asked, "say whether "+t.words()+" is ready"); ok {
 		return errors.New(sanitize.Line(words))
 	}
+	if kubeerr.SaysForbidden(err) {
+		return err // already worded, naming the right
+	}
 	return fmt.Errorf("reading %s: %w", t.words(), err)
 }
 

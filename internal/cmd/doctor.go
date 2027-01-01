@@ -190,12 +190,18 @@ func (a *app) targetFacts(ctx context.Context, s *session.Session, m *session.Me
 	read, cancel := context.WithTimeout(ctx, statusRead)
 	defer cancel()
 	st, err := podstate.Read(read, client, t.source, time.Now())
-	if done, err := readFailed(&facts, t, explainRead(err, &t)); done {
+	done, err := readFailed(&facts, t, explainRead(err, &t))
+	switch {
+	case err != nil:
 		return facts, err
+	case !done:
+		facts.Pods = &st
+		accessFacts(ctx, s, &facts)
+	case facts.Refused == "":
+		return facts, nil
 	}
-	facts.Pods = &st
+	// a route may open the page of someone who may not read the pods
 	a.routeFacts(ctx, s, m, t, &facts)
-	accessFacts(ctx, s, &facts)
 	return facts, nil
 }
 
