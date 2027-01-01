@@ -2,6 +2,7 @@ package kubeerr
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -81,5 +82,17 @@ func TestEveryRoleLinkIsAHeadingOfThePermissionsPage(t *testing.T) {
 		if !anchors[section] {
 			t.Errorf("permissions.md has no section for #%s", section)
 		}
+	}
+}
+
+func TestARefusalIsAnErrorACallerCanRead(t *testing.T) {
+	asked := Refusal{Verb: VerbList, Resource: Pods, Namespace: "mon"}
+	refused, ok := Denied(apierrors.NewForbidden(schema.GroupResource{Resource: Pods}, "", errors.New("no")), asked, "read the pods")
+	var got RefusedError
+	if !ok || !errors.As(fmt.Errorf("reading: %w", refused), &got) || got.Refusal != asked || got.Error() != asked.Words("read the pods") {
+		t.Fatalf("%v %+v", ok, got)
+	}
+	if _, ok := Denied(errors.New("connection reset"), asked, "read the pods"); ok {
+		t.Fatal("no refusal")
 	}
 }

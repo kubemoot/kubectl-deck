@@ -192,7 +192,8 @@ func (r resolver) serviceState(ctx context.Context, namespace, name string, remo
 	}
 	pods, err := r.client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: selectorOf(sr.svc)})
 	if err != nil {
-		return Endpoints{}, nil, classify(err, "the pods of Service "+name, mayList(kubeerr.Pods, namespace))
+		// the counts come from the slices, so a refused pod list does not lose them
+		return counts, nil, classify(err, "the pods of Service "+name, mayList(kubeerr.Pods, namespace))
 	}
 	var out []Replica
 	for i := range pods.Items {

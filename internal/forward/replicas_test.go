@@ -18,6 +18,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 )
 
 const (
@@ -275,5 +276,17 @@ func TestTheReplicaSetListIsNarrowedByTheDeploymentsSelector(t *testing.T) {
 	})
 	if _, err := Replicas(context.Background(), cs, ns, "deploy/"+appKV, "", "web"); err != nil || got != "app=grafana" {
 		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestAServiceKeepsItsEndpointCountsWhenItsPodsAreRefused(t *testing.T) {
+	cs := fleet()
+	cs.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "", errors.New("no"))
+	})
+	counts, reps, err := ServiceState(context.Background(), cs, ns, svcName, "http")
+	var refused kubeerr.RefusedError
+	if !errors.As(err, &refused) || refused.Refusal.Resource != kubeerr.Pods || len(reps) != 0 || counts.Total == 0 {
+		t.Fatalf("%+v %v %v", counts, reps, err)
 	}
 }
