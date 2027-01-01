@@ -23,7 +23,7 @@ DESCRIPTION Text from the cluster or the settings file can hold terminal escape 
 DEFINE PATH tui-package AS internal/tui
 DEFINE PATH root-command AS internal/cmd/root.go
 DEFINE NAME cluster-client-libraries AS k8s.io sigs.k8s.io internal/cluster
-DEFINE PATH stream-files AS internal/safego/safego.go main.go internal/cmd/root.go internal/cmd/tuicmd.go internal/cmd/app.go internal/platform/platform.go
+DEFINE PATH stream-files AS internal/safego/safego.go internal/cmd/root.go internal/cmd/tuicmd.go internal/cmd/app.go internal/platform/platform.go
 NEVER [terminal-strings-sanitized] a string deck draws or prints skips the sanitizer: the text UI draws only menu rows, and no source writes to the process streams except through the sanitizing writer
 NEVER [terminal-strings-sanitized/tui-reads-entries-or-the-cluster] a text UI source imports the entry package or one of the cluster client libraries, so it could draw a field nobody cleaned
 NEVER [terminal-strings-sanitized/prints-to-a-stream-directly] a source outside the stream files uses the process standard output or error, or the fmt functions Print, Printf and Println, which write unsanitized to the terminal
