@@ -27,8 +27,6 @@ go install github.com/kubemoot/kubectl-deck/cmd/kubectl-deck@latest
 kubectl deck version
 ```
 
-Releases up to 0.4.0 installed from the repository root.
-
 ### From a release archive
 
 Download the archive for your system and `checksums.txt` with its `checksums.txt.sigstore.json`, then:
