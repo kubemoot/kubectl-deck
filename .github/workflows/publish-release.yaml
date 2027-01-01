@@ -299,6 +299,18 @@ jobs:
             "provenance/kubectl-deck_${TAG#v}.intoto.jsonl"
           gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
 
+  # The published release, installed and checked as a user would (acceptance.yaml). A failure fails this run; the
+  # release stays published and its notes say FAIL.
+  acceptance:
+    name: Release acceptance
+    needs: [prepare, publish]
+    if: ${{ success() && !inputs.dry_run }}
+    permissions:
+      contents: write # the called workflow's report job edits the release notes; its other job reads only
+    uses: ./.github/workflows/acceptance.yaml
+    with:
+      tag: ${{ needs.prepare.outputs.final_tag }}
+
   # The krew-index version bump: the krew-release-bot reads .krew.yaml, takes the checksums of the six published
   # archives and opens the pull request against kubernetes-sigs/krew-index. It runs only after the immutable release
   # is public (it downloads the archives), only when krew-bump-plan.sh said so (krew_bump true, a real run, a final

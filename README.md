@@ -165,7 +165,8 @@ against slips: routes only by default, no logins copied, forwards only when aske
 ## Security
 
 deck never writes your kubeconfig, forwards listen on loopback only, deck clears the clipboard after a set time, and a
-link never carries a login. Releases are signed with Sigstore and carry build provenance. The threat model is in
+link never carries a login. Releases are signed with Sigstore, carry build provenance and are
+[checked after they are published](https://kubemoot.github.io/kubectl-deck/docs/acceptance/). The threat model is in
 [security](https://kubemoot.github.io/kubectl-deck/docs/security/); [report vulnerabilities privately](SECURITY.md).
 
 ## Feedback and help
