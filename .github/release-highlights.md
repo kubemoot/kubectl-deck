@@ -6,6 +6,7 @@
 - **`kubectl deck doctor <entry>`, and the `=` key in the menu.** Checks in order and stops at the first real cause: the Service or its pods are missing or not ready, no ready endpoints, the cluster rejected the route, the page does not answer, the certificate ended or does not match, a login wall, or a right your account lacks. Each cause comes with a one-line fix. `-o json` and exit codes for scripts. doctor decides between the route and the forward exactly as `open` and the menu do.
 - **A clipboard opt-out.** Set `KUBECTL_DECK_NO_CLIPBOARD=1`, or `settings.clipboard: false`, and deck never copies a login: it shows where the login is read from instead. Useful on shared machines and X11 desktops, where a copied login cannot be hidden from clipboard managers. A login sent as a header still works. It is an opt-out, not a lock.
 - **Release acceptance checks.** After each release, a workflow installs it as a user would, builds the tutorial on kind and checks six things: the catalog finds Grafana, an annotated app appears in its group, opening Grafana signs in, the same address survives a pod replacement, quitting cleans up, and a routes-only account can list but not forward or copy. The result is added to the release notes. Run the same checks yourself with `scripts/acceptance.sh`; see the Acceptance page.
+- **The command lives in `cmd/kubectl-deck`.** To install from source, run `go install github.com/kubemoot/kubectl-deck/cmd/kubectl-deck@latest`. krew, the release archives and the GitHub Action install as before.
 
 ### Fixed
 
@@ -15,7 +16,3 @@
 - A readiness probe failure from before the pod became ready is no longer shown on a healthy app.
 - The note about a namespace your account may not read names it once, and the permissions page explains the kube-system note.
 - The tutorial uses the maintained Grafana chart.
-
-### Changed
-
-- **Installing from source** is now `go install github.com/kubemoot/kubectl-deck/cmd/kubectl-deck@latest`: the command moved to `cmd/kubectl-deck`. krew, the release archives and the GitHub Action install as before.
