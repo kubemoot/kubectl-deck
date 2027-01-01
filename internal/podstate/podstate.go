@@ -85,12 +85,13 @@ type State struct {
 }
 
 // Read gathers the state of the pods behind the source. The pod set comes from forward, so the pods are the ones a forward
-// would choose among, and each pod is the object that list read: nothing is read twice. now dates the ages.
+// would choose among, and each pod is the object that list read: nothing is read twice. now dates the ages. With an error,
+// the state of a Service still holds the endpoint counts that were read.
 func Read(ctx context.Context, c kube.Client, src Source, now time.Time) (State, error) {
 	st := State{}
 	reps, err := st.collect(ctx, c, src)
 	if err != nil {
-		return State{}, err
+		return State{Service: st.Service, Endpoints: st.Endpoints}, err
 	}
 	st.PodsTotal = len(reps)
 	for _, r := range reps {

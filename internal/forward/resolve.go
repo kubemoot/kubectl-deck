@@ -33,11 +33,14 @@ var errNoReadyPod = errors.New("no Ready pod yet")
 // errUnforwardable means the target cannot be forwarded to until something changes.
 type errUnforwardable struct {
 	reason string
-	// denied is true when the cluster said Forbidden.
-	denied bool
+	// denied is true when the cluster said Forbidden, and refusal then says which right it refused.
+	denied  bool
+	refusal error
 }
 
 func (e errUnforwardable) Error() string { return e.reason }
+
+func (e errUnforwardable) Unwrap() error { return e.refusal }
 
 type resolver struct {
 	client kube.Client
@@ -374,8 +377,8 @@ func classify(err error, what string, asked kubeerr.Refusal) error {
 	if apierrors.IsNotFound(err) {
 		return errUnforwardable{reason: what + " was not found"}
 	}
-	if words, ok := kubeerr.Refused(err, asked, "read "+what); ok {
-		return errUnforwardable{reason: words, denied: true}
+	if refused, ok := kubeerr.Denied(err, asked, "read "+what); ok {
+		return errUnforwardable{reason: refused.Error(), denied: true, refusal: refused}
 	}
 	return fmt.Errorf("reading %s: %w", what, err)
 }

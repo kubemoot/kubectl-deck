@@ -124,6 +124,20 @@ func (r Refusal) Words(couldNot string) string {
 	return sanitize.Line("your account may not " + r.Right() + " " + forbiddenWord + ", so deck cannot " + couldNot + ". The Role for that right: " + r.RoleLink())
 }
 
+// RefusedError is a refusal as an error: errors.As gives a caller the right that was refused, and its text is Words.
+type RefusedError struct {
+	Refusal  Refusal
+	CouldNot string
+}
+
+func (e RefusedError) Error() string { return e.Refusal.Words(e.CouldNot) }
+
+// Denied is the refusal of the error as a RefusedError; ok is false when the error is not one.
+func Denied(err error, fallback Refusal, couldNot string) (RefusedError, bool) {
+	r, ok := RefusalOf(err, fallback)
+	return RefusedError{Refusal: r, CouldNot: couldNot}, ok
+}
+
 // Refused is Words for the refusal of the error; ok is false when the error is not one.
 func Refused(err error, fallback Refusal, couldNot string) (string, bool) {
 	r, ok := RefusalOf(err, fallback)
