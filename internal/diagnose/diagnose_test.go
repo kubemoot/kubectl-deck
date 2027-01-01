@@ -50,9 +50,13 @@ func TestEachCauseIsFoundInOrder(t *testing.T) {
 		change func(*Facts)
 		want   want
 	}{
-		"all is well":          {func(*Facts) {}, want{true, WayForward, ""}},
-		"missing":              {func(f *Facts) { f.Missing = "gone"; f.Pods = nil }, want{false, WayForward, CheckService}},
-		"refused read":         {func(f *Facts) { f.Refused = refusal }, want{false, WayForward, CheckPermissions}},
+		"all is well":  {func(*Facts) {}, want{true, WayForward, ""}},
+		"missing":      {func(f *Facts) { f.Missing = "gone"; f.Pods = nil }, want{false, WayForward, CheckService}},
+		"refused read": {func(f *Facts) { f.Refused = refusal }, want{false, WayForward, CheckPermissions}},
+		"refused read, route works": {func(f *Facts) {
+			f.Refused, f.Pods = refusal, nil
+			f.Routes = []routes.Result{working(nil, "", false)}
+		}, want{true, WayRoute, ""}},
 		"no ready pod":         {func(f *Facts) { f.Pods = &podstate.State{PodsTotal: 1} }, want{false, WayForward, CheckPods}},
 		"no pod":               {func(f *Facts) { f.Pods = &podstate.State{NoPods: true} }, want{false, WayForward, CheckPods}},
 		"no ready endpoint":    {func(f *Facts) { f.Pods.Endpoints = forward.Endpoints{Total: 1} }, want{false, WayForward, CheckEndpoints}},

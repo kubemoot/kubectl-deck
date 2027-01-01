@@ -182,11 +182,11 @@ func routeFor(f Facts) *routes.Result {
 	return unchecked(f.Routes)
 }
 
-func missing(f Facts, _ path) *Cause {
+func missing(f Facts, way path) *Cause {
 	switch {
 	case f.Missing != "":
 		return &Cause{CheckService, f.Missing, "create it, or correct the entry or the annotation that names it"}
-	case f.Refused != "":
+	case f.Refused != "" && way.route == nil:
 		return &Cause{CheckPermissions, f.Refused, fixPermissions}
 	}
 	return nil
@@ -279,6 +279,9 @@ func certificate(f Facts, way path) *Cause {
 // way to the page is another.
 func otherNotes(f Facts, way path) []string {
 	var out []string
+	if f.Refused != "" {
+		out = append(out, f.Refused)
+	}
 	if way.route != nil && way.route.Skipped {
 		out = append(out, "no request was sent to "+way.address+": checkLinks does not allow one")
 	}

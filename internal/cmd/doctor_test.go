@@ -84,6 +84,14 @@ func TestDoctorReportsARefusedReadAsTheCause(t *testing.T) {
 	saysRefused(t, r.Cause.Summary, "list pods in namespace mon")
 }
 
+func TestStatusSaysTheRightOnceWhenThePodsAreRefused(t *testing.T) {
+	h := statusHarness(t, forbid(statusCluster(true), listVerb, "pods"))
+	err := h.run(t, "status", "svc/grafana", "-n", "mon")
+	if err == nil || strings.HasPrefix(err.Error(), "reading ") || strings.Count(err.Error(), "may not") != 1 {
+		t.Fatalf("%v", err)
+	}
+}
+
 func TestDoctorSaysAnEntrysServiceIsMissing(t *testing.T) {
 	h := statusHarness(t, fake.NewSimpleClientset())
 	r, err := doctorReport(t, h, "Grafana")
