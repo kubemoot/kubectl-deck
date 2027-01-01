@@ -53,16 +53,18 @@ type Facts struct {
 	Refused string
 	// Pods is the state of the pods behind the target; nil when the entry has none, as a link.
 	Pods *podstate.State
-	// Routes are the public routes of the Service.
+	// Routes are the public routes of the Service, and Taken the one open goes by in place of the forward, nil when it
+	// forwards.
 	Routes []routes.Result
-	// Production says the context is production, where only a route opens a page.
-	Production bool
-	// RouteOnly says the entry is a link a route publishes, so a route is the only way.
-	RouteOnly bool
-	// ForwardOnly says the entry asks for its port-forward or proxy, so no route takes its place.
-	ForwardOnly bool
-	// ViaProxy says the entry goes through the service proxy.
-	ViaProxy bool
+	Taken  *routes.Result
+	// Production says the context is production, where only a route opens a page, and ProductionWhy why none does.
+	Production    bool
+	ProductionWhy string
+	// ViaProxy says the entry goes through the service proxy, and NoFallback that the entry names its way, so a refused
+	// forward does not give way to the proxy.
+	ViaProxy, NoFallback bool
+	// PodsUnread says why the pods could not be read when the forward does not need them.
+	PodsUnread string
 	// ForwardRefused and ProxyRefused are the refusals of the forward and of the proxy, "" when allowed or not known.
 	ForwardRefused, ProxyRefused string
 	// Link is the look at the address of a plain link; nil when no request was sent.
@@ -136,36 +138,13 @@ type path struct {
 	link          *portcheck.Public
 }
 
-// best is the first route that answers as a web page.
-func best(found []routes.Result) *routes.Result {
-	for i := range found {
-		if found[i].Working {
-			return &found[i]
-		}
-	}
-	return nil
-}
-
-// unchecked is the first route deck was not allowed to send a request to.
-func unchecked(found []routes.Result) *routes.Result {
-	for i := range found {
-		if found[i].Skipped && found[i].URL != "" {
-			return &found[i]
-		}
-	}
-	return nil
-}
-
 func chooseWay(f Facts) path {
-	if f.Link != nil || f.LinkURL != "" {
-		return path{name: WayLink, address: f.LinkURL, link: f.Link}
-	}
-	routeNeeded := f.Production || f.RouteOnly
-	if r := routeFor(f); r != nil && (routeNeeded || !f.ForwardOnly) {
-		return path{name: WayRoute, address: r.URL, route: r}
-	}
 	switch {
-	case routeNeeded:
+	case f.LinkURL != "":
+		return path{name: WayLink, address: f.LinkURL, link: f.Link}
+	case f.Taken != nil && (!f.Production || f.ProductionWhy == ""):
+		return path{name: WayRoute, address: f.Taken.URL, route: f.Taken}
+	case f.Production && f.ProductionWhy != "":
 		return path{name: WayRoute}
 	case f.ViaProxy:
 		return path{name: WayProxy}
@@ -173,20 +152,11 @@ func chooseWay(f Facts) path {
 	return path{name: WayForward}
 }
 
-// routeFor is the route the page goes by: the first that works, else, for a link a route publishes, the first that deck
-// was not allowed to look at, since the link opens either way.
-func routeFor(f Facts) *routes.Result {
-	if r := best(f.Routes); r != nil || !f.RouteOnly {
-		return r
-	}
-	return unchecked(f.Routes)
-}
-
-func missing(f Facts, way path) *Cause {
+func missing(f Facts, _ path) *Cause {
 	switch {
 	case f.Missing != "":
 		return &Cause{CheckService, f.Missing, "create it, or correct the entry or the annotation that names it"}
-	case f.Refused != "" && way.route == nil:
+	case f.Refused != "":
 		return &Cause{CheckPermissions, f.Refused, fixPermissions}
 	}
 	return nil
@@ -213,19 +183,16 @@ func endpoints(f Facts, _ path) *Cause {
 		fmt.Sprintf("check the Service's port and selector: kubectl get endpointslices -n %s", f.Namespace)}
 }
 
-// route is the cause when only a route opens the page and none works.
+// route is the cause when only a route opens the page and none does.
 func route(f Facts, way path) *Cause {
 	if way.name != WayRoute || way.route != nil {
 		return nil
 	}
-	fix := "publish an HTTPRoute or Ingress for the Service, or fix the one it has"
-	if f.Production && !f.RouteOnly {
-		fix += "; " + fixOwnForward
+	summary := "no public route opens it: " + f.ProductionWhy
+	if len(f.Routes) > 0 {
+		summary += "; " + broken(f.Routes[0])
 	}
-	if len(f.Routes) == 0 {
-		return &Cause{CheckRoute, "no public route leads to the Service", fix}
-	}
-	return &Cause{CheckRoute, broken(f.Routes[0]), fix}
+	return &Cause{CheckRoute, summary, "publish an HTTPRoute or Ingress for the Service, or fix the one it has; " + fixOwnForward}
 }
 
 // broken words a route that does not work: its state, and what is known about why.
@@ -237,12 +204,26 @@ func broken(r routes.Result) string {
 	return text
 }
 
-// page is the cause when a link's own address does not answer as a web page.
-func page(_ Facts, way path) *Cause {
-	if way.link == nil || way.link.Page {
+// page is the cause when a link's own address does not answer as a web page; the route that publishes it says more.
+func page(f Facts, way path) *Cause {
+	if way.name != WayLink {
 		return nil
 	}
-	return &Cause{CheckPage, way.address + " does not answer as a web page: " + way.link.Line, "check the address and that the application is up"}
+	if way.link == nil {
+		// nothing was sent: a route the cluster rejected is still known not to work
+		if len(f.Routes) > 0 && f.Routes[0].Rejected != "" {
+			return &Cause{CheckRoute, broken(f.Routes[0]), "fix the route"}
+		}
+		return nil
+	}
+	if way.link.Page {
+		return nil
+	}
+	summary := way.address + " does not answer as a web page: " + way.link.Line
+	if len(f.Routes) > 0 {
+		summary += "; " + broken(f.Routes[0])
+	}
+	return &Cause{CheckPage, summary, "check the address and that the application is up"}
 }
 
 // certOf is the certificate of the page's address, or nil.
@@ -279,8 +260,8 @@ func certificate(f Facts, way path) *Cause {
 // way to the page is another.
 func otherNotes(f Facts, way path) []string {
 	var out []string
-	if f.Refused != "" {
-		out = append(out, f.Refused)
+	if f.PodsUnread != "" {
+		out = append(out, f.PodsUnread)
 	}
 	if way.route != nil && way.route.Skipped {
 		out = append(out, "no request was sent to "+way.address+": checkLinks does not allow one")
@@ -288,8 +269,17 @@ func otherNotes(f Facts, way path) []string {
 	if cert := certOf(way); cert != nil && cert.NotAfter.Sub(f.Now) < renewSoon {
 		out = append(out, "the certificate ends on "+cert.NotAfter.UTC().Format(time.DateOnly))
 	}
-	for _, r := range f.Routes {
-		if way.name != WayRoute && !r.Working && !r.Skipped {
+	return append(out, unusedBroken(f.Routes, way)...)
+}
+
+// unusedBroken words the routes that do not work when the page is reached another way.
+func unusedBroken(found []routes.Result, way path) []string {
+	if way.name == WayRoute || way.name == WayLink {
+		return nil
+	}
+	var out []string
+	for _, r := range found {
+		if !r.Working && !r.Skipped {
 			out = append(out, broken(r))
 		}
 	}
@@ -318,7 +308,7 @@ func permissions(f Facts, r *Report) *Cause {
 		return &Cause{CheckPermissions, f.ProxyRefused, fixPermissions}
 	case r.Way != WayForward || f.ForwardRefused == "":
 		return nil
-	case f.ProxyRefused == "" && !f.ForwardOnly:
+	case f.ProxyRefused == "" && !f.NoFallback:
 		r.Way = WayProxy
 		r.Notes = append(r.Notes, "the port-forward is refused, so deck serves the page through the service proxy")
 		return nil

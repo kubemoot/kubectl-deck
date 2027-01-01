@@ -7,6 +7,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/kubemoot/kubectl-deck/internal/discovery"
+	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 )
 
 const (
@@ -38,10 +39,18 @@ func (f *Finder) judgeGrant(ctx context.Context, r *Route, q Query) {
 	note := "the HTTPRoute is in namespace " + cut(r.Namespace) + " and no ReferenceGrant in namespace " + cut(q.Namespace) +
 		" allows it to reach the Service, so deck does not open it"
 	if err != nil {
-		note = "the HTTPRoute is in namespace " + cut(r.Namespace) + " and deck cannot list the ReferenceGrants of namespace " +
-			cut(q.Namespace) + " (" + words(err) + "), so deck does not open it"
+		note = "the HTTPRoute is in namespace " + cut(r.Namespace) + ": " + grantsUnread(err, cut(q.Namespace))
 	}
 	r.reject(discovery.GrantRefusal(err), note)
+}
+
+// grantsUnread says why the grants of the namespace could not be read and what follows.
+func grantsUnread(err error, namespace string) string {
+	asked := kubeerr.Refusal{Verb: kubeerr.VerbList, Resource: "referencegrants", Namespace: namespace}
+	if said, ok := kubeerr.Refused(err, asked, "list the ReferenceGrants that could allow the route, and does not open it"); ok {
+		return said
+	}
+	return "deck cannot list the ReferenceGrants of namespace " + namespace + " (" + words(err) + "), so deck does not open it"
 }
 
 // grants are the ReferenceGrants of the namespace, else why they were not listed.

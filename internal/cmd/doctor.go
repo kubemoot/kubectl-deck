@@ -30,9 +30,9 @@ func (a *app) doctorCmd() *cobra.Command {
 		Short: "Say why an entry's web page does not load, and how to fix it",
 		Long: `Check why the web page of an entry, a Service or a workload does not load. The checks run in this order and stop at
 the first real cause, each with a one-line fix: the Service or its pods are missing or not ready; the Service has no ready
-endpoint; only a route opens the page (production, or a link a route publishes, or a refused forward) and none works; the
-certificate is wrong or has ended; a login wall answers in front; the account may not do what opening needs. It only reads
-the cluster, and sends a request to a route or a link only when checkLinks allows it.
+endpoint; no public route opens the page in production, or a link does not answer; the certificate is wrong or has ended;
+a login wall answers in front; the account may not do what opening needs. It takes the way open takes, only reads the
+cluster, and sends a request to a route or a link only when checkLinks allows it.
 
 A login wall is reported and does not fail the check: you sign in on the page.
 
@@ -155,9 +155,14 @@ func (a *app) linkFacts(ctx context.Context, m *session.Menu, e entry.Entry, fac
 	return facts
 }
 
-// routeEntryFacts reads the backend of the entry a route publishes, and keeps that route's own result.
+// routeEntryFacts judges a link a route publishes, which open opens as it is: a look at its address, the pods of the
+// backend when it has one, and what the route itself says.
 func (a *app) routeEntryFacts(ctx context.Context, s *session.Session, m *session.Menu, e entry.Entry, facts diagnose.Facts) (diagnose.Facts, error) {
-	facts.RouteOnly = true
+	facts.Production = false // a link opens as usual in production
+	facts = a.linkFacts(ctx, m, e, facts)
+	if e.Backend == "" {
+		return facts, nil
+	}
 	target, err := routeTarget(m, e)
 	facts, err = a.targetFacts(ctx, s, m, target, facts, err)
 	var own []routes.Result
@@ -166,9 +171,7 @@ func (a *app) routeEntryFacts(ctx context.Context, s *session.Session, m *sessio
 			own = append(own, r)
 		}
 	}
-	if len(own) > 0 {
-		facts.Routes = own
-	}
+	facts.Routes, facts.Taken = own, nil
 	return facts, err
 }
 
@@ -179,10 +182,6 @@ func (a *app) targetFacts(ctx context.Context, s *session.Session, m *session.Me
 		return facts, err
 	}
 	facts.Namespace, facts.Target = t.source.Namespace, t.source.Target
-	if t.entry != nil {
-		facts.ViaProxy = t.entry.Via == entry.ViaProxy
-		facts.ForwardOnly = t.entry.Via != "" || t.entry.HeaderLogin()
-	}
 	client := s.Current().Client
 	if done, err := readFailed(&facts, t, findTarget(ctx, client, &t)); done {
 		return facts, err
@@ -196,13 +195,26 @@ func (a *app) targetFacts(ctx context.Context, s *session.Session, m *session.Me
 		return facts, err
 	case !done:
 		facts.Pods = &st
-		accessFacts(ctx, s, &facts)
-	case facts.Refused == "":
+	case facts.Refused != "" && t.ref.Kind == entry.ResService:
+		// a Service is forwarded by its EndpointSlices, so a refusal to read its pods does not stop the open
+		facts.PodsUnread, facts.Refused = facts.Refused, ""
+	default:
 		return facts, nil
 	}
-	// a route may open the page of someone who may not read the pods
-	a.routeFacts(ctx, s, m, t, &facts)
+	e := t.asEntry()
+	a.routeFacts(ctx, s, m, e, &facts)
+	if facts.LinkURL == "" {
+		accessFacts(ctx, s, e, &facts)
+	}
 	return facts, nil
+}
+
+// asEntry is the entry of the target, else the forward open would make of it.
+func (t statusTarget) asEntry() entry.Entry {
+	if t.entry != nil {
+		return *t.entry
+	}
+	return entry.Entry{Name: t.source.Target, Kind: entry.KindForward, Namespace: t.source.Namespace, Target: t.source.Target}
 }
 
 // readFailed turns the failure of a read into a fact: a missing object of an entry, or a refusal. done says the facts
@@ -222,23 +234,42 @@ func readFailed(facts *diagnose.Facts, t statusTarget, err error) (done bool, ou
 	return true, nil
 }
 
-// routeFacts reads and checks the public routes of a Service, under the link-check settings.
-func (a *app) routeFacts(ctx context.Context, s *session.Session, m *session.Menu, t statusTarget, facts *diagnose.Facts) {
-	e := entry.Entry{Name: t.source.Target, Kind: entry.KindForward, Namespace: t.source.Namespace, Target: t.source.Target}
-	if t.entry != nil {
-		e = *t.entry
-	}
+// routeFacts reads and checks the public routes of a Service, under the link-check settings, and chooses among them as
+// open does.
+func (a *app) routeFacts(ctx context.Context, s *session.Session, m *session.Menu, e entry.Entry, facts *diagnose.Facts) {
 	q, ok := routeQuery(e)
 	if !ok {
+		if facts.Production && facts.LinkURL == "" {
+			facts.ProductionWhy = whyNotAService
+		}
 		return
 	}
+	book := a.readRoutes(ctx, s, m, e, q, facts)
+	var best routes.Result
+	taken := false
+	switch {
+	case facts.Production:
+		_, best, facts.ProductionWhy = productionRoute(e, routesEnabled(m.File), false, book, nil)
+		taken = facts.ProductionWhy == ""
+	case a.takesRoutes(m, e):
+		_, best, taken = publicLink(e, book)
+	}
+	if taken {
+		clean := best.Clean()
+		facts.Taken = &clean
+	}
+}
+
+// readRoutes looks for the routes of the entry and puts them in the facts. The book is nil when checkLinks is off or the
+// cluster has none to read.
+func (a *app) readRoutes(ctx context.Context, s *session.Session, m *session.Menu, e entry.Entry, q routes.Query, facts *diagnose.Facts) *routes.Book {
 	var book *routes.Book
 	if routesEnabled(m.File) {
 		book = a.bookOf(s)
 	}
 	if book == nil {
 		facts.Notes = append(facts.Notes, `the public routes were not looked at: checkLinks is "off" or they cannot be read`)
-		return
+		return nil
 	}
 	a.lookAtRoutes(ctx, m, book, []entry.Entry{e})
 	found, _ := book.Lookup(e.Name)
@@ -248,24 +279,22 @@ func (a *app) routeFacts(ctx context.Context, s *session.Session, m *session.Men
 	for _, u := range book.Unread(q) {
 		facts.Notes = append(facts.Notes, fmt.Sprintf("could not read %s: %s", u.Kind, u.Why))
 	}
+	return book
 }
 
 // accessFacts asks the API server whether the account may forward to the pods, and may use the service proxy.
-func accessFacts(ctx context.Context, s *session.Session, facts *diagnose.Facts) {
-	client := s.Current().Client
-	may := func(verb, resource, sub string) bool {
-		review := &authv1.SelfSubjectAccessReview{Spec: authv1.SelfSubjectAccessReviewSpec{
-			ResourceAttributes: &authv1.ResourceAttributes{Namespace: facts.Namespace, Verb: verb, Resource: resource, Subresource: sub},
-		}}
-		got, err := client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, review, metav1.CreateOptions{})
-		// A review that cannot be asked says nothing, so the open itself is left to tell.
-		return err != nil || got.Status.Allowed
-	}
+func accessFacts(ctx context.Context, s *session.Session, e entry.Entry, facts *diagnose.Facts) {
+	facts.ViaProxy, facts.NoFallback = e.Via == entry.ViaProxy, e.Via != ""
 	ns := facts.Namespace
-	if !may(kubeerr.VerbCreate, kubeerr.Pods, "portforward") {
+	review := &authv1.SelfSubjectAccessReview{Spec: authv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authv1.ResourceAttributes{
+		Namespace: ns, Verb: kubeerr.VerbCreate, Resource: kubeerr.Pods, Subresource: "portforward",
+	}}}
+	got, err := s.Current().Client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, review, metav1.CreateOptions{})
+	// A review that cannot be asked says nothing, so the open itself is left to tell.
+	if err == nil && !got.Status.Allowed {
 		facts.ForwardRefused = kubeerr.Refusal{Verb: kubeerr.VerbCreate, Resource: kubeerr.PortForwards, Namespace: ns}.Words("forward to the pods")
 	}
-	if !may(kubeerr.VerbGet, kubeerr.Services, "proxy") {
-		facts.ProxyRefused = kubeerr.Refusal{Verb: kubeerr.VerbGet, Resource: kubeerr.ServiceProxy, Namespace: ns}.Words("serve the page through the service proxy")
+	if resource, allowed := s.ProxyAllowed(ctx, e); !allowed && resource != "" {
+		facts.ProxyRefused = kubeerr.Refusal{Verb: kubeerr.VerbGet, Resource: resource + "/proxy", Namespace: ns}.Words("serve the page through the service proxy")
 	}
 }
