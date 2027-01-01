@@ -36,7 +36,7 @@ deck is one Go binary that runs on your machine. `cmd/kubectl-deck` starts the c
 | Settings page | `settings` | a local web server that edits the settings file |
 | Doors to the system | `execx`, `loopback`, `lock` | the only places that start programs and open listeners, and the lock records |
 
-`internal/repocheck` holds only tests: of the krew manifest, the release workflows and signing, the reproducible build
+`test/repocheck` holds only tests: of the krew manifest, the release workflows and signing, the reproducible build
 settings and the roadmap. `cmd/kubectl-deck/auth_plugins_medium_test.go` stays beside `main.go`, because it builds and runs that package.
 
 The command line and the text UI drive the same packages. The rules that hold the structure are in
