@@ -76,6 +76,8 @@ type State struct {
 	// Container is the serving container, the one that exposes the forward's port, else the first.
 	Container string
 	Event     *Event
+	// FailedBeforeReady is true when a probe failure was left out because its pod has become ready since.
+	FailedBeforeReady bool
 	// EventsDenied is true when the account may not list events; EventsFailed when listing failed for another reason.
 	EventsDenied, EventsFailed bool
 	// EventsRefusal words the refusal of the events list, when there is one.

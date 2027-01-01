@@ -96,6 +96,8 @@ func (s State) eventLine() string {
 		return "probe events: " + s.EventsRefusal
 	case s.EventsFailed:
 		return "probe events could not be read"
+	case s.Event == nil && s.FailedBeforeReady:
+		return "probe failures: none since the pod became ready"
 	case s.Event == nil:
 		return "probe failures: none recorded"
 	}
