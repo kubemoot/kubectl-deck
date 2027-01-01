@@ -76,7 +76,7 @@ cp "$HERE/package.json" "$HERE/package-lock.json" "$HERE/capture.mjs" "$WORK/pw/
 # The banner shows the latest release the tags name; a clone with no release tag builds as a development build.
 VERSION=$(git -C "$ROOT" tag --list 'v*' --sort=-v:refname | awk '!/-/ { sub(/^v/, ""); print; exit }')
 VERSION_FLAGS=${VERSION:+-X github.com/kubemoot/kubectl-deck/internal/version.Version=$VERSION}
-(cd "$ROOT" && CGO_ENABLED=0 go build -ldflags "$VERSION_FLAGS" -o "$WORK/bin/kubectl-deck" .)
+(cd "$ROOT" && CGO_ENABLED=0 go build -ldflags "$VERSION_FLAGS" -o "$WORK/bin/kubectl-deck" ./cmd/kubectl-deck)
 
 # --- fake clipboard programs, first on PATH: a copy is discarded and a paste is empty (powershell.exe is what deck runs
 # from WSL) ---

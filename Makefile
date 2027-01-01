@@ -16,7 +16,7 @@ GOVULNCHECK_VERSION ?= v1.11.0
 
 .PHONY: build
 build: ## Build the kubectl-deck binary
-	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o $(BINARY) .
+	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o $(BINARY) ./cmd/kubectl-deck
 
 .PHONY: build-all
 build-all: ## Compile every package (nothing is written)

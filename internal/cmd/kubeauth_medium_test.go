@@ -3,7 +3,7 @@
 package cmd
 
 // The credential plugin a kubeconfig can name works through deck's flags. The auth-provider plugins are registered by
-// main, so their test builds main: see auth_plugins_medium_test.go.
+// main, so their test builds main: see cmd/kubectl-deck/auth_plugins_medium_test.go.
 
 import (
 	"context"

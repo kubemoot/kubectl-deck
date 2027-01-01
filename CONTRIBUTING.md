@@ -26,7 +26,7 @@ The maintainer decides, in the pull request or issue where the question is raise
 
 ## How deck is built
 
-deck is one Go binary that runs on your machine. `main.go` starts the commands in `internal/cmd`.
+deck is one Go binary that runs on your machine. `cmd/kubectl-deck` starts the commands in `internal/cmd`.
 
 | Part | Packages | What it does |
 |------|----------|--------------|
@@ -37,7 +37,7 @@ deck is one Go binary that runs on your machine. `main.go` starts the commands i
 | Doors to the system | `execx`, `loopback`, `lock` | the only places that start programs and open listeners, and the lock records |
 
 `internal/repocheck` holds only tests: of the krew manifest, the release workflows and signing, the reproducible build
-settings and the roadmap. `auth_plugins_medium_test.go` stays beside `main.go`, because it builds and runs that package.
+settings and the roadmap. `cmd/kubectl-deck/auth_plugins_medium_test.go` stays beside `main.go`, because it builds and runs that package.
 
 The command line and the text UI drive the same packages. The rules that hold the structure are in
 [architecture/adl/](architecture/adl/), and the security design is in [docs/security.md](docs/security.md).
