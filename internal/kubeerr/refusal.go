@@ -98,6 +98,8 @@ func (r Refusal) Right() string {
 		text += " " + r.Name
 	}
 	switch {
+	case r.Resource == Namespaces && r.Name != "":
+		return text // a namespace is named by itself
 	case r.Namespace != "":
 		return text + " in namespace " + r.Namespace
 	case r.Name != "":
