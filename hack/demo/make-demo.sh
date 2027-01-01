@@ -32,8 +32,8 @@ TTYD_VERSION=1.7.7
 TTYD_SHA256=8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
 # renovate: datasource=helm depName=headlamp registryUrl=https://kubernetes-sigs.github.io/headlamp/
 HEADLAMP_CHART_VERSION=0.40.0
-# renovate: datasource=helm depName=grafana registryUrl=https://grafana.github.io/helm-charts
-GRAFANA_CHART_VERSION=10.1.4
+# renovate: datasource=helm depName=grafana registryUrl=https://grafana-community.github.io/helm-charts
+GRAFANA_CHART_VERSION=15.9.0
 # renovate: datasource=docker depName=kindest/node
 KIND_NODE_VERSION=v1.35.0
 KIND_NODE_IMAGE=kindest/node:$KIND_NODE_VERSION
@@ -89,9 +89,9 @@ done
 kind delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" >/dev/null 2>&1 || true
 kind create cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" --image "$KIND_NODE_IMAGE" --wait 120s
 helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/ --force-update >/dev/null
-helm repo add grafana https://grafana.github.io/helm-charts --force-update >/dev/null
+helm repo add grafana-community https://grafana-community.github.io/helm-charts --force-update >/dev/null
 helm install headlamp headlamp/headlamp --version "$HEADLAMP_CHART_VERSION" -n headlamp --create-namespace --wait --timeout 5m
-helm install grafana grafana/grafana --version "$GRAFANA_CHART_VERSION" -n monitoring --create-namespace \
+helm install grafana grafana-community/grafana --version "$GRAFANA_CHART_VERSION" -n monitoring --create-namespace \
   -f "$HERE/grafana-values.yaml" --set-file "dashboards.demo.cluster-overview.json=$HERE/dashboard.json" --wait --timeout 5m
 # Grafana's login, as the tutorial sets it: Enter copies it (to the fake clipboard) and the menu shows where it is read from.
 kubectl -n monitoring annotate service grafana --overwrite \

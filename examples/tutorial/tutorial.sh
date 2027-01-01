@@ -15,8 +15,8 @@ if [ "${1:-}" = delete ]; then
 fi
 
 kind create cluster --name "${cluster}" --wait 120s
-helm repo add grafana https://grafana.github.io/helm-charts --force-update >/dev/null
-helm install grafana grafana/grafana --namespace monitoring --create-namespace --wait
+helm repo add grafana-community https://grafana-community.github.io/helm-charts --force-update >/dev/null
+helm install grafana grafana-community/grafana --namespace monitoring --create-namespace --wait
 kubectl -n monitoring annotate service grafana \
   deck.kubemoot.org/credential=secret:grafana/admin-password \
   deck.kubemoot.org/user=admin

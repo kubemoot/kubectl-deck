@@ -25,7 +25,7 @@ bash tutorial.sh
 export KUBECONFIG=$PWD/kubeconfig
 ```
 
-It creates a kind cluster, installs Grafana from its Helm chart, annotates Grafana's Service with where its admin
+It creates a kind cluster, installs Grafana from the community Grafana Helm chart, annotates Grafana's Service with where its admin
 password lives, and deploys `hello`, a small web app with the [Homepage](https://gethomepage.dev) annotations that give
 it a name and a group.
 
