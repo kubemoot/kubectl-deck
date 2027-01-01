@@ -392,17 +392,25 @@ func (c *controller) way(e entry.Entry, forward bool) (entry.Entry, string, erro
 // routeOrForward is the entry as a link to its first public route that answers, and the words that say so; or the entry
 // as it is when none answers or the forward was asked for, with the words that say why its routes are not used.
 func (c *controller) routeOrForward(e entry.Entry, forward bool) (entry.Entry, string) {
-	if forward || e.Via == entry.ViaProxy || e.HeaderLogin() {
-		return e, ""
+	ask := wayAsk{forward: forward}
+	way := wayOf(c.routesOn(), e, ask, c.currentBook)
+	if way.taken {
+		return way.link, viaWords(way.best, "p")
 	}
-	if link, best, ok := publicLink(e, c.currentBook()); ok {
-		return link, viaWords(best, "p")
+	if !takesRoutes(c.routesOn(), e, ask) {
+		return e, ""
 	}
 	if book := c.currentBook(); book != nil {
 		found, _ := book.Lookup(e.Name)
 		return e, unusedRoutes(found)
 	}
 	return e, ""
+}
+
+// routesOn says the settings let the menu look at public routes.
+func (c *controller) routesOn() bool {
+	m := c.cur()
+	return m == nil || routesEnabled(m.File)
 }
 
 // opened is the result of opening the entry: the status line, and the warning when no login was set.

@@ -46,7 +46,7 @@ func (a *app) chooseWay(ctx context.Context, errOut io.Writer, s *session.Sessio
 		return plan, nil
 	}
 	var book *routes.Book
-	way := a.wayOf(m, plan.e, true, a.findRoutes(ctx, s, m, plan.e, &book))
+	way := wayOf(routesEnabled(m.File), plan.e, a.ask(true), a.findRoutes(ctx, s, m, plan.e, &book))
 	if way.why != "" {
 		return plan, refusedInProduction(plan.e.Name, way.why, forwardOption)
 	}
@@ -54,8 +54,8 @@ func (a *app) chooseWay(ctx context.Context, errOut io.Writer, s *session.Sessio
 	return openPlan{e: way.link}, nil
 }
 
-// openWay is how open reaches a forward: through link, a copy of the entry for the public route best, when taken; else by
-// the port-forward. why is set in a production context with no route to take, where open refuses.
+// openWay is how deck reaches a forward: through link, a copy of the entry for the public route best, when taken; else by
+// the port-forward. why is set in a production context with no route to take, where nothing opens.
 type openWay struct {
 	link  entry.Entry
 	best  routes.Result
@@ -63,20 +63,43 @@ type openWay struct {
 	why   string
 }
 
-// wayOf is the one choice between a public route and the forward, which open and doctor both make. find gives the routes of
-// the cluster with those of the entry looked at, or nil when they cannot be read; it is called only when a route may be
-// taken.
-func (a *app) wayOf(m *session.Menu, e entry.Entry, production bool, find func() *routes.Book) openWay {
-	if production && !a.forward {
-		needsForward := a.resPort != "" || a.resPath != "" || a.via == entry.ViaProxy
-		link, best, why := productionRoute(e, routesEnabled(m.File), needsForward, find)
+// wayAsk is what is asked of the choice of way: the context is production, the port-forward was asked for (--forward, or p
+// in the menu), or something only a forward does was (--port, --path, --via proxy).
+type wayAsk struct{ production, forward, needsForward bool }
+
+// ask is what the flags of the command line ask of the choice of way.
+func (a *app) ask(production bool) wayAsk {
+	return wayAsk{production: production, forward: a.forward, needsForward: a.resPort != "" || a.resPath != "" || a.via == entry.ViaProxy}
+}
+
+// wayOf is the one choice between a public route and the forward, which open, the menu and doctor all make. checks says
+// the settings let deck look at routes. find gives the routes of the cluster, or nil when they cannot be read; it is called
+// only when a route may be taken.
+func wayOf(checks bool, e entry.Entry, ask wayAsk, find func() *routes.Book) openWay {
+	if ask.production && !ask.forward {
+		link, best, why := productionRoute(e, checks, ask.needsForward, find)
 		return openWay{link: link, best: best, taken: why == "", why: why}
 	}
-	if !a.takesRoutes(m, e) {
+	if !takesRoutes(checks, e, ask) {
 		return openWay{link: e}
 	}
 	link, best, ok := publicLink(e, find())
 	return openWay{link: link, best: best, taken: ok}
+}
+
+// forwardOnly says whether only deck's own forward does for the entry: it was asked for, or the entry uses the service
+// proxy or a header login, which a route cannot carry.
+func forwardOnly(e entry.Entry, ask wayAsk) bool {
+	return ask.forward || ask.needsForward || e.Via == entry.ViaProxy || e.HeaderLogin()
+}
+
+// forwardAsked is forwardOnly for what the flags of the command line ask.
+func (a *app) forwardAsked(e entry.Entry) bool { return forwardOnly(e, a.ask(false)) }
+
+// takesRoutes says whether a public route may take the place of the entry's forward.
+func takesRoutes(checks bool, e entry.Entry, ask wayAsk) bool {
+	_, ok := routeQuery(e)
+	return ok && checks && !forwardOnly(e, ask)
 }
 
 // findRoutes is the find of wayOf for the command line, which waits for the look at the entry's routes. It leaves the book
@@ -131,15 +154,14 @@ func whyNone(f routes.Found) string {
 
 // productionLink is what Enter opens in the menu of a production context: the public route, else why it cannot.
 func (c *controller) productionLink(e entry.Entry) (entry.Entry, string, error) {
-	book := c.currentBook()
-	link, best, why := productionRoute(e, routesEnabled(c.cur().File), false, func() *routes.Book { return book })
-	switch why {
+	way := wayOf(c.routesOn(), e, wayAsk{production: true}, c.currentBook)
+	switch way.why {
 	case "":
-		return link, viaWords(best, "p"), nil
+		return way.link, viaWords(way.best, "p"), nil
 	case whyUnchecked:
 		return e, "", errors.New("production context: the public routes of " + sanitize.Line(e.Name) + " are still being checked; press enter again")
 	}
-	return e, "", refusedInProduction(e.Name, why, "p")
+	return e, "", refusedInProduction(e.Name, way.why, "p")
 }
 
 // policyCmd prints the manifest of the cluster's label. It reads and applies nothing.

@@ -149,7 +149,7 @@ func TestWayOfIsTheChoiceOpenAndDoctorShare(t *testing.T) {
 			h.app.lookAtRoutes(context.Background(), m, book, sample()[:1])
 			return book
 		}
-		got := h.app.wayOf(m, sample()[0], c.production, find)
+		got := wayOf(true, sample()[0], h.app.ask(c.production), find)
 		if got.taken != c.taken || got.why != c.why {
 			t.Errorf("%s: %+v", name, got)
 		}
