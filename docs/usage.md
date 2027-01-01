@@ -37,7 +37,8 @@ the same reason. Nothing of the cluster is listed until you start deck again.
 | `h` | hide the entry, or unhide it when hidden rows are shown; saved to the settings file |
 | `a` | show or hide the hidden entries |
 | `.` | show the HTTP Services of the namespace in place of the menu, or go back to it (see [When nothing is found](#when-nothing-is-found)) |
-| `:` | press `:` in the menu to type a deck command without leaving it: what you would type after `kubectl deck` (`open`, `routes`, `status`, `annotate` or `stop`), such as `status grafana` or `routes headlamp`. It starts filled with `open` and the selected entry; Enter runs it and its output shows in a panel that scrolls. Up and down recall earlier commands of this run, Ctrl+U clears the line, Ctrl+W deletes a word, Home and End move the cursor, and typing `routes`, `status`, `annotate`, `stop` or `open` and a space replaces the filled line; Esc closes it (see [CLI and menu](#cli-and-menu)) |
+| `:` | press `:` in the menu to type a deck command without leaving it: what you would type after `kubectl deck` (`open`, `routes`, `status`, `annotate`, `stop` or `doctor`), such as `status grafana` or `routes headlamp`. It starts filled with `open` and the selected entry; Enter runs it and its output shows in a panel that scrolls. Up and down recall earlier commands of this run, Ctrl+U clears the line, Ctrl+W deletes a word, Home and End move the cursor, and typing `routes`, `status`, `annotate`, `stop`, `doctor` or `open` and a space replaces the filled line; Esc closes it (see [CLI and menu](#cli-and-menu)) |
+| `=` | why the selected entry's page does not load, and how to fix it, as `doctor` prints it |
 | `@` | the annotations of the selected entry's Service, as `annotate` prints them |
 | `/` | filter the page by name, group or description (fuzzy), and by tag with `tag:<t>` words; Enter keeps the filter, Esc clears it |
 | a hotkey | the letter or digit an entry's `key` names opens that entry |
@@ -633,6 +634,7 @@ Every task has a way from the command line and a way in the menu. The menu's `:`
 | Open an entry, a Service or a Pod | `open <target>` | Enter, `p`, or `:open <target> [--port N] [--via proxy] [--login header] [-n ns]` |
 | Hold several forwards for a script | `up` | none: the menu holds the forwards you open |
 | Readiness of the pods | `status <target>` | space, or `:status <target>` |
+| Why a page does not load | `doctor <target>` | `=`, or `:doctor <target>` |
 | Public routes of a Service | `routes <svc/name>` | space, or `:routes <svc/name>` |
 | Annotations for a Service | `annotate <svc/name>` | `@`, or `:annotate <svc/name>` |
 | Forwards that are up | `list --forwards` | `f` |
@@ -641,7 +643,7 @@ Every task has a way from the command line and a way in the menu. The menu's `:`
 | Settings | `settings` | `s` |
 | Version and completion | `version`, `completion` | none |
 
-The prompt runs only `open`, `routes`, `status`, `annotate` and `stop`. It keeps the menu's context, kubeconfig and
+The prompt runs only `open`, `routes`, `status`, `annotate`, `stop` and `doctor`. It keeps the menu's context, kubeconfig and
 settings, so global flags other than `-n` are refused (`stop` also takes `--context` to choose among forwards). A
 forward that `:open` starts stays in the menu. `:open` opens the browser as Enter does and prints what the command line prints,
 `through the service proxy` included; when the menu itself runs with `--no-browser`, it prints the page's address. A command entry runs with Enter, not from the prompt. There is no terminal

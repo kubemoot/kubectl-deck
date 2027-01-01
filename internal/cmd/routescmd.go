@@ -27,7 +27,6 @@ const (
 var routeColumns = []string{"ADDRESS", "KIND", "NAME", colState}
 
 func (a *app) routesCmd() *cobra.Command {
-	var output string
 	cmd := &cobra.Command{
 		Use:   "routes <svc/name | entry>",
 		Short: "List the public routes to a Service",
@@ -46,19 +45,8 @@ Exit status: 0 when the routes were listed (there may be none), 1 for a problem 
 		Example: `  kubectl deck routes svc/grafana -n monitoring
   kubectl deck routes Grafana
   kubectl deck routes svc/headlamp -n headlamp -o json`,
-		Args: usageArgs(cobra.ExactArgs(1)),
-		ValidArgsFunction: func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
-			return a.completeNames(cmd), cobra.ShellCompDirectiveNoFileComp
-		},
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if output != outputTable && output != outputJSON {
-				return usageError{fmt.Sprintf("--output must be %s or %s", outputTable, outputJSON)}
-			}
-			return a.runRoutes(cmd, args[0], output)
-		},
 	}
-	cmd.Flags().StringVarP(&output, "output", "o", outputTable, "output format: table or json")
-	cmd.SetFlagErrorFunc(usageFlagError)
+	a.printsAboutOneName(cmd, outputTable, a.runRoutes)
 	return cmd
 }
 

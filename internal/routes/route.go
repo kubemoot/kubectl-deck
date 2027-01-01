@@ -11,6 +11,7 @@ import (
 
 	"github.com/kubemoot/kubectl-deck/internal/discovery"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/portcheck"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 )
 
@@ -116,6 +117,8 @@ type Result struct {
 	Login string
 	// Walled says the page asked for a login with a status and no sign-in product to name.
 	Walled bool
+	// Cert is the certificate the address presented; nil for plain HTTP or a route not looked at.
+	Cert *portcheck.Cert
 	// Line is what the look said, such as "HTTP 200 text/html in 41 ms".
 	Line string
 	// Notes are the facts an admin needs: the route's own, the Service's, the certificate's.

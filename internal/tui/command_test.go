@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/kubemoot/kubectl-deck/internal/keys"
 )
 
 // promptCtl is a fake controller that records the lines it runs.
@@ -159,6 +161,28 @@ func TestTheAnnotateKeyShowsTheAnnotationsOrSaysWhyNot(t *testing.T) {
 	m, cmd = press(m, "@")
 	if m.output != nil || !strings.Contains(m.message, "no Service") {
 		t.Fatalf("%q %v", m.message, cmd)
+	}
+}
+
+func TestTheDoctorKeyRunsDoctorOnTheSelectedEntry(t *testing.T) {
+	m, c := promptModel(t)
+	m, cmd := press(m, keys.Doctor)
+	m = finish(t, m, cmd)
+	if !slices.Equal(c.ran, []string{commandLine("doctor", m.rows[m.current()].Name)}) || m.output == nil {
+		t.Fatalf("%q", c.ran)
+	}
+	plain, _ := newModel(t)
+	plain, cmd = press(plain, keys.Doctor)
+	if cmd != nil || plain.message != noPromptText {
+		t.Fatalf("%q", plain.message)
+	}
+}
+
+func TestCommandLineKeepsADashNameFromBeingAFlag(t *testing.T) {
+	for name, want := range map[string]string{"a": "doctor a", "Argo CD": `doctor "Argo CD"`, "-x": "doctor -- -x"} {
+		if got := commandLine("doctor", name); got != want {
+			t.Errorf("%q: %q", name, got)
+		}
 	}
 }
 

@@ -691,6 +691,8 @@ func (m Model) dispatchEntry(k string) (tea.Model, tea.Cmd) {
 		return m.toggleServices()
 	case keys.Annotate:
 		return m.annotateSelected()
+	case keys.Doctor:
+		return m.doctorSelected()
 	case keyRefresh:
 		m.message = "checking the links..."
 		return m, tea.Batch(m.checkCmd(), m.reloadProbes())
