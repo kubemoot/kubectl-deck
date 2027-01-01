@@ -13,8 +13,8 @@ a terminal menu, and opens the one you pick in your browser.
 
 - **Find.** More than 50 well-known apps with no setup, the Services your team annotated for Homepage, and any HTTP
   Service in a namespace when you ask.
-- **Open.** Through the cluster's own route (HTTPRoute, Ingress, LoadBalancer) when one answers, or a port-forward on a
-  stable local port when none does.
+- **Open.** Through the cluster's own route (HTTPRoute, Ingress, LoadBalancer) when the cluster has one it trusts and
+  it answers, and otherwise through a port-forward on a stable local port that stays up.
 - **Stay up.** Forwards reconnect after pod restarts, sleep and network changes.
 
 deck uses your kubeconfig's access, adds none, and installs nothing in the cluster.
