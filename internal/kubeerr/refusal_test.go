@@ -59,6 +59,11 @@ func TestTheWordsNameTheRightWhatFailedAndTheRole(t *testing.T) {
 	if named.Right() != "get namespaces kube-system" {
 		t.Errorf("%q", named.Right())
 	}
+	// The server puts a namespace in that namespace; its name says it once.
+	named.Namespace = "kube-system"
+	if named.Right() != "get namespaces kube-system" {
+		t.Errorf("%q", named.Right())
+	}
 }
 
 func TestEveryRoleLinkIsAHeadingOfThePermissionsPage(t *testing.T) {
