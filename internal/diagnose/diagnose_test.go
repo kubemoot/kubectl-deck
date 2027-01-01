@@ -128,3 +128,15 @@ func TestTheReportIsCleanedAndKeepsWhatItWasTold(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestARefusedReadStopsOnlyAWayThatNeedsIt(t *testing.T) {
+	refused := func(f *Facts) { f.Refused, f.Pods = refusal, nil }
+	got := Diagnose(facts(func(f *Facts) { refused(f); take(f, working(nil, "", false)) }))
+	if !got.Loads || !slices.Contains(got.Notes, refusal) {
+		t.Fatalf("a route opens without the read: %+v", got)
+	}
+	got = Diagnose(facts(refused))
+	if got.Loads || got.Cause == nil || got.Cause.Check != CheckPermissions {
+		t.Fatalf("a forward needs it: %+v", got)
+	}
+}

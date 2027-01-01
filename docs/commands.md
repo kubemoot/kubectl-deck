@@ -548,16 +548,17 @@ The checks run in this order and stop at the first real cause, each with a one-l
 
 | Check | Cause |
 |-------|-------|
-| `service` | the Service or workload of the entry is not there, or the entry is disabled |
+| `service` | the Service or workload of the entry, or the backend Service of a route's link, is not there, or the entry is disabled |
 | `pods`, `endpoints` | no pod is ready, or the Service has no ready endpoint |
 | `route` | a production context has no public route that opens the page, or the cluster rejected the route that publishes a link |
 | `page` | the address of a link, one a route publishes included, does not answer as a web page |
 | `certificate` | the certificate of the route or link has ended, does not name the host, or is not trusted here |
 | `login` | a login wall answers in front. This does not fail the check: you sign in on the page |
-| `permissions` | your account may not read the pods, or may not forward and may not use the service proxy; the message names the verb, the resource and the [Role](permissions.md) |
+| `permissions` | your account may not make a read the port-forward needs, or may not forward and may not use the service proxy; the message names the verb, the resource and the [Role](permissions.md) |
 
 A certificate that ends within two weeks, a route that does not work when a port-forward does, and a kind of route your
-account may not list are notes. A request goes to a route or a link only when [`checkLinks`](settings.md) allows it.
+account may not list are notes. A read your account may not make is a note too when a route or a link opens the page
+without it. A request goes to a route or a link only when [`checkLinks`](settings.md) allows it.
 
 | Flag | Meaning |
 |------|---------|

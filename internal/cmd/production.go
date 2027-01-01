@@ -21,6 +21,7 @@ const (
 	whyNeedsForward = "--port, --path and the service proxy need the port-forward"
 	whyChecksOff    = `checkLinks is "off" in the settings, so deck looks at no route`
 	whyNoBook       = "deck cannot read the routes of this cluster"
+	whyPortChoice   = "a choice of ports is made over the port-forward"
 	whyNoRoute      = "it has no public route"
 	whyUnchecked    = "its routes have not all answered yet"
 	// forwardOption is the flag of open that forwards when a public route would open.
@@ -39,33 +40,61 @@ func (a *app) chooseWay(ctx context.Context, errOut io.Writer, s *session.Sessio
 		return a.preferRoute(ctx, errOut, s, m, plan), nil
 	}
 	if plan.choices != nil {
-		return plan, refusedInProduction(plan.choices.Entry.Name, "a choice of ports is made over the port-forward", forwardOption)
+		return plan, refusedInProduction(plan.choices.Entry.Name, whyPortChoice, forwardOption)
 	}
 	if plan.e.Kind != entry.KindForward {
 		return plan, nil
 	}
-	link, best, why := a.productionOpen(ctx, s, m, plan.e)
-	if why != "" {
-		return plan, refusedInProduction(plan.e.Name, why, forwardOption)
+	var book *routes.Book
+	way := a.wayOf(m, plan.e, true, a.findRoutes(ctx, s, m, plan.e, &book))
+	if way.why != "" {
+		return plan, refusedInProduction(plan.e.Name, way.why, forwardOption)
 	}
-	_, _ = fmt.Fprintf(errOut, "opening %s\n", viaWords(best, forwardOption))
-	return openPlan{e: link}, nil
+	_, _ = fmt.Fprintf(errOut, "opening %s\n", viaWords(way.best, forwardOption))
+	return openPlan{e: way.link}, nil
 }
 
-// productionOpen is productionRoute for the command line, which waits for the look at the entry's routes.
-func (a *app) productionOpen(ctx context.Context, s *session.Session, m *session.Menu, e entry.Entry) (entry.Entry, routes.Result, string) {
-	var book *routes.Book
-	if routesEnabled(m.File) {
-		book = a.bookOf(s)
+// openWay is how open reaches a forward: through link, a copy of the entry for the public route best, when taken; else by
+// the port-forward. why is set in a production context with no route to take, where open refuses.
+type openWay struct {
+	link  entry.Entry
+	best  routes.Result
+	taken bool
+	why   string
+}
+
+// wayOf is the one choice between a public route and the forward, which open and doctor both make. find gives the routes of
+// the cluster with those of the entry looked at, or nil when they cannot be read; it is called only when a route may be
+// taken.
+func (a *app) wayOf(m *session.Menu, e entry.Entry, production bool, find func() *routes.Book) openWay {
+	if production && !a.forward {
+		needsForward := a.resPort != "" || a.resPath != "" || a.via == entry.ViaProxy
+		link, best, why := productionRoute(e, routesEnabled(m.File), needsForward, find)
+		return openWay{link: link, best: best, taken: why == "", why: why}
 	}
-	needsForward := a.resPort != "" || a.resPath != "" || a.via == entry.ViaProxy
-	return productionRoute(e, routesEnabled(m.File), needsForward, book, func() { a.lookAtRoutes(ctx, m, book, []entry.Entry{e}) })
+	if !a.takesRoutes(m, e) {
+		return openWay{link: e}
+	}
+	link, best, ok := publicLink(e, find())
+	return openWay{link: link, best: best, taken: ok}
+}
+
+// findRoutes is the find of wayOf for the command line, which waits for the look at the entry's routes. It leaves the book
+// it looked in at found.
+func (a *app) findRoutes(ctx context.Context, s *session.Session, m *session.Menu, e entry.Entry, found **routes.Book) func() *routes.Book {
+	return func() *routes.Book {
+		*found = a.bookOf(s)
+		if *found != nil {
+			a.lookAtRoutes(ctx, m, *found, []entry.Entry{e})
+		}
+		return *found
+	}
 }
 
 // productionRoute is the link to the entry's public route in a production context, or why none opens it. checks says the
-// settings let deck look at routes, needsForward that the person asked for what only a forward does, and look, when set,
-// finds the routes first.
-func productionRoute(e entry.Entry, checks, needsForward bool, book *routes.Book, look func()) (entry.Entry, routes.Result, string) {
+// settings let deck look at routes, needsForward that the person asked for what only a forward does, and find gives the
+// routes, or nil.
+func productionRoute(e entry.Entry, checks, needsForward bool, find func() *routes.Book) (entry.Entry, routes.Result, string) {
 	var none routes.Result
 	switch _, routed := routeQuery(e); {
 	case !routed:
@@ -74,11 +103,10 @@ func productionRoute(e entry.Entry, checks, needsForward bool, book *routes.Book
 		return e, none, whyNeedsForward
 	case !checks:
 		return e, none, whyChecksOff
-	case book == nil:
-		return e, none, whyNoBook
 	}
-	if look != nil {
-		look()
+	book := find()
+	if book == nil {
+		return e, none, whyNoBook
 	}
 	if link, best, ok := publicLink(e, book); ok {
 		return link, best, ""
@@ -104,7 +132,7 @@ func whyNone(f routes.Found) string {
 // productionLink is what Enter opens in the menu of a production context: the public route, else why it cannot.
 func (c *controller) productionLink(e entry.Entry) (entry.Entry, string, error) {
 	book := c.currentBook()
-	link, best, why := productionRoute(e, routesEnabled(c.cur().File), false, book, nil)
+	link, best, why := productionRoute(e, routesEnabled(c.cur().File), false, func() *routes.Book { return book })
 	switch why {
 	case "":
 		return link, viaWords(best, "p"), nil

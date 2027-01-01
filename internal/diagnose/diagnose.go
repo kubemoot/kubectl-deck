@@ -152,11 +152,16 @@ func chooseWay(f Facts) path {
 	return path{name: WayForward}
 }
 
-func missing(f Facts, _ path) *Cause {
+// forwards says the way is one that reads the object: deck's own forward or the service proxy.
+func (p path) forwards() bool { return p.name == WayForward || p.name == WayProxy }
+
+// missing is the cause when the object is not there, or the forward may not read it. A route or a link opens without that
+// read.
+func missing(f Facts, way path) *Cause {
 	switch {
 	case f.Missing != "":
 		return &Cause{CheckService, f.Missing, "create it, or correct the entry or the annotation that names it"}
-	case f.Refused != "":
+	case f.Refused != "" && way.forwards():
 		return &Cause{CheckPermissions, f.Refused, fixPermissions}
 	}
 	return nil
@@ -164,7 +169,7 @@ func missing(f Facts, _ path) *Cause {
 
 func pods(f Facts, _ path) *Cause {
 	st := f.Pods
-	if st == nil || st.PodsReady > 0 {
+	if st == nil || f.PodsUnread != "" || st.PodsReady > 0 {
 		return nil
 	}
 	fix := fmt.Sprintf("see why: kubectl describe pod -n %s", f.Namespace)
@@ -260,6 +265,9 @@ func certificate(f Facts, way path) *Cause {
 // way to the page is another.
 func otherNotes(f Facts, way path) []string {
 	var out []string
+	if f.Refused != "" && !way.forwards() {
+		out = append(out, f.Refused)
+	}
 	if f.PodsUnread != "" {
 		out = append(out, f.PodsUnread)
 	}

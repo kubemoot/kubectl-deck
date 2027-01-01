@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -14,9 +13,11 @@ import (
 
 	"github.com/kubemoot/kubectl-deck/internal/diagnose"
 	"github.com/kubemoot/kubectl-deck/internal/entry"
+	"github.com/kubemoot/kubectl-deck/internal/kube"
 	"github.com/kubemoot/kubectl-deck/internal/kubeerr"
 	"github.com/kubemoot/kubectl-deck/internal/podstate"
 	"github.com/kubemoot/kubectl-deck/internal/portcheck"
+	"github.com/kubemoot/kubectl-deck/internal/resource"
 	"github.com/kubemoot/kubectl-deck/internal/routes"
 	"github.com/kubemoot/kubectl-deck/internal/sanitize"
 	"github.com/kubemoot/kubectl-deck/internal/session"
@@ -176,100 +177,119 @@ func (a *app) routeEntryFacts(ctx context.Context, s *session.Session, m *sessio
 		}
 	}
 	facts.Routes, facts.Taken = own, nil
-	if facts.Refused != "" {
-		// open opens the link whatever the account may read of its backend
-		facts.Notes, facts.Refused = append(facts.Notes, facts.Refused), ""
-	}
 	return facts, err
 }
 
 // targetFacts reads the object, its pods, its routes and what the account may do. A refusal to read is a fact, not an
-// error.
+// error. The routes of what open opens without that read are looked at all the same.
 func (a *app) targetFacts(ctx context.Context, s *session.Session, m *session.Menu, t statusTarget, facts diagnose.Facts, err error) (diagnose.Facts, error) {
 	if err != nil {
 		return facts, err
 	}
 	facts.Namespace, facts.Target = t.source.Namespace, t.source.Target
 	client := s.Current().Client
-	if done, err := readFailed(&facts, t, findTarget(ctx, client, &t)); done {
+	fromRoute := facts.LinkURL != ""
+	found, done, err := findFacts(ctx, client, &t, &facts)
+	if done || err != nil {
 		return facts, err
 	}
-	read, cancel := context.WithTimeout(ctx, statusRead)
-	defer cancel()
-	st, err := podstate.Read(read, client, t.source, time.Now())
-	done, err := readFailed(&facts, t, explainRead(err, &t))
-	switch {
-	case err != nil:
-		return facts, err
-	case !done:
-		facts.Pods = &st
-	case t.ref.Kind == entry.ResService && refusedPodList(facts):
-		// a Service is forwarded by its EndpointSlices, so a refusal to read its pods does not stop the open
-		facts.PodsUnread, facts.Refused = facts.Refused, ""
-	default:
-		return facts, nil
+	e, choices, err := t.openEntry(ctx, s)
+	if err != nil && !fromRoute {
+		return facts, err // a link opens whatever can be forwarded
 	}
-	e := t.asEntry()
-	a.routeFacts(ctx, s, m, e, &facts)
-	if facts.LinkURL == "" {
+	if found {
+		if err := readPods(ctx, client, t, e, &facts); err != nil {
+			return facts, err
+		}
+	}
+	a.routeFacts(ctx, s, m, e, choices, &facts)
+	if !fromRoute {
 		accessFacts(ctx, s, e, &facts)
 	}
 	return facts, nil
 }
 
-// refusedPodList says the read was stopped by the list of pods, which a Service's forward does without.
-func refusedPodList(facts diagnose.Facts) bool {
-	right := kubeerr.Refusal{Verb: kubeerr.VerbList, Resource: kubeerr.Pods, Namespace: facts.Namespace}.Right()
-	return strings.Contains(facts.Refused, "may not "+right+" ")
-}
-
-// asEntry is the entry of the target, else the forward open would make of it.
-func (t statusTarget) asEntry() entry.Entry {
-	if t.entry != nil {
-		return *t.entry
-	}
-	return entry.Entry{Name: t.source.Target, Kind: entry.KindForward, Namespace: t.source.Namespace, Target: t.source.Target}
-}
-
-// readFailed turns the failure of a read into a fact: a missing object of an entry, or a refusal. done says the facts
-// end here, with an error when there is nothing to report on.
-func readFailed(facts *diagnose.Facts, t statusTarget, err error) (done bool, out error) {
+// findFacts looks the object of the target up. found says its pods can be read, and done that the facts end here: an
+// entry or a route link names an object that is gone, or an unlisted object, which open reads first, is refused.
+func findFacts(ctx context.Context, c kube.Client, t *statusTarget, facts *diagnose.Facts) (found, done bool, err error) {
+	opensUnread := t.entry != nil || facts.LinkURL != ""
+	err = findTarget(ctx, c, t)
 	var gone notFoundError
 	switch {
 	case err == nil:
-		return false, nil
-	case errors.As(err, &gone) && t.entry != nil:
+		return true, false, nil
+	case errors.As(err, &gone) && opensUnread:
 		facts.Missing = gone.Error()
+		return false, true, nil
+	case kubeerr.SaysForbidden(err):
+		facts.Refused = err.Error()
+		return false, !opensUnread, nil
+	}
+	return false, false, err
+}
+
+// readPods puts the state of the pods behind the target in the facts, for the port of the entry. A Service is forwarded by
+// its EndpointSlices, so a refused pod list leaves its endpoint counts to judge.
+func readPods(ctx context.Context, c kube.Client, t statusTarget, e entry.Entry, facts *diagnose.Facts) error {
+	if e.RemotePort != "" {
+		t.source.Remote = e.RemotePort
+	}
+	read, cancel := context.WithTimeout(ctx, statusRead)
+	defer cancel()
+	st, err := podstate.Read(read, c, t.source, time.Now())
+	err = explainRead(err, &t)
+	var refused kubeerr.RefusedError
+	switch {
+	case err == nil:
+		facts.Pods = &st
+	case t.ref.Kind == entry.ResService && errors.As(err, &refused) && refused.Refusal.Resource == kubeerr.Pods:
+		facts.Pods, facts.PodsUnread = &st, err.Error()
 	case kubeerr.SaysForbidden(err):
 		facts.Refused = err.Error()
 	default:
-		return true, err
+		return err
 	}
-	return true, nil
+	return nil
+}
+
+// openEntry is the entry open opens for the target: its own, else the one built from the object, with the port open
+// chooses. choices says open has several ports to choose from. An object with no ready pod, or one the account may not
+// read, is judged as a forward with no port chosen. With another error, which is the one open gives, e is that forward too.
+func (t statusTarget) openEntry(ctx context.Context, s *session.Session) (e entry.Entry, choices bool, err error) {
+	if t.entry != nil {
+		return *t.entry, false, nil
+	}
+	c := s.Current()
+	bare := entry.Entry{Name: t.source.Target, Kind: entry.KindForward, Namespace: t.source.Namespace, Target: t.source.Target}
+	plan, err := resource.Build(ctx, c.Client, resource.Request{Ref: t.ref, Namespace: t.source.Namespace, Identity: c.Identity})
+	var notReady resource.NotReadyError
+	switch {
+	case err == nil:
+		return plan.Entry, len(plan.Choices) > 0, nil
+	case errors.As(err, &notReady), kubeerr.SaysForbidden(err):
+		return bare, false, nil
+	}
+	return bare, false, err
 }
 
 // routeFacts reads and checks the public routes of a Service, under the link-check settings, and chooses among them as
 // open does.
-func (a *app) routeFacts(ctx context.Context, s *session.Session, m *session.Menu, e entry.Entry, facts *diagnose.Facts) {
-	q, ok := routeQuery(e)
-	if !ok {
-		if facts.Production && facts.LinkURL == "" {
-			facts.ProductionWhy = whyNotAService
-		}
+func (a *app) routeFacts(ctx context.Context, s *session.Session, m *session.Menu, e entry.Entry, choices bool, facts *diagnose.Facts) {
+	var book *routes.Book
+	if q, ok := routeQuery(e); ok {
+		book = a.readRoutes(ctx, s, m, e, q, facts)
+	}
+	if facts.LinkURL != "" {
 		return
 	}
-	book := a.readRoutes(ctx, s, m, e, q, facts)
-	var best routes.Result
-	taken := false
-	switch {
-	case facts.Production:
-		_, best, facts.ProductionWhy = productionRoute(e, routesEnabled(m.File), false, book, nil)
-		taken = facts.ProductionWhy == ""
-	case a.takesRoutes(m, e):
-		_, best, taken = publicLink(e, book)
+	if facts.Production && choices {
+		facts.ProductionWhy = whyPortChoice
+		return
 	}
-	if taken {
-		clean := best.Clean()
+	way := a.wayOf(m, e, facts.Production, func() *routes.Book { return book })
+	facts.ProductionWhy = way.why
+	if way.taken {
+		clean := way.best.Clean()
 		facts.Taken = &clean
 	}
 }
@@ -311,8 +331,9 @@ func accessFacts(ctx context.Context, s *session.Session, e entry.Entry, facts *
 	if e.RemotePort == "" {
 		e.RemotePort = anyPort
 	}
-	if resource, allowed := s.ProxyAllowed(ctx, e); !allowed {
-		// no pod to ask about counts as not allowed, as open counts it
+	resource, allowed, err := s.ProxyAccess(ctx, e)
+	// With via proxy open asks no review, so no answer is not a refusal. As a fallback open takes no answer as a no.
+	if !allowed && (err == nil || !facts.ViaProxy) {
 		if resource == "" {
 			resource = kubeerr.Pods
 		}

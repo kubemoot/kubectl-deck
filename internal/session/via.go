@@ -75,10 +75,11 @@ func (s *Session) proxyFallback(c Connection, e entry.Entry) forward.Fallback {
 	}
 }
 
-// ProxyAllowed is proxyAllowed on the current connection, for doctor: the same question open asks. resource is
-// "services" or "pods", the one asked about, also when refused.
-func (s *Session) ProxyAllowed(ctx context.Context, e entry.Entry) (resource string, allowed bool) {
-	return s.proxyAllowed(ctx, s.conn(), e)
+// ProxyAccess is the question proxyAllowed asks, on the current connection, for doctor. resource is "services" or
+// "pods", the one asked about, also when refused. An error means there is no answer: the object or the review could not be
+// read.
+func (s *Session) ProxyAccess(ctx context.Context, e entry.Entry) (resource string, allowed bool, err error) {
+	return askProxy(ctx, s.conn(), e)
 }
 
 // proxyAllowed asks the API server, with a SelfSubjectAccessReview, whether this account may get the proxy of the
@@ -86,9 +87,15 @@ func (s *Session) ProxyAllowed(ctx context.Context, e entry.Entry) (resource str
 // returns the resource asked, in words. Anything that goes wrong asking is "not allowed": the port-forward's own
 // message stays.
 func (s *Session) proxyAllowed(ctx context.Context, c Connection, e entry.Entry) (string, bool) {
+	resource, allowed, err := askProxy(ctx, c, e)
+	return resource, allowed && err == nil
+}
+
+// askProxy reviews the access to the proxy of the entry's object.
+func askProxy(ctx context.Context, c Connection, e entry.Entry) (string, bool, error) {
 	resource, name, err := proxyObject(ctx, c, e)
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
 	review := &authv1.SelfSubjectAccessReview{Spec: authv1.SelfSubjectAccessReviewSpec{
 		ResourceAttributes: &authv1.ResourceAttributes{
@@ -96,10 +103,10 @@ func (s *Session) proxyAllowed(ctx context.Context, c Connection, e entry.Entry)
 		},
 	}}
 	got, err := c.Pin.Client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, review, metav1.CreateOptions{})
-	if err != nil || !got.Status.Allowed {
-		return resource, false
+	if err != nil {
+		return resource, false, err
 	}
-	return resource, true
+	return resource, got.Status.Allowed, nil
 }
 
 // proxyObject is the object whose proxy the page would go through, as the resource and its name: the Service, or the

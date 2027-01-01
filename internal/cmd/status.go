@@ -316,8 +316,8 @@ func explainRead(err error, t *statusTarget) error {
 		return nil
 	}
 	asked := kubeerr.Refusal{Verb: kubeerr.VerbGet, Resource: resourceOf(t.ref.Kind), Namespace: sanitize.Line(t.source.Namespace)}
-	if words, ok := kubeerr.Refused(err, asked, "say whether "+t.words()+" is ready"); ok {
-		return errors.New(sanitize.Line(words))
+	if refused, ok := kubeerr.Denied(err, asked, "say whether "+t.words()+" is ready"); ok {
+		return refused
 	}
 	if kubeerr.SaysForbidden(err) {
 		return err // already worded, naming the right
